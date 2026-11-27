@@ -1516,9 +1516,10 @@ go test -tags security ./test/security/...
 
 This is an MVP, deliberately scoped down (see `MVP.md` for the full rationale). Notably absent:
 
-- No HTTP-based provider APIs (OpenRouter, LiteLLM, etc.) — the AI steps run only as local
-  CLI subprocesses. The HTTP integrations are the Jev decision API, which only returns
-  probabilities, and reading one Jira issue for `run --jira`.
+- The AI steps run as local CLI subprocesses, or for claude and codex over their own HTTP APIs
+  with `transport: api`; no other provider API, and OpenRouter or LiteLLM only as an endpoint
+  behind `base_url`. The other HTTP integrations are the Jev decision API, which only returns
+  probabilities, Jira, and GitLab's read-only API.
 - No automatic model selection, routing, or fallback between providers — including between
   decision providers.
 - Stages cannot yet be edited before a run (approve or cancel only); the decision thresholds
@@ -1527,10 +1528,12 @@ This is an MVP, deliberately scoped down (see `MVP.md` for the full rationale). 
   exception is a story, which can run its ready tasks at once (`story.max_parallel`,
   `story run --parallel N`), each as its own run.
 - No web UI, REST API, or IDE plugin — CLI only.
-- No GitHub integration, no GitLab API client or token (a GitLab merge request is opened by the
-  push of the run's branch) and no remote repository execution — operates on the local working
-  directory only. Jira is limited to one issue, the child issues of an approved story and the
-  comment and transition after a merge request: no linked issues, attachments or JQL.
+- No GitHub integration and no remote repository execution — a run operates on a local
+  checkout. A GitLab merge request is opened by the push of the run's branch; the GitLab API
+  client is read-only (`orchestrator revise` and the listener's Epic catalog). Jira is limited
+  to reading one issue, the child issues of an approved story, the comment and transition
+  after a merge request and, for `jira listen`, a JQL search, comments, transitions and an
+  Epic's children with their "is blocked by" links: no other links, attachments or worklogs.
 - No RAG, persistent conversational memory, or database — state is per-run JSON on disk.
 - No custom/dynamically-defined action types or user-defined workflow language — the stage
   set, their order and the policy rules are fixed in Go code; only thresholds are configured.
