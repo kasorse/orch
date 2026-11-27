@@ -308,6 +308,10 @@ type listenRunner struct {
 	waitingOn map[string]string
 	// busyOn is the same for a ticket that waits for its service's run (SPEC §3).
 	busyOn map[string]string
+	// nextRetain is when the retention pass is due again; limitLogged says the search's limit was
+	// already reported. Only the loop's goroutine reads them.
+	nextRetain  time.Time
+	limitLogged bool
 }
 
 func (r *listenRunner) logf(format string, args ...any) {
@@ -711,6 +715,7 @@ func (r *listenRunner) serve() error {
 		case <-r.wake:
 		default:
 		}
+		r.retain()
 		err := r.poll()
 		switch {
 		case r.stopError() != nil || r.stopping():
@@ -788,6 +793,10 @@ func (r *listenRunner) poll() error {
 	if err != nil {
 		r.isAuth(err)
 		return err
+	}
+	if len(heads) >= maxListenIssues && !r.limitLogged {
+		r.limitLogged = true
+		r.logf("the search returned %d tickets, the most one poll looks at: the rest wait for a later poll", len(heads))
 	}
 	for _, h := range heads {
 		if r.halted() || !r.slotFree() {

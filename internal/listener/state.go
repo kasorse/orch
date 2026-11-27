@@ -148,6 +148,9 @@ type Entry struct {
 	Reason    string    `json:"reason,omitempty"`
 	Writes    Writes    `json:"writes,omitzero"`
 	NextTryAt time.Time `json:"next_try_at,omitzero"`
+	// FinishedAt is when the retention pass first saw the cycle finished, not when it ended: the
+	// entry is forgotten listener.retention after it. A new cycle starts without it.
+	FinishedAt time.Time `json:"finished_at,omitzero"`
 	// Kind is KindPlan for an Epic that is planned (specs/listener-story/SPEC.md §9): its run fields
 	// stay empty. "" is a ticket that runs, which is every entry an older state holds.
 	Kind string `json:"kind,omitempty"`

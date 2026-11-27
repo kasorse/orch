@@ -656,7 +656,10 @@ value, in its own process; the file stays as the record, which `readListenerTask
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
 `listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
-plan`, `plan_dir`, `children` and `links`); the clones, references included, live in
+plan`, `plan_dir`, `children` and `links`); with `listener.retention` a daily pass, while no run is in progress,
+forgets tickets finished longer ago (their entry, stamped `finished_at` by the pass, task files and
+logs) and removes runs that old with their worktrees, never a plan's entry or a branch (MVP.md
+§51.9); the clones, references included, live in
 `listener.services_dir` (`.clone-*` is a clone in progress).
 
 A story run adds `task.source` (`kind: story`: story, task, attempt, jira), `task.acceptance` and

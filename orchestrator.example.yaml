@@ -379,6 +379,9 @@ security:
 #   default_config: service.yaml   # optional; --config for a service without its own orchestrator.yaml
 #   max_attempts: 3                # 1..10 finished runs per ticket
 #   clone_timeout: 10m             # 1m..1h
+#   retention: 720h                # optional, at least 24h; without it nothing is ever removed. Once a day the
+#                                  # listener forgets tickets finished longer ago (state, task files, logs) and
+#                                  # removes runs that old with their worktrees; branches and Epics' plans stay
 #   max_parallel: 1                # 1..8 runs at once, at most one per service; above 1 each run logs to
 #                                  # .orchestrator/listener/logs/<KEY>.<attempt>.log; size the pod for them
 #   query:
