@@ -37,7 +37,7 @@ const (
 
 // projectLabels are the distinct project paths the labels prefix<group>/<path> name, in the order
 // the Project rules read them, sorted. With an empty prefix there are none.
-func projectLabels(labels []string, prefix string) ([]string, error) {
+func projectLabels(labels []string, prefix string, groups []string) ([]string, error) {
 	if prefix == "" {
 		return nil, nil
 	}
@@ -48,6 +48,12 @@ func projectLabels(labels []string, prefix string) ([]string, error) {
 			continue
 		}
 		path := strings.TrimSuffix(raw, ".git")
+		if !strings.Contains(path, "/") && ValidService(path) {
+			// A bare name is the project of that name in the one allowed group.
+			if path = DefaultProject(path, groups); path == "" {
+				return nil, fmt.Errorf("%w: %q names no group, and gitlab.allowed_groups has not exactly one: write %s<group>/<project>", ErrInvalidProject, raw, prefix)
+			}
+		}
 		if !projectPattern.MatchString(path) || hasDotSegment(path) {
 			return nil, fmt.Errorf("%w: %q is not <group>/<project> of letters, digits, . _ - (no . or .. segment)", ErrInvalidProject, raw)
 		}
@@ -60,10 +66,11 @@ func projectLabels(labels []string, prefix string) ([]string, error) {
 }
 
 // Refs are the reference repositories an Epic names: the labels prefix<group>/<path>, parsed as
-// Project parses a ticket's gitlab: label (the same segment rules, ".git" stripped), distinct and
-// sorted. More than max is an error, so is a label that is not a project path.
-func Refs(labels []string, prefix string, max int) ([]string, error) {
-	refs, err := projectLabels(labels, prefix)
+// Project parses a ticket's gitlab: label (the same segment rules, ".git" stripped), or prefix<name>,
+// the project of that name in the one allowed group of groups; distinct and sorted. More than max is
+// an error, so is a label that is not a project path.
+func Refs(labels []string, prefix string, max int, groups []string) ([]string, error) {
+	refs, err := projectLabels(labels, prefix, groups)
 	if err != nil {
 		return nil, err
 	}
@@ -73,10 +80,34 @@ func Refs(labels []string, prefix string, max int) ([]string, error) {
 	return refs, nil
 }
 
-// EpicProjects are the projects an Epic's gitlab: labels name, which an Epic may have several of
-// (SPEC §5.2, A2), distinct and sorted. None means the services are selected.
-func EpicProjects(labels []string, prefix string) ([]string, error) {
-	return projectLabels(labels, prefix)
+// EpicProjects are the projects an Epic's labels of each of prefixes name (gitlab:<group>/<path>, or
+// service:<name> and gitlab:<name> for the project of that name in the one allowed group of groups),
+// which an Epic may have several of (SPEC §5.2, A2), distinct and sorted. None means the services
+// are selected.
+func EpicProjects(labels []string, prefixes []string, groups []string) ([]string, error) {
+	var all []string
+	for _, prefix := range prefixes {
+		found, err := projectLabels(labels, prefix, groups)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range found {
+			if !slices.Contains(all, p) {
+				all = append(all, p)
+			}
+		}
+	}
+	slices.Sort(all)
+	return all, nil
+}
+
+// DefaultProject is the project a service name stands for when no label names it: the project of
+// that name in the one allowed group; "" when there is not exactly one group.
+func DefaultProject(service string, groups []string) string {
+	if len(groups) != 1 {
+		return ""
+	}
+	return strings.TrimSuffix(groups[0], "/") + "/" + service
 }
 
 // ServiceName is the service a project path becomes: its last segment.

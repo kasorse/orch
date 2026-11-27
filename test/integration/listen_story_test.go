@@ -294,7 +294,7 @@ func TestListen_AnEpicBecomesChildrenThatRunInParallelAndInTheirOrder(t *testing
 			t.Fatal(err)
 		}
 		f := is.Fields
-		if f.Parent.Key != "PAY-1" || f.Summary != want.title || !slices.Equal(f.Labels, []string{"ai-run", "service:" + want.service, "gitlab:" + want.project}) {
+		if f.Parent.Key != "PAY-1" || f.Summary != want.title || !slices.Equal(f.Labels, []string{"ai-run", "service:" + want.service}) {
 			t.Errorf("child %d = %+v, want %q in %s under PAY-1", i, f, want.title, want.service)
 		}
 	}

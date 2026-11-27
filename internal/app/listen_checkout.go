@@ -234,8 +234,12 @@ func sameDir(a, b string) (bool, error) {
 // clone clones the project into .clone-<service>-<rand> under the services directory, then renames
 // it to dir: the directory a service has appears whole or not at all (SPEC §6.1).
 func (c *serviceCheckout) clone(ctx context.Context, service, project, dir string) error {
+	defaulted := project == ""
+	if defaulted {
+		project = listener.DefaultProject(service, c.allowedGroups)
+	}
 	if project == "" {
-		return checkoutFail(checkoutNoProject, nil, "the service %s has no checkout here, and the ticket names no project to clone: add a label gitlab:<group>/<project>", service)
+		return checkoutFail(checkoutNoProject, nil, "the service %s has no checkout here, and the ticket names no project to clone (gitlab.allowed_groups has not exactly one group): add a label gitlab:<group>/<project>", service)
 	}
 	if !listener.Allowed(project, c.allowedGroups) {
 		return checkoutFail(checkoutNotAllowed, nil, "the project %s is not under an allowed GitLab group (%s)", project, strings.Join(c.allowedGroups, ", "))
@@ -251,6 +255,9 @@ func (c *serviceCheckout) clone(ctx context.Context, service, project, dir strin
 	parent := &repository.Repository{Dir: c.servicesDir, Executor: c.executor}
 	if err := parent.Clone(cloneCtx, c.baseURL+"/"+project+".git", name, c.env); err != nil {
 		_ = os.RemoveAll(tmp)
+		if defaulted && ctx.Err() == nil && missingRepository(err) {
+			return checkoutFail(checkoutNoProject, err, "the service %s has no checkout here, and there is no project %s to clone: add a label gitlab:<group>/<project>", service, project)
+		}
 		return c.remoteFailure(ctx, err, checkoutCloneFailed, "cloning the project %s failed", project)
 	}
 	if err := os.Rename(tmp, dir); err != nil {
@@ -258,6 +265,14 @@ func (c *serviceCheckout) clone(ctx context.Context, service, project, dir strin
 		return fmt.Errorf("cannot move the clone of %s into place: %w", project, err)
 	}
 	return nil
+}
+
+// missingRepository reports whether a clone failed because the remote has no such repository (GitLab
+// answers a project it does not have, or one the token cannot see, as not found), not for the network.
+func missingRepository(err error) bool {
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not found") || strings.Contains(msg, "could not be found") ||
+		strings.Contains(msg, "does not appear to be a git repository")
 }
 
 // remoteFailure classifies the failure of a git call that talked to the remote: the listener

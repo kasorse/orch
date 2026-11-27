@@ -491,3 +491,22 @@ func TestChildren_AChildGetsTheContractsItsTaskNames(t *testing.T) {
 		t.Errorf("a task that names no contract has some:\n%s", d)
 	}
 }
+
+// With one allowed group an Epic names its services and references by name (service:, ref:), and
+// its children carry service: alone: the name stands for the project.
+func TestChildren_ServicesAndReferencesByName(t *testing.T) {
+	env := newEpicEnv(t, "To Do", "service:sku-master", "service:sku-master-fe", "ref:product-master")
+	env.r.checkout.allowedGroups = []string{"g/pim"}
+	env.plan()
+
+	if got, want := env.prov.actions(), []string{"survey", "brief", "brief", "requirements", "specify"}; !slices.Equal(got, want) {
+		t.Fatalf("calls = %v, want %v (no select)\n%s", got, want, env.out.String())
+	}
+	for i, is := range env.jira.createdIssues() {
+		for _, l := range is.Fields.Labels {
+			if strings.HasPrefix(l, "gitlab:") {
+				t.Errorf("child %d has %q, want service: alone: %v", i, l, is.Fields.Labels)
+			}
+		}
+	}
+}

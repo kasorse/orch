@@ -1274,7 +1274,8 @@ orchestrator jira listen --claude-auth login               # every run uses the 
 ```
 
 A ticket names its service with a label `service:billing` (or a component of that name) and, when
-the checkout is not there yet, its GitLab project with `gitlab:backend/billing`. The reporter
+the checkout is not there yet, its GitLab project with `gitlab:backend/billing`; with a single
+`gitlab.allowed_groups` group the service's name is enough: the project is `<group>/billing`. The reporter
 must be one of `listener.query.reporters`; the label alone starts nothing. The outcome is a
 comment starting `[orchestrator]` and a transition: merge request opened → `done`; an unclear
 task, an unknown service or a ticket that is too long → `blocked` (answer in a comment and move
@@ -1294,9 +1295,9 @@ in `done_statuses` waits, unclaimed, and is picked by a later poll once its bloc
 
 **An Epic becomes child tickets** with `listener.story` (MVP.md §51.13, design record
 `specs/listener-story/`). Label the Epic `ai-run`; name the services with `gitlab:<group>/<path>`
-labels, or let a model choose them from the allowed groups' projects (a read-only API token in
-`gitlab.api_token_env`); add `ref:<group>/<path>` for a repository the work reads from but does not
-change. The listener moves the Epic to `start`, surveys each reference (a target service is not
+labels (or `service:<name>`, and `ref:<name>` below, with a single allowed group), or let a model
+choose them from the allowed groups' projects (a read-only API token in `gitlab.api_token_env`); add
+`ref:<group>/<path>` for a repository the work reads from but does not change. The listener moves the Epic to `start`, surveys each reference (a target service is not
 surveyed: its child's run studies it), states the requirements it understood and writes them as a
 comment on the Epic (`specs/listener-requirements/`). Where a choice has a reasonable default it
 takes it, and a question the code may answer is first looked up in the references and the targets

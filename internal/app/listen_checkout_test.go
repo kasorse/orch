@@ -457,3 +457,17 @@ func TestValidServiceAgreesWithStory(t *testing.T) {
 		}
 	}
 }
+
+// Without a gitlab: label, a service is cloned from the project of its name in the one allowed group.
+func TestPrepare_TheServiceNamesItsProject(t *testing.T) {
+	root, _ := ckRemote(t)
+	c := ckCheckout(t, root)
+	res, err := c.prepare(context.Background(), "p", "")
+	if err != nil || !res.Cloned {
+		t.Fatalf("prepare(p, \"\") = %+v, %v; want g/p cloned", res, err)
+	}
+	c.allowedGroups = []string{"g", "h"}
+	if _, err := c.prepare(context.Background(), "q", ""); checkoutKindOf(err) != checkoutNoProject {
+		t.Errorf("two groups and no label: err = %v, want %q", err, checkoutNoProject)
+	}
+}

@@ -3,6 +3,7 @@ package listener
 import (
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,7 +12,7 @@ import (
 
 func TestRefsReadTheirLabelsLikeAProjectLabel(t *testing.T) {
 	labels := []string{"ai-run", "ref:HnBI/pim/product-master.git", "ref:HnBI/pim/product-master-ui", "ref:HnBI/pim/product-master", "gitlab:HnBI/pim/sku-master"}
-	got, err := Refs(labels, "ref:", 3)
+	got, err := Refs(labels, "ref:", 3, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -20,31 +21,31 @@ func TestRefsReadTheirLabelsLikeAProjectLabel(t *testing.T) {
 		t.Errorf("Refs = %q, want %q (distinct, sorted, .git stripped, gitlab: labels not read)", got, want)
 	}
 
-	if _, err := Refs(labels, "ref:", 1); !errors.Is(err, ErrManyRefs) {
+	if _, err := Refs(labels, "ref:", 1, nil); !errors.Is(err, ErrManyRefs) {
 		t.Errorf("two references with max 1: err = %v, want ErrManyRefs", err)
 	}
 	for _, bad := range []string{"ref:onlyone", "ref:a/../b", "ref:a//b", "ref:a/b c"} {
-		if _, err := Refs([]string{bad}, "ref:", 3); !errors.Is(err, ErrInvalidProject) {
+		if _, err := Refs([]string{bad}, "ref:", 3, nil); !errors.Is(err, ErrInvalidProject) {
 			t.Errorf("Refs(%q): err = %v, want ErrInvalidProject", bad, err)
 		}
 	}
-	if got, err := Refs(labels, "", 3); err != nil || got != nil {
+	if got, err := Refs(labels, "", 3, nil); err != nil || got != nil {
 		t.Errorf("an empty prefix names nothing: %q, %v", got, err)
 	}
 }
 
 func TestEpicProjectsAllowSeveralLabels(t *testing.T) {
-	got, err := EpicProjects([]string{"gitlab:HnBI/pim/sku-master-fe", "gitlab:HnBI/pim/sku-master", "gitlab:HnBI/pim/sku-master", "ref:HnBI/pim/x"}, "gitlab:")
+	got, err := EpicProjects([]string{"gitlab:HnBI/pim/sku-master-fe", "gitlab:HnBI/pim/sku-master", "gitlab:HnBI/pim/sku-master", "ref:HnBI/pim/x"}, []string{"gitlab:"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"HnBI/pim/sku-master", "HnBI/pim/sku-master-fe"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("EpicProjects = %q, want %q", got, want)
 	}
-	if _, err := EpicProjects([]string{"gitlab:nogroup"}, "gitlab:"); !errors.Is(err, ErrInvalidProject) {
+	if _, err := EpicProjects([]string{"gitlab:nogroup"}, []string{"gitlab:"}, nil); !errors.Is(err, ErrInvalidProject) {
 		t.Errorf("a label that is not a project path: err = %v", err)
 	}
-	if got, _ := EpicProjects([]string{"ai-run"}, "gitlab:"); len(got) != 0 {
+	if got, _ := EpicProjects([]string{"ai-run"}, []string{"gitlab:"}, nil); len(got) != 0 {
 		t.Errorf("no label, no project: %q", got)
 	}
 }
@@ -142,5 +143,25 @@ func TestPlanDirIsDerivedFromTheKey(t *testing.T) {
 		if ValidPlanDir("PMC-1", dir) {
 			t.Errorf("%q is accepted", dir)
 		}
+	}
+}
+
+// A bare name is the project of that name in the one allowed group; with no group or several, it is
+// an error. An Epic's service: labels name projects as its gitlab: labels do, merged and sorted.
+func TestProjectsByName(t *testing.T) {
+	one := []string{"HnBI/pim"}
+	if got, err := Refs([]string{"ref:product-master", "ref:HnBI/pim/a"}, "ref:", 3, one); err != nil ||
+		!slices.Equal(got, []string{"HnBI/pim/a", "HnBI/pim/product-master"}) {
+		t.Errorf("Refs = %v, %v", got, err)
+	}
+	if _, err := Refs([]string{"ref:product-master"}, "ref:", 3, []string{"a", "b"}); !errors.Is(err, ErrInvalidProject) {
+		t.Errorf("a bare name with two groups: err = %v, want ErrInvalidProject", err)
+	}
+	got, err := EpicProjects([]string{"service:sku-master-ui", "gitlab:HnBI/pim/sku-master", "service:sku-master"}, []string{"gitlab:", "service:"}, one)
+	if err != nil || !slices.Equal(got, []string{"HnBI/pim/sku-master", "HnBI/pim/sku-master-ui"}) {
+		t.Errorf("EpicProjects = %v, %v", got, err)
+	}
+	if DefaultProject("svc", one) != "HnBI/pim/svc" || DefaultProject("svc", nil) != "" || DefaultProject("svc", []string{"a", "b"}) != "" {
+		t.Errorf("DefaultProject is wrong")
 	}
 }

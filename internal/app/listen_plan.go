@@ -254,17 +254,18 @@ func (r *listenRunner) plan(key string) error {
 // two with one name, is blocked.
 func (p *planRun) labels(t domain.Ticket) (refs, fixed []planTarget, end *planEnd) {
 	r, sc := p.r, p.r.lc.Story
-	refPaths, err := listener.Refs(t.Labels, r.lc.Labels.RefPrefix, sc.MaxRefs)
+	groups := r.checkout.allowedGroups
+	refPaths, err := listener.Refs(t.Labels, r.lc.Labels.RefPrefix, sc.MaxRefs, groups)
 	if err != nil {
 		return nil, nil, blockedBy(err.Error())
 	}
-	fixedPaths, err := listener.EpicProjects(t.Labels, r.lc.Labels.ProjectPrefix)
+	fixedPaths, err := listener.EpicProjects(t.Labels, []string{r.lc.Labels.ProjectPrefix, r.lc.Labels.ServicePrefix}, groups)
 	if err != nil {
 		return nil, nil, blockedBy(err.Error())
 	}
 	if len(fixedPaths) > sc.MaxServices {
-		return nil, nil, blockedBy(fmt.Sprintf("The Epic has %d %s labels, more than listener.story.max_services (%d).",
-			len(fixedPaths), r.lc.Labels.ProjectPrefix, sc.MaxServices))
+		return nil, nil, blockedBy(fmt.Sprintf("The Epic has %d %s and %s labels, more than listener.story.max_services (%d).",
+			len(fixedPaths), r.lc.Labels.ProjectPrefix, r.lc.Labels.ServicePrefix, sc.MaxServices))
 	}
 	for _, path := range slices.Concat(refPaths, fixedPaths) {
 		if !listener.Allowed(path, r.checkout.allowedGroups) {
