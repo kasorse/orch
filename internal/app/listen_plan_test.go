@@ -801,7 +801,7 @@ func TestPlan_LabelsThatNameNothingUsableAreBlocked(t *testing.T) {
 		labels []string
 	}{
 		{"a reference outside the allowed groups", []string{"ref:other/pim/product-master"}},
-		{"a malformed label", []string{"gitlab:nogroup"}},
+		{"a malformed label", []string{"gitlab:g/../nogroup"}},
 		{"too many references", []string{"ref:g/a/one", "ref:g/a/two", "ref:g/a/three", "ref:g/a/four"}},
 		{"two services of one name", []string{"gitlab:g/pim/sku-master", "gitlab:g/qa/sku-master"}},
 	} {

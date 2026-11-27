@@ -6445,9 +6445,10 @@ description is not read. **Project**: at most one label `gitlab:<group>/<path>` 
 `[A-Za-z0-9_.-]+`, no `.` or `..`, `.git` stripped); several → `blocked`. If
 `<services_dir>/<service>` exists it must be a git work tree's top level, and with a project label
 `origin`'s URL must name that project on `gitlab.base_url`, else `failed`; without a label it is
-used as is. If it does not exist a project label is required and the project must lie under one
-of `allowed_groups` (whole segments: `backend` allows `backend/x`, not `backend-old/x`);
-otherwise `blocked`.
+used as is. If it does not exist the project is the label's, or without one, when `allowed_groups`
+has exactly one group, `<group>/<service>` (`listener.DefaultProject`; a clone that finds no such
+project is `blocked`, asking for the label); it must lie under one of `allowed_groups` (whole
+segments: `backend` allows `backend/x`, not `backend-old/x`); otherwise `blocked`.
 
 ## 51.6 Checkout (SPEC §6)
 
@@ -6633,8 +6634,9 @@ child's run studies it, as for any ticket.
   reported by the listener's account (§39.3). Any → a comment with their keys ("add the label
   ai-restart to plan it again") and `blocked`, no attempt. With `listener.labels.restart` the search
   is skipped, the label removed, and a new plan creates new children; the old ones are not touched.
-* **The services.** `gitlab:<path>` labels on the Epic (several allowed, unlike a ticket's) are the
-  services and no call is made. Otherwise the **catalog**: `internal/gitlab`'s `GroupProjects`
+* **The services.** `gitlab:<path>` and `service:<name>` labels on the Epic (several allowed, unlike
+  a ticket's) are the services and no call is made. A bare name, `service:<name>` or
+  `gitlab:<name>`, is `<group>/<name>` when `allowed_groups` has exactly one group, else `blocked`. Otherwise the **catalog**: `internal/gitlab`'s `GroupProjects`
   (`GET /api/v4/groups/<group>/projects?include_subgroups=true&archived=false&per_page=100`, page
   after page by `Link`/`X-Next-Page` within `gitlab.base_url`, strict decoding, read-only, no
   redirect, the token redacted) over every `allowed_groups` group, deduplicated and sorted by path,
@@ -6644,7 +6646,8 @@ child's run studies it, as for any ticket.
   "why"}]}` is validated strictly: 1..`max_services` catalog paths, no duplicate, no reference, no
   two with one last segment, `why` one line of at most 200 runes; anything else fails the plan with
   the answer kept. A service's name is its path's last segment.
-* **References**: `<ref_prefix><group>/<path>` labels (at most `max_refs`, under `allowed_groups`),
+* **References**: `<ref_prefix><group>/<path>` labels, or `<ref_prefix><name>` with one allowed
+  group, as a service's name (at most `max_refs`, under `allowed_groups`),
   checked out under `services_dir` like services and only read: never a task's repository, never
   written to. A reference named like a target, a bad label, or a project outside the allowed groups
   is `blocked`.
@@ -6734,7 +6737,7 @@ child's run studies it, as for any ticket.
   of that type with the child as its outward issue (`migration_parent`: "<child> is a child of
   <story>"); the children check then searches `issue in linkedIssues(KEY)`; the task's title as summary (no task ID, 255 runes), the labels
   `listener.query.label` (unless `listener.story.queue_children: false`: then the operator adds it
-  to a child to run it, and the Epic's comment says so), `<service_prefix><name>`, `<project_prefix><path>` and
+  to a child to run it, and the Epic's comment says so), `<service_prefix><name>`, `<project_prefix><path>` (left out when the name stands for the project: one allowed group, `<group>/<name>`) and
   `jira.create.labels`, the component of `jira.create.components[<name>]`, and as description one
   line `Story: <Epic> — <summary> · Service: <name> (<path>)`, `References (read only): <URLs>` (for
   the child's `fetch_repository`), `Needs, not linked: <keys>`, then `----` and `jira.Wiki` of the

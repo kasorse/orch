@@ -174,7 +174,12 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 		if !r.lc.Story.QueueChildren {
 			queue = ""
 		}
-		labels := listener.ChildLabels(queue, r.lc.Labels.ServicePrefix, t.Repo, r.lc.Labels.ProjectPrefix, pathOf[t.Repo], create.Labels)
+		// The project's label only when the service's name does not stand for it (DefaultProject).
+		projectPrefix := r.lc.Labels.ProjectPrefix
+		if listener.DefaultProject(t.Repo, r.checkout.allowedGroups) == pathOf[t.Repo] {
+			projectPrefix = ""
+		}
+		labels := listener.ChildLabels(queue, r.lc.Labels.ServicePrefix, t.Repo, projectPrefix, pathOf[t.Repo], create.Labels)
 		issue := jira.Issue{
 			Project:     project,
 			IssueType:   create.IssueType,
