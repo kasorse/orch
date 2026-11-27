@@ -1324,6 +1324,12 @@ In Docker:
   `.orchestrator/listener/` (the state, the lock, the task files, the run logs, the Epics' plans)
   must survive a restart; that is how a ticket interrupted by `docker stop` is resumed. Run one
   listener per volume.
+* **Set `listener.retention`** (`720h`, say; at least `24h`). Without it nothing is ever removed:
+  the state, the task files, the logs and each service's runs and the worktrees of failed runs
+  grow until the volume is full. With it the listener, once a day and while no run is in
+  progress, forgets the tickets finished longer ago and removes the runs that old with their
+  worktrees; branches and the Epics' plans stay. A forgotten ticket moved back to the queue
+  starts as a new one (MVP.md §51.9).
 * **Size the container for `max_parallel`**: each slot is a compile and a test run of a service
   (a Go service's compile peaks near 1 GB); the listener checks nothing about it.
 * **Give the stop timeout enough for a step to end** (`docker stop --time` or

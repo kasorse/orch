@@ -512,7 +512,7 @@ Validate:
   that is not a reserved section name. A literal `token`, `api_token`, `password`, `pat` or
   `email` key is an error;
 * `listener`, when present (§51.2): `poll_interval` in 30s–1h, `clone_timeout` in 1m–1h,
-  `max_attempts` in 1–10, one-line `services_dir`, `query.projects`, `query.statuses` and
+  `retention` at least 24h when written (§51.9), `max_attempts` in 1–10, one-line `services_dir`, `query.projects`, `query.statuses` and
   `query.reporters` non-empty, every JQL value one printable line without `"` or `\` (so Go's
   quoting is total), a `query.label` without whitespace, two different label prefixes, and the five
   `transitions` (`start`, `blocked`, `failed`, `done`, `retry`) all present. `listener` without
@@ -6375,6 +6375,7 @@ service's own configuration (§51.6).
 ```yaml
 listener:
   max_parallel: 2                 # 1..8, default 1: runs at once, at most one per service (§51.14)
+  retention: 720h                 # optional, at least 24h: what a finished ticket left is removed after it (§51.9)
   labels:
     ref_prefix: "ref:"            # default "ref:": ref:<group>/<path> on an Epic is a reference repository
   blockers:                       # optional: a ticket blocked by an unfinished one waits (§51.3)
@@ -6562,6 +6563,21 @@ its result is not repeated, a log line. The running ones are resumed each in a s
 (`{task, key?, intent?}`) and `links` (`{blocked, blocker, state}`); its run fields stay empty. A
 plan cut off by a stop has nothing to resume: it is planned again from the start, unless an intent
 in the entry may have reached Jira, which fails the Epic naming it (§51.13).
+
+**Retention.** Without `listener.retention` nothing is ever removed: the state, the task files, the
+logs and every service's runs grow, and a state of more than 10000 tickets is refused at start.
+With it (a duration of at least 24h) the loop runs a pass at its start and once a day, only while
+no run is in progress (the loop's goroutine starts every run, so none starts meanwhile). The pass
+stamps each `finished` entry it sees for the first time (`finished_at`: when the pass saw it, not
+when the cycle ended) and forgets the entries stamped longer ago than the retention, with their
+`tasks/<KEY>.*.json` and `logs/<KEY>.*.log`. A forgotten ticket that comes back to the queue is a
+new ticket: its attempts start at zero and its earlier run is not resumed. An Epic's entry
+(`kind: plan`) and its `plans/` directory are kept for ever: the entry is what keeps its children
+from being created twice. Then, in every service's checkout, the worktrees of runs older than the
+retention are removed as `runs clean` removes them (never `--force`, the branch stays, git's
+refusal is a log line), and the run directories of ended runs that old whose worktree is gone are
+deleted, except a run an entry still names. A failure in the pass is a log line; it never stops
+the listener.
 
 ## 51.10 Stopping (SPEC §10)
 

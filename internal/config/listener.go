@@ -46,7 +46,9 @@ const (
 	minListenerCloneTimeout = time.Minute
 	maxListenerCloneTimeout = time.Hour
 	minListenerMaxParallel  = 1
-	maxListenerMaxParallel  = 8
+	// minListenerRetention is the shortest listener.retention: the pass runs once a day.
+	minListenerRetention   = 24 * time.Hour
+	maxListenerMaxParallel = 8
 
 	minListenerStoryMaxServices   = 1
 	maxListenerStoryMaxServices   = 20
@@ -84,6 +86,9 @@ type ListenerConfig struct {
 	// MaxParallel is how many runs go at once, at most one per service
 	// (specs/listener-story/SPEC.md §3).
 	MaxParallel int
+	// Retention is how long the listener keeps what a finished ticket left (its state entry, task
+	// files, logs, old runs and their worktrees); zero, the key absent, keeps everything.
+	Retention time.Duration
 	// Blockers is listener.blockers; nil means a ticket's links are not read (SPEC.md §4).
 	Blockers *ListenerBlockers
 	// Story is listener.story; nil means an Epic is refused, as before (SPEC.md §5–§9).
@@ -184,6 +189,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		ConfigsDir    string  `yaml:"configs_dir"`
 		MaxAttempts   *int    `yaml:"max_attempts"`
 		CloneTimeout  string  `yaml:"clone_timeout"`
+		Retention     string  `yaml:"retention"`
 		Query         struct {
 			Projects  []string `yaml:"projects"`
 			Label     *string  `yaml:"label"`
@@ -217,6 +223,14 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 	if raw.MaxParallel != nil {
 		l.MaxParallel = *raw.MaxParallel
 	}
+	retention, err := parseDurationField("listener.retention", raw.Retention)
+	if err != nil {
+		return err
+	}
+	if raw.Retention != "" && retention == 0 {
+		retention = -1 // written out as zero: kept for Validate to refuse, absent is the way to turn it off
+	}
+	l.Retention = retention
 	l.Blockers, l.Story = raw.Blockers, raw.Story
 	l.ConfigsDir = raw.ConfigsDir
 	return nil
@@ -282,6 +296,9 @@ func validateListener(l ListenerConfig) []string {
 	if l.CloneTimeout < minListenerCloneTimeout || l.CloneTimeout > maxListenerCloneTimeout {
 		problems = append(problems, fmt.Sprintf("listener.clone_timeout must be between %s and %s, got %s",
 			minListenerCloneTimeout, maxListenerCloneTimeout, l.CloneTimeout))
+	}
+	if l.Retention != 0 && l.Retention < minListenerRetention {
+		problems = append(problems, fmt.Sprintf("listener.retention must be at least %s (leave the key out to keep everything)", minListenerRetention))
 	}
 	if l.MaxAttempts < minListenerMaxAttempts || l.MaxAttempts > maxListenerMaxAttempts {
 		problems = append(problems, fmt.Sprintf("listener.max_attempts must be between %d and %d, got %d",
