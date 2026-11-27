@@ -1,0 +1,52 @@
+name: check
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # Some fixtures commit; a runner has no git identity of its own.
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      - run: go mod tidy -diff
+      - run: scripts/check.sh
+
+  bench:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: bench/go.mod
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      # The tests that need bin/orchestrator, claude or a nested bwrap skip here (bench/README.md).
+      - run: go build ./... && go vet ./... && go test ./... && test -z "$(gofmt -l .)"
+        working-directory: bench
+
+  race:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: git config --global user.name ci && git config --global user.email ci@example.invalid
+      # The integration suite is left out: it takes ten minutes without the race detector.
+      - run: go test -race ./internal/...
