@@ -54,7 +54,7 @@ an Epic into child tickets (`listener.story`, `ref:` labels, the GitLab catalog)
 listener's run in process (`runTask`/`resumeRun` take a
 directory, no child mode, no `run --listener-task`): MVP.md §51.7, with its design record in
 `specs/embed/`; the listener as a library (the public package `orchestrator` at the module root,
-`embed.go`: `Listen` and `Embedded`, importing only `internal/app`, `internal/exitcode` and the
+`embed.go`: `Listen`, `Embedded` and the `Status` of `Options.OnStatus`, importing only `internal/app`, `internal/exitcode` and the
 standard library): MVP.md §53, with its design record in `specs/embed/`;
 revise (`orchestrator revise <KEY|issue-URL|MR-URL|run-id|branch> "<requirement>"`: the merge request found
 from the target by Go, the read-only GitLab client `internal/gitlab`, the update pushed to the open
@@ -656,7 +656,9 @@ value, in its own process; the file stays as the record, which `readListenerTask
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
 `listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
-plan`, `plan_dir`, `children` and `links`); with `listener.retention` a daily pass, while no run is in progress,
+plan`, `plan_dir`, `children` and `links`); `heartbeat.json` (the listener's status, rewritten at every poll, run start and
+end and at least every `poll_interval`; a record for a probe, never read back; the listener opens no
+port); with `listener.retention` a daily pass, while no run is in progress,
 forgets tickets finished longer ago (their entry, stamped `finished_at` by the pass, task files and
 logs) and removes runs that old with their worktrees, never a plan's entry or a branch (MVP.md
 §51.9); the clones, references included, live in

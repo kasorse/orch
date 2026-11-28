@@ -161,7 +161,7 @@ func TestPackageImportsAndExports(t *testing.T) {
 		t.Fatal("found no Go files to check")
 	}
 	sort.Strings(exported)
-	if got, want := strings.Join(exported, ","), "Embedded,Listen,Options"; got != want {
+	if got, want := strings.Join(exported, ","), "Embedded,Listen,Options,Status"; got != want {
 		t.Errorf("exported = %s, want %s", got, want)
 	}
 }
