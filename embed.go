@@ -1,7 +1,7 @@
 // Package orchestrator is the Jira listener of github.com/kasorse/orch as a library
 // (specs/embed/SPEC.md §4): a Go service starts it as one of its runners instead of running the
-// orchestrator binary. Two functions are exported, [Listen] and [Embedded], and the type
-// [Options] of the first.
+// orchestrator binary. Two functions are exported, [Listen] and [Embedded], and the types
+// [Options] of the first and [Status], what the listener reports of itself to Options.OnStatus.
 //
 // The host's main answers the two commands the listener still starts as executables, through
 // os.Executable(), before anything else:
@@ -45,6 +45,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"github.com/kasorse/orch/internal/app"
 	"github.com/kasorse/orch/internal/exitcode"
@@ -67,6 +68,35 @@ type Options struct {
 	CodexAuth string
 	// Stderr is the log, one line per event. Default: os.Stderr.
 	Stderr io.Writer
+	// OnStatus, when set, is called with every [Status] the listener publishes, one call at a
+	// time, from the listener's goroutines: return quickly. It is how the host answers a health
+	// probe or exports metrics; the listener opens no port itself.
+	OnStatus func(Status)
+}
+
+// Status is what the listener is doing at At. It is published at every poll, when a run starts
+// or ends, and at least every poll interval while the listener waits for a slot: while the
+// listener is alive At is never older than an hour. The same value is written, as JSON, to
+// .orchestrator/listener/heartbeat.json in Options.Dir.
+type Status struct {
+	At time.Time
+	// State is "idle" (a slot is free, Jira is polled every PollInterval), "busy" (every slot is
+	// taken, nothing is polled until a run ends), "backoff" (the last poll failed, the next waits
+	// up to an hour) or "stopped" (Listen is about to return; the last status).
+	State string
+	// PollInterval is listener.poll_interval.
+	PollInterval time.Duration
+	// LastPoll is the last search of Jira and LastPollOK the last that answered; PollError is the
+	// first line of the last failure, empty after a poll that answered.
+	LastPoll   time.Time
+	LastPollOK time.Time
+	PollError  string
+	// Slots is listener.max_parallel; Running are the keys of the tickets in a slot, sorted.
+	Slots   int
+	Running []string
+	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs
+	// and plans that ended since Listen was called.
+	Outcomes map[string]int
 }
 
 // Listen is `orchestrator jira listen` as a call: the fail-fast chain, the flock, GET /myself,
@@ -97,6 +127,9 @@ func Listen(ctx context.Context, o Options) error {
 	}
 	if o.Dir != "" {
 		ctx = app.WithDir(ctx, o.Dir)
+	}
+	if f := o.OnStatus; f != nil {
+		ctx = app.WithListenStatus(ctx, func(s app.ListenStatus) { f(Status(s)) })
 	}
 	return app.Run(ctx, args, nil, stderr, stderr)
 }

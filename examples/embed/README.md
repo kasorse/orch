@@ -1,7 +1,8 @@
 # The Jira listener as a service on the platform
 
 `main.go` here is the smallest host: `orchestrator.Embedded`, a `signal.NotifyContext`,
-`orchestrator.Listen`, standard library only. A corporate service is the same program built on the
+`orchestrator.Listen`, standard library only, with `/healthz` and `/metrics` answered from what the
+listener reports to `Options.OnStatus`. A corporate service is the same program built on the
 platform library. This file lists what the service's repository holds and what its host must
 provide (design record: `specs/embed/`; summary: MVP.md §53).
 
@@ -45,16 +46,27 @@ func main() {
 	}
 
 	app := bootstrap.New("jira-listener")
+	var last atomic.Pointer[orchestrator.Status]
 	opts := orchestrator.Options{
 		Dir:    "/data", // the persistent volume
 		Config: "/etc/orchestrator/listener.yaml",
+		// The listener opens no port: keep its last status for the platform's probe and metrics.
+		OnStatus: func(s orchestrator.Status) { last.Store(&s) },
 	}
+	app.AddHealthCheck(func() error { return health(last.Load()) }) // the platform's name for it
 	app.AddRunnerFunc(func() error { return orchestrator.Listen(app.Context(), opts) })
 	app.Run()
 }
 ```
 
-The platform gives the health endpoints, the logger, metrics and the shutdown order. `Listen`
+The platform gives the health endpoints, the logger, metrics and the shutdown order. What they
+report of the listener comes from `Options.OnStatus`: the listener calls it with a `Status` (`State`
+`idle`, `busy`, `backoff` or `stopped`; `At`, `LastPoll`, `LastPollOK`, `PollError`, `Slots`,
+`Running`, `Outcomes`) at every poll, when a run starts or ends, and at least every poll interval.
+`main.go` next to this file has the rule a probe needs (`unhealthy`: `stopped` fails, `backoff`
+stays green because a restart does not bring Jira back, otherwise a status older than three poll
+intervals means the loop hangs) and the metrics worth exporting (`writeMetrics`). The same value is
+in `/data/.orchestrator/listener/heartbeat.json` for a probe that runs a command. `Listen`
 returns nil when the context ends and an error when it must stop (a configuration or credential
 stop, exit 2 on the command line); the runner stops the service on a non-nil error.
 

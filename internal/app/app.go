@@ -270,7 +270,7 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 		if err != nil {
 			return err
 		}
-		return listen(ctx, dir, listenOptions{configPath: cli.configPath, once: once, claudeAuth: cli.claudeAuth, codexAuth: cli.codexAuth, verbose: cli.verbose}, stderr)
+		return listen(ctx, dir, listenOptions{configPath: cli.configPath, once: once, claudeAuth: cli.claudeAuth, codexAuth: cli.codexAuth, verbose: cli.verbose, onStatus: listenStatusFunc(ctx)}, stderr)
 	case "git-credential":
 		// Hidden, like mcp-verify: git starts it as the listener's credential helper
 		// (specs/jira-listener/SPEC.md §6.2), with the listener's --config.

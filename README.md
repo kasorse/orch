@@ -1324,6 +1324,12 @@ In Docker:
   `.orchestrator/listener/` (the state, the lock, the task files, the run logs, the Epics' plans)
   must survive a restart; that is how a ticket interrupted by `docker stop` is resumed. Run one
   listener per volume.
+* **Probe `.orchestrator/listener/heartbeat.json`.** The listener opens no port; it writes what
+  it is doing to that file (`state`: `idle`, `busy`, `backoff` or `stopped`; the last poll, the
+  tickets in a slot, the outcomes since the start) at every poll, when a run starts or ends, and at
+  least every `poll_interval`. While the listener is alive the file is never older than an hour,
+  so a liveness probe is its age: `find .orchestrator/listener/heartbeat.json -mmin -120 | grep -q .`
+  (MVP.md §51.9). A service that embeds the listener gets the same value in `Options.OnStatus`.
 * **Set `listener.retention`** (`720h`, say; at least `24h`). Without it nothing is ever removed:
   the state, the task files, the logs and each service's runs and the worktrees of failed runs
   grow until the volume is full. With it the listener, once a day and while no run is in
@@ -1353,7 +1359,8 @@ In Docker:
 
 The listener can also run inside a Go service of your own, as one of its runners, instead of
 as the `orchestrator` binary. Import `github.com/kasorse/orch` (the package
-`orchestrator`, which exports `Listen` and `Embedded`; `go doc` shows what the host must know).
+`orchestrator`, which exports `Listen`, `Embedded` and the `Status` the listener reports to
+`Options.OnStatus`; `go doc` shows what the host must know).
 Call `orchestrator.Embedded(os.Args[1:], os.Stdin, os.Stdout, os.Stderr)` first in `main`, so
 that the service answers git's credential helper and the verify server when the listener
 starts it, then `orchestrator.Listen(ctx, orchestrator.Options{Dir: ..., Config: ...})`. The

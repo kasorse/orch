@@ -6579,6 +6579,19 @@ refusal is a log line), and the run directories of ended runs that old whose wor
 deleted, except a run an entry still names. A failure in the pass is a log line; it never stops
 the listener.
 
+**Status.** The listener opens no port (§30). It publishes what it is doing as one value
+(`app.ListenStatus`): `at`, `state`, `last_poll`, `last_poll_ok`, `poll_error` (the first line of
+the last failed poll), `slots`, `running` (the tickets in a slot) and `outcomes` (by outcome, the
+runs and plans that ended in a slot since the start). `state` is `idle` (a slot is free, the poll
+goes every `poll_interval`), `busy` (every slot is taken or an Epic is planned: nothing is polled
+until a run ends), `backoff` (the last poll failed) or `stopped` (the last one, when the loop has
+ended). It is published before and after every poll, when a run starts or ends, and every
+`poll_interval` while the loop waits for a slot, so while the loop is alive `at` is never older
+than an hour (the longest `poll_interval` and the longest backoff). Each one is written atomically
+to `.orchestrator/listener/heartbeat.json` (a probe that runs a command reads the file's age) and
+handed to the library's `Options.OnStatus` (§53.1). A file that cannot be written is logged once;
+the status is a record and nothing reads it back.
+
 ## 51.10 Stopping (SPEC §10)
 
 SIGTERM/SIGINT cancels the listener's context; no new poll or claim. The run's context is derived
@@ -6956,6 +6969,10 @@ root (`embed.go`), exports `Options`, `Listen` and `Embedded` and nothing else. 
   parameter the CLI fills from the working directory. `Options.Config` is required (a
   `ConfigError` without it, and one for a file that cannot be read, before any request). It
   returns nil when `ctx` ends, or the error the CLI would map to exit 2 or 1.
+  `Options.OnStatus`, when set, is called with every `Status` the listener publishes (§51.9; the
+  public copy of `app.ListenStatus`, carried in the context by `app.WithListenStatus`), one call
+  at a time, a panic in it logged and kept out of the loop: the host answers its health probe and
+  its metrics from it, and the listener still opens no port.
 * `Embedded(args, stdin, stdout, stderr) (code, handled)` runs `app.Run` with the CLI's signal
   handling when the first word of `args` (after a leading `--config <path>`, which is how git
   starts the credential helper) is one of the orchestrator's commands (`run`, `resume`, `review`,
@@ -7000,7 +7017,7 @@ checklist in `examples/embed/README.md` say the same.
 ## 53.3 The example (SPEC §5)
 
 `examples/embed/` holds `main.go` (`Embedded`, then `signal.NotifyContext`, then `Listen`, standard
-library only; a comment shows the platform's `app.AddRunnerFunc(func() error { return
+library only, with `/healthz` and `/metrics` answered from the last `Options.OnStatus` value; a comment shows the platform's `app.AddRunnerFunc(func() error { return
 orchestrator.Listen(app.Context(), opts) })`; the root module compiles it under `go vet ./...`) and
 a README with the files of the service's repository: its `main.go` on `bootstrap`; a `Dockerfile`
 on the Go build image plus `bubblewrap` (the runtime image has git and make but neither Go nor

@@ -67,6 +67,8 @@ type listenOptions struct {
 	claudeAuth string
 	codexAuth  string
 	verbose    bool
+	// onStatus, when set, gets every status the listener publishes (WithListenStatus).
+	onStatus func(ListenStatus)
 }
 
 // jiraListenArgs checks the command line of `jira listen`: only --once, and none of the flags that
@@ -169,6 +171,7 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 		logsDir: filepath.Join(stateDir, "logs"), scrub: scrub, now: time.Now, sleep: sleepContext,
 		runs: map[string]string{}, wake: make(chan struct{}, 1),
 		plansDir: filepath.Join(stateDir, listenerPlansDir), registry: registry,
+		heartbeat: filepath.Join(stateDir, heartbeatFile), onStatus: opts.onStatus,
 	}
 	// The Jira client takes the credentials from the environment at its construction; the
 	// environment is shaped after it (specs/embed/SPEC.md §2.4), and the git processes of the
@@ -312,6 +315,18 @@ type listenRunner struct {
 	// already reported. Only the loop's goroutine reads them.
 	nextRetain  time.Time
 	limitLogged bool
+
+	// The status (listen_status.go): heartbeat is heartbeat.json's path, "" for none; statusMu makes
+	// publish one call at a time; the rest is guarded by mu.
+	heartbeat       string
+	onStatus        func(ListenStatus)
+	statusMu        sync.Mutex
+	heartbeatFailed bool
+	lastPoll        time.Time
+	lastPollOK      time.Time
+	pollErr         string
+	outcomes        map[string]int
+	stopped         bool
 }
 
 func (r *listenRunner) logf(format string, args ...any) {
@@ -476,6 +491,7 @@ func (r *listenRunner) start(key, service string, exclusive bool, body func() er
 		r.planning = key
 	}
 	r.mu.Unlock()
+	r.publish()
 	r.wg.Add(1)
 	go func() {
 		defer func() {
@@ -484,7 +500,9 @@ func (r *listenRunner) start(key, service string, exclusive bool, body func() er
 			if r.planning == key {
 				r.planning = ""
 			}
+			r.endedLocked(key)
 			r.mu.Unlock()
+			r.publish()
 			select {
 			case r.wake <- struct{}{}:
 			default:
@@ -542,11 +560,17 @@ func (r *listenRunner) guard(key string, f func() error) (panicked string, err e
 // waitForSlot blocks until a run in service may start, false when the listener is told to stop first.
 func (r *listenRunner) waitForSlot(service string) bool {
 	for !r.canStart(service) {
+		// The wait can last a run: the status is published again every poll_interval meanwhile.
+		tick := time.NewTimer(max(r.lc.PollInterval, time.Second))
 		select {
 		case <-r.wake:
+		case <-tick.C:
+			r.publish()
 		case <-r.ctx.Done():
+			tick.Stop()
 			return false
 		}
+		tick.Stop()
 	}
 	return !r.stopping()
 }
@@ -690,6 +714,10 @@ func (r *listenRunner) run() error {
 		r.cancel()
 	}
 	r.wg.Wait()
+	r.mu.Lock()
+	r.stopped = true
+	r.mu.Unlock()
+	r.publish()
 	switch {
 	case r.fatalErr() != nil:
 		return r.fatalErr()
@@ -707,6 +735,7 @@ func (r *listenRunner) serve() error {
 	for {
 		// The runs the recovery resumed, or the last poll started, may hold every slot: the poll, its
 		// search included, waits for one of them to end.
+		r.publish()
 		if r.halted() || !r.waitForSlot("") {
 			return nil
 		}
@@ -717,6 +746,10 @@ func (r *listenRunner) serve() error {
 		}
 		r.retain()
 		err := r.poll()
+		if !isFatalListen(err) {
+			r.polled(err)
+			r.publish()
+		}
 		switch {
 		case r.stopError() != nil || r.stopping():
 			return nil
@@ -747,12 +780,13 @@ func (r *listenRunner) serve() error {
 // idle waits for the next poll: a run ending, or poll_interval when a slot is free. It is false
 // when the listener was told to stop.
 func (r *listenRunner) idle() bool {
-	var tick <-chan time.Time
-	if r.slotFree() {
-		t := time.NewTimer(r.lc.PollInterval)
-		defer t.Stop()
-		tick = t.C
+	if !r.slotFree() {
+		// Every slot is taken: waitForSlot waits for a run to end, publishing the status meanwhile.
+		return !r.stopping()
 	}
+	t := time.NewTimer(r.lc.PollInterval)
+	defer t.Stop()
+	tick := t.C
 	select {
 	case <-tick:
 	case <-r.wake:

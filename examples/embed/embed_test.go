@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	orchestrator "github.com/kasorse/orch"
 	"gopkg.in/yaml.v3"
 )
 
@@ -186,5 +188,31 @@ func TestMainImportsAndOrder(t *testing.T) {
 	if !(pos["Embedded"] < pos["NotifyContext"] && pos["NotifyContext"] < pos["Listen"]) {
 		t.Errorf("want Embedded, then signal.NotifyContext, then Listen; got positions %v %v %v",
 			fset.Position(pos["Embedded"]), fset.Position(pos["NotifyContext"]), fset.Position(pos["Listen"]))
+	}
+}
+
+// The probe's rule (main.go, unhealthy): starting and backoff are well, stopped is not, and an
+// idle or busy status older than three poll intervals means the loop hangs.
+func TestUnhealthy(t *testing.T) {
+	now := time.Now()
+	st := func(state string, age time.Duration) *orchestrator.Status {
+		return &orchestrator.Status{State: state, At: now.Add(-age), PollInterval: time.Minute}
+	}
+	for _, tc := range []struct {
+		name string
+		s    *orchestrator.Status
+		well bool
+	}{
+		{"starting", nil, true},
+		{"idle fresh", st("idle", time.Minute), true},
+		{"busy fresh", st("busy", 2*time.Minute), true},
+		{"idle stale", st("idle", 4*time.Minute), false},
+		{"busy stale", st("busy", time.Hour), false},
+		{"backoff old", st("backoff", time.Hour), true},
+		{"stopped", st("stopped", 0), false},
+	} {
+		if got := unhealthy(tc.s, now) == ""; got != tc.well {
+			t.Errorf("%s: well = %v, want %v", tc.name, got, tc.well)
+		}
 	}
 }
