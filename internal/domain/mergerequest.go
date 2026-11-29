@@ -29,6 +29,25 @@ type MergeRequest struct {
 	Description string `json:"-"`
 	// Fork is set when the source project is not the target project.
 	Fork bool `json:"fork,omitempty"`
+	// Pipeline is the head pipeline when the answer had one; read by the listener's watch
+	// (specs/pipeline-loop/SPEC.md §3) and not persisted.
+	Pipeline *Pipeline `json:"-"`
+}
+
+// Pipeline is a merge request's head pipeline: its id and GitLab's status word.
+type Pipeline struct {
+	ID     int
+	Status string
+}
+
+// PipelineJob is one failed job of a pipeline. Name and Stage passed the client's pattern (Name is
+// "job <id>" otherwise); FailureReason is GitLab's word, "" when it gave none.
+type PipelineJob struct {
+	ID            int
+	Name          string
+	Stage         string
+	AllowFailure  bool
+	FailureReason string
 }
 
 // Revise target kinds and modes (specs/revise/SPEC.md §1, §5).

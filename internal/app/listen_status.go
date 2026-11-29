@@ -45,6 +45,9 @@ type ListenStatus struct {
 	// Slots is listener.max_parallel; Running are the tickets in a slot, sorted.
 	Slots   int      `json:"slots"`
 	Running []string `json:"running"`
+	// Watching are the tickets that wait for their merge request's pipeline (listener.pipeline),
+	// sorted; they hold no slot.
+	Watching []string `json:"watching,omitempty"`
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs and
 	// plans that ended in a slot since this listener started.
 	Outcomes map[string]int `json:"outcomes,omitempty"`
@@ -103,6 +106,11 @@ func (r *listenRunner) publish() {
 	for key := range r.runs {
 		s.Running = append(s.Running, key)
 	}
+	for key, e := range r.state.Tickets {
+		if e.Phase == listener.PhaseWatching {
+			s.Watching = append(s.Watching, key)
+		}
+	}
 	switch {
 	case r.stopped:
 		s.State = listenStopped
@@ -115,6 +123,7 @@ func (r *listenRunner) publish() {
 	}
 	r.mu.Unlock()
 	sort.Strings(s.Running)
+	sort.Strings(s.Watching)
 
 	if r.heartbeat != "" {
 		data, err := json.MarshalIndent(s, "", "  ")

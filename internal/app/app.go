@@ -1422,7 +1422,7 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 		func(c config.Config) config.DependencyOptions {
 			return config.DependencyOptions{
 				Jira:   jiraRef != "" || jiraWriteDependencies(c, storyIn) || (reviseIn != nil && reviseJiraTarget(reviseIn.Target)),
-				GitLab: reviseIn != nil,
+				GitLab: reviseIn != nil && reviseIn.client == nil,
 			}
 		})
 	if err != nil {
@@ -1486,8 +1486,16 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 	var ticket domain.Ticket
 	if reviseIn != nil {
 		// Before the run exists: a target that does not resolve creates none (specs/revise/SPEC.md §4).
+		// The listener's fix run brings the gitlab section and its client: the service's own
+		// configuration need not have them, and nothing else of this run sees them.
+		reviseCfg, reviseClient := cfg, reviseIn.client
+		if reviseClient != nil {
+			reviseCfg.GitLab = reviseIn.gitlab
+		} else {
+			reviseClient = newReviseGitLab(cfg)
+		}
 		res, err := resolveRevise(decideCtx, reviseDeps{
-			cfg: cfg, repo: repo, loadRun: persistence.NewStore(runsDirOf(dir)).LoadRun, gitlab: newReviseGitLab(cfg),
+			cfg: reviseCfg, repo: repo, loadRun: persistence.NewStore(runsDirOf(dir)).LoadRun, gitlab: reviseClient,
 			jira: func() (reviseJira, error) {
 				client, err := newJiraWriteClient(&cfg)
 				if err != nil {

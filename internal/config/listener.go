@@ -29,6 +29,10 @@ const (
 	defaultListenerMaxParallel   = 1
 	defaultGitLabUsername        = "oauth2"
 
+	// The defaults of listener.pipeline (specs/pipeline-loop/SPEC.md §1).
+	defaultListenerPipelineMaxFixes = 2
+	defaultListenerPipelineTimeout  = 2 * time.Hour
+
 	// The defaults of listener.story (specs/listener-story/SPEC.md §2).
 	defaultListenerStoryMaxServices   = 5
 	defaultListenerStoryMaxRefs       = 3
@@ -49,6 +53,10 @@ const (
 	// minListenerRetention is the shortest listener.retention: the pass runs once a day.
 	minListenerRetention   = 24 * time.Hour
 	maxListenerMaxParallel = 8
+
+	maxListenerPipelineMaxFixes = 5
+	minListenerPipelineTimeout  = 10 * time.Minute
+	maxListenerPipelineTimeout  = 24 * time.Hour
 
 	minListenerStoryMaxServices   = 1
 	maxListenerStoryMaxServices   = 20
@@ -93,6 +101,41 @@ type ListenerConfig struct {
 	Blockers *ListenerBlockers
 	// Story is listener.story; nil means an Epic is refused, as before (SPEC.md §5–§9).
 	Story *ListenerStory
+	// Pipeline is listener.pipeline; nil means a ticket is done when its merge request is opened,
+	// as before (specs/pipeline-loop/SPEC.md).
+	Pipeline *ListenerPipeline
+}
+
+// ListenerPipeline is listener.pipeline: the listener waits for the pipeline of the merge request
+// a run opened and fixes a red one.
+type ListenerPipeline struct {
+	// MaxFixes is how many fix runs one merge request gets; 0 only waits and reports.
+	MaxFixes int
+	// Timeout is how long one pipeline is waited for.
+	Timeout time.Duration
+}
+
+// UnmarshalYAML applies the defaults of listener.pipeline for absent keys.
+func (p *ListenerPipeline) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var raw struct {
+		MaxFixes *int   `yaml:"max_fixes"`
+		Timeout  string `yaml:"timeout"`
+	}
+	if err := unmarshal(&raw); err != nil {
+		return err
+	}
+	timeout, err := parseDurationField("listener.pipeline.timeout", raw.Timeout)
+	if err != nil {
+		return err
+	}
+	if raw.Timeout == "" {
+		timeout = defaultListenerPipelineTimeout
+	}
+	*p = ListenerPipeline{MaxFixes: defaultListenerPipelineMaxFixes, Timeout: timeout}
+	if raw.MaxFixes != nil {
+		p.MaxFixes = *raw.MaxFixes
+	}
+	return nil
 }
 
 // ListenerBlockers is listener.blockers: the link type whose inward side is "is blocked by", and
@@ -206,6 +249,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		MaxParallel *int                `yaml:"max_parallel"`
 		Blockers    *ListenerBlockers   `yaml:"blockers"`
 		Story       *ListenerStory      `yaml:"story"`
+		Pipeline    *ListenerPipeline   `yaml:"pipeline"`
 	}
 	if err := unmarshal(&raw); err != nil {
 		return err
@@ -231,7 +275,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		retention = -1 // written out as zero: kept for Validate to refuse, absent is the way to turn it off
 	}
 	l.Retention = retention
-	l.Blockers, l.Story = raw.Blockers, raw.Story
+	l.Blockers, l.Story, l.Pipeline = raw.Blockers, raw.Story, raw.Pipeline
 	l.ConfigsDir = raw.ConfigsDir
 	return nil
 }
@@ -350,6 +394,15 @@ func validateListener(l ListenerConfig) []string {
 	if l.Story != nil {
 		problems = append(problems, validateListenerStory(*l.Story)...)
 	}
+	if p := l.Pipeline; p != nil {
+		if p.MaxFixes < 0 || p.MaxFixes > maxListenerPipelineMaxFixes {
+			problems = append(problems, fmt.Sprintf("listener.pipeline.max_fixes must be between 0 and %d, got %d", maxListenerPipelineMaxFixes, p.MaxFixes))
+		}
+		if p.Timeout < minListenerPipelineTimeout || p.Timeout > maxListenerPipelineTimeout {
+			problems = append(problems, fmt.Sprintf("listener.pipeline.timeout must be between %s and %s, got %s",
+				minListenerPipelineTimeout, maxListenerPipelineTimeout, p.Timeout))
+		}
+	}
 
 	for _, t := range []struct{ key, value string }{
 		{"start", l.Transitions.Start}, {"blocked", l.Transitions.Blocked}, {"failed", l.Transitions.Failed},
@@ -431,6 +484,15 @@ func listenerStoryProblems(cfg Config) []string {
 		problems = append(problems, "listener.story needs listener.blockers: the plan links the tasks of one service, and only listener.blockers reads the links")
 	}
 	return problems
+}
+
+// listenerPipelineProblems is listener.pipeline's cross-check: the pipeline is read with the
+// read-only API token.
+func listenerPipelineProblems(cfg Config) []string {
+	if cfg.Listener == nil || cfg.Listener.Pipeline == nil || (cfg.GitLab != nil && cfg.GitLab.APITokenEnv != "") {
+		return nil
+	}
+	return []string{"listener.pipeline needs gitlab.api_token_env: the merge request's pipeline is read with the read-only API token"}
 }
 
 // hasControl reports whether s holds a control character, a newline included.

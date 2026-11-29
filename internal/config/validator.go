@@ -148,6 +148,7 @@ func Validate(cfg Config) error {
 			problems = append(problems, "listener needs gitlab.token_env")
 		}
 		problems = append(problems, listenerStoryProblems(cfg)...)
+		problems = append(problems, listenerPipelineProblems(cfg)...)
 	}
 	if cfg.Story != nil {
 		problems = append(problems, validateStory(*cfg.Story)...)
