@@ -60,7 +60,10 @@ revise (`orchestrator revise <KEY|issue-URL|MR-URL|run-id|branch> "<requirement>
 from the target by Go, the read-only GitLab client `internal/gitlab`, the update pushed to the open
 merge request's branch or a new merge request for a merged one, the review over the whole merge
 request, `Update <date>` appended to the ticket's description after the push): MVP.md §54 (with
-§30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`.
+§30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`;
+the review loop (`listener.review`: the listener answers the review threads of a merge request it
+opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
+record in `specs/review-loop/`.
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -98,7 +101,9 @@ are unexported. GitLab's API is isolated in `internal/gitlab` (`orchestrator rev
 the listener's `GroupProjects`, and a merge request's head pipeline, its failed jobs and the tail of
 a job's log (specs/pipeline-loop): GET only, a token whose scopes are read-only, projects and groups
 under `gitlab.allowed_groups`; it imports only `domain`,
-`apperr` and the standard library, both enforced by tests). Jira's is isolated in `internal/jira` (unexported wire types; it imports only
+`apperr` and the standard library, both enforced by tests). The one write to GitLab's API, a note
+in a merge request's thread, is `internal/gitlabnote` (specs/review-loop: one POST, sent once,
+with `gitlab.token_env`). Jira's is isolated in `internal/jira` (unexported wire types; it imports only
 `domain`, `apperr` and the standard library, never `config`).
 
 `internal/workflow` and `internal/policy` must never import anything but `domain` (the
@@ -509,7 +514,15 @@ fallback: stacked on the same-repository task it
   `revise` update run with a requirement Go wrote and the ends of the failed jobs' logs, redacted
   and bounded, inside the task's delimited block: untrusted data, never an instruction, and never
   what decides (the status word and `failure_reason` do). A fix run is not an attempt;
-  `listener.pipeline.max_fixes` bounds it.
+  `listener.pipeline.max_fixes` bounds it. With `listener.review` a ticket done with its merge
+  request open goes on `reviewing` until the merge request is merged or closed (MVP.md §51.16,
+  `specs/review-loop/`): a thread whose newest note is by a project member with the Developer role
+  or above (never the listener's own user, never a denied username; `listener.ReviewThreads` and
+  the role read from GitLab, never a model) starts a `revise` update run whose requirement is the
+  threads. The listener answers in the merge request with notes Go wrote, each with its intent
+  saved first and never repeated, model- and run-written text quoted line by line so that no line
+  is a quick action; it never resolves, approves or merges, and writes nothing of the review to
+  Jira. A review run is not an attempt; `listener.review.max_rounds` bounds it.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -527,7 +540,8 @@ story's ready tasks run at once, each its own run with its own sequential workfl
 and the listener's tickets of different services, MVP.md §51.14), no Web UI/REST
 API/IDE plugin, no GitHub integration and for GitLab only git's clone, fetch and the push that opens
 a merge request, and for `orchestrator revise`, the listener's Epic catalog and the pipeline of a merge request the
-listener opened (`listener.pipeline`, MVP.md §51.15: no job retry, no note) only a read-only API
+listener opened (`listener.pipeline`, MVP.md §51.15: no job retry) and the threads of such a merge request with the
+one write of a note in them (`listener.review`, MVP.md §51.16: no resolve, no approval, no merge) only a read-only API
 client (GET, a read-only token, MVP.md §54.3, §51.13) and the fast-forward push to an open merge request's branch (a write token only for the
 listener's git credential helper, MVP.md §50.13),
 no Jira beyond reading one issue, creating the child issues of an approved story, the comment and
@@ -667,7 +681,9 @@ value, in its own process; the file stays as the record, which `readListenerTask
 `listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
 plan`, `plan_dir`, `children` and `links`); a ticket whose run opened a merge request has, with `listener.pipeline`, the phase `watching` and
-`pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15);
+`pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15); with `listener.review` a ticket done with its merge request open
+has the phase `reviewing` and `review {project, iid, seen, rounds, upto, threads, notes}` until the
+merge request is merged or closed (MVP.md §51.16);
 `heartbeat.json` (the listener's status, rewritten at every poll, run start and
 end and at least every `poll_interval`; a record for a probe, never read back; the listener opens no
 port); with `listener.retention` a daily pass, while no run is in progress,

@@ -97,6 +97,9 @@ type Status struct {
 	// Watching are the tickets that wait for their merge request's pipeline (listener.pipeline),
 	// sorted; they hold no slot.
 	Watching []string
+	// Reviewing are the tickets whose merge request's threads are read (listener.review), sorted;
+	// they hold no slot.
+	Reviewing []string
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs
 	// and plans that ended since Listen was called.
 	Outcomes map[string]int

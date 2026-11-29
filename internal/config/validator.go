@@ -149,6 +149,7 @@ func Validate(cfg Config) error {
 		}
 		problems = append(problems, listenerStoryProblems(cfg)...)
 		problems = append(problems, listenerPipelineProblems(cfg)...)
+		problems = append(problems, listenerReviewProblems(cfg)...)
 	}
 	if cfg.Story != nil {
 		problems = append(problems, validateStory(*cfg.Story)...)

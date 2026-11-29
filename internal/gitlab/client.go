@@ -163,18 +163,9 @@ func MergeRequestURL(baseURL, project string, iid int) string {
 // CheckReadOnly makes the one GET of the token's own record and refuses a token that could write,
 // is revoked or is not active (SPEC.md §3, A2).
 func (c *Client) CheckReadOnly(ctx context.Context) error {
-	const what = "the token's scopes"
-	raw, gerr := c.get(ctx, apiPath+"/personal_access_tokens/self", what)
-	if gerr != nil {
-		return gerr
-	}
-	var tok struct {
-		Active  *bool    `json:"active"`
-		Revoked *bool    `json:"revoked"`
-		Scopes  []string `json:"scopes"`
-	}
-	if err := json.Unmarshal(raw, &tok); err != nil || tok.Active == nil || tok.Revoked == nil || tok.Scopes == nil {
-		return c.fail(what, apperr.GitLabInvalidResponse, http.StatusOK, "not a token record (active, revoked, scopes)", "", nil)
+	tok, err := c.TokenSelf(ctx)
+	if err != nil {
+		return err
 	}
 	var writes []string
 	for _, s := range tok.Scopes {
@@ -183,7 +174,7 @@ func (c *Client) CheckReadOnly(ctx context.Context) error {
 		}
 	}
 	switch {
-	case *tok.Revoked || !*tok.Active:
+	case !tok.Usable:
 		return c.scope("is revoked or not active")
 	case len(tok.Scopes) == 0:
 		return c.scope("has no scope")

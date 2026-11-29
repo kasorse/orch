@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,22 @@ type fakeGitLabAPI struct {
 	pipelines map[int]string
 	jobs      map[int]string
 	traces    map[int]string
+	// What the review loop reads and writes (specs/review-loop): the discussions of a merge request
+	// by iid as the JSON served, each user's access level, and the notes posted, "path body".
+	discussions map[int]string
+	members     map[int]int
+	notes       []string
+}
+
+// reviseWriteToken is the listener's GITLAB_TOKEN: the fake API takes it for the token's own
+// record and for the notes, nothing else.
+const reviseWriteToken = "glpat-integration-token"
+
+// Notes are the notes posted, "path body".
+func (g *fakeGitLabAPI) Notes() []string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return append([]string(nil), g.notes...)
 }
 
 // setPipeline makes head the head_pipeline of merge request iid ("" for none).
@@ -52,8 +69,41 @@ func (g *fakeGitLabAPI) handle(w http.ResponseWriter, r *http.Request) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	g.paths = append(g.paths, r.Method+" "+r.URL.EscapedPath())
+	if r.Header.Get("PRIVATE-TOKEN") == reviseWriteToken {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/api/v4/personal_access_tokens/self":
+			fmt.Fprint(w, `{"id":2,"user_id":99,"active":true,"revoked":false,"scopes":["api"]}`)
+		case r.Method == http.MethodPost && strings.Contains(r.URL.Path, "/discussions"):
+			body, _ := io.ReadAll(r.Body)
+			g.notes = append(g.notes, r.URL.Path+" "+string(body))
+			w.WriteHeader(http.StatusCreated)
+		default:
+			w.WriteHeader(http.StatusForbidden)
+		}
+		return
+	}
 	if r.Header.Get("PRIVATE-TOKEN") != reviseReadToken || r.Method != http.MethodGet {
 		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
+	if i := strings.LastIndex(r.URL.Path, "/members/all/"); i >= 0 {
+		var user int
+		fmt.Sscanf(r.URL.Path[i+len("/members/all/"):], "%d", &user)
+		if level, ok := g.members[user]; ok {
+			fmt.Fprintf(w, `{"id":%d,"access_level":%d}`, user, level)
+		} else {
+			w.WriteHeader(http.StatusNotFound)
+		}
+		return
+	}
+	if i := strings.LastIndex(r.URL.Path, "/merge_requests/"); i >= 0 && strings.HasSuffix(r.URL.Path, "/discussions") {
+		var iid int
+		fmt.Sscanf(r.URL.Path[i+len("/merge_requests/"):], "%d", &iid)
+		body := g.discussions[iid]
+		if body == "" {
+			body = "[]"
+		}
+		fmt.Fprint(w, body)
 		return
 	}
 	if r.URL.Path == "/api/v4/personal_access_tokens/self" {
@@ -99,7 +149,8 @@ func (g *fakeGitLabAPI) Paths() []string {
 // startGitLabAPI serves the fake GitLab API and routes the orchestrator's GitLab client to it.
 func startGitLabAPI(t *testing.T) *fakeGitLabAPI {
 	t.Helper()
-	g := &fakeGitLabAPI{scopes: `["read_api"]`, mrs: map[int]string{}, pipelines: map[int]string{}, jobs: map[int]string{}, traces: map[int]string{}}
+	g := &fakeGitLabAPI{scopes: `["read_api"]`, mrs: map[int]string{}, pipelines: map[int]string{}, jobs: map[int]string{}, traces: map[int]string{},
+		discussions: map[int]string{}, members: map[int]int{}}
 	g.srv = httptest.NewTLSServer(http.HandlerFunc(g.handle))
 	t.Cleanup(g.srv.Close)
 	transport := g.srv.Client().Transport.(*http.Transport).Clone()

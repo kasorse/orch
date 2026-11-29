@@ -21,6 +21,9 @@ type fakePipelines struct {
 	err   error
 	jobs  []domain.PipelineJob
 	calls int
+	// The review loop's answers: the threads, and each user's access level.
+	threads []domain.Discussion
+	levels  map[int]int
 }
 
 func (f *fakePipelines) MergeRequest(context.Context, string, int) (domain.MergeRequest, error) {
@@ -31,6 +34,12 @@ func (f *fakePipelines) FailedJobs(context.Context, string, int) ([]domain.Pipel
 	return f.jobs, nil
 }
 func (f *fakePipelines) JobTrace(context.Context, string, int) (string, error) { return "", nil }
+func (f *fakePipelines) Discussions(context.Context, string, int) ([]domain.Discussion, error) {
+	return f.threads, nil
+}
+func (f *fakePipelines) AccessLevel(_ context.Context, _ string, user int) (int, error) {
+	return f.levels[user], nil
+}
 
 // watchRunner is a listener with PAY-1 running in billing, about to end with a merge request.
 func watchRunner(t *testing.T, out *bytes.Buffer) (*listenRunner, *slotJira, *fakePipelines) {
