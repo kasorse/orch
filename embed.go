@@ -94,6 +94,9 @@ type Status struct {
 	// Slots is listener.max_parallel; Running are the keys of the tickets in a slot, sorted.
 	Slots   int
 	Running []string
+	// Watching are the tickets that wait for their merge request's pipeline (listener.pipeline),
+	// sorted; they hold no slot.
+	Watching []string
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs
 	// and plans that ended since Listen was called.
 	Outcomes map[string]int

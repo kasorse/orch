@@ -273,6 +273,10 @@ type wireMR struct {
 	Title           string  `json:"title"`
 	Description     *string `json:"description"`
 	WebURL          string  `json:"web_url"`
+	HeadPipeline    *struct {
+		ID     *int   `json:"id"`
+		Status string `json:"status"`
+	} `json:"head_pipeline"`
 }
 
 // toMergeRequest validates every field revise relies on; detail says what is wrong, "" for none.
@@ -299,6 +303,13 @@ func (c *Client) toMergeRequest(w wireMR, project string) (domain.MergeRequest, 
 	if !strings.EqualFold(w.WebURL, want) {
 		return domain.MergeRequest{}, fmt.Sprintf("web_url %q is not %s", w.WebURL, want)
 	}
+	var pipeline *domain.Pipeline
+	if hp := w.HeadPipeline; hp != nil {
+		if hp.ID == nil || *hp.ID <= 0 || !statusPattern.MatchString(hp.Status) {
+			return domain.MergeRequest{}, "head_pipeline without an id or a status"
+		}
+		pipeline = &domain.Pipeline{ID: *hp.ID, Status: hp.Status}
+	}
 	desc := ""
 	if w.Description != nil {
 		desc = *w.Description
@@ -307,7 +318,7 @@ func (c *Client) toMergeRequest(w wireMR, project string) (domain.MergeRequest, 
 		Project: project, IID: *w.IID, URL: want, State: w.State,
 		SourceBranch: w.SourceBranch, TargetBranch: w.TargetBranch, SHA: *w.SHA,
 		CreatedAt: created.UTC(), Title: w.Title, Description: strings.ToValidUTF8(desc, ""),
-		Fork: *w.ProjectID != *w.SourceProjectID,
+		Fork: *w.ProjectID != *w.SourceProjectID, Pipeline: pipeline,
 	}, ""
 }
 
@@ -326,14 +337,16 @@ func plainText(s string, max int) bool {
 // checks the package builds no other method). Transient failures are retried with Retry-After
 // or a doubling backoff.
 func (c *Client) get(ctx context.Context, path, what string) ([]byte, *apperr.GitLabError) {
-	raw, _, gerr := c.getWithHeader(ctx, path, what)
+	raw, _, gerr := c.getWithHeader(ctx, path, what, 0)
 	return raw, gerr
 }
 
 // getWithHeader is get that also returns the headers of the answer (the next page of a list).
-func (c *Client) getWithHeader(ctx context.Context, path, what string) ([]byte, http.Header, *apperr.GitLabError) {
+// With tail above zero the answer may be of any size and only its last tail bytes are kept (a
+// job's log); otherwise a body over 1 MiB is refused.
+func (c *Client) getWithHeader(ctx context.Context, path, what string, tail int) ([]byte, http.Header, *apperr.GitLabError) {
 	for attempt := 1; ; attempt++ {
-		raw, header, retryAfter, gerr := c.once(ctx, c.opts.BaseURL+path, what)
+		raw, header, retryAfter, gerr := c.once(ctx, c.opts.BaseURL+path, what, tail)
 		if gerr == nil {
 			return raw, header, nil
 		}
@@ -354,7 +367,7 @@ func (c *Client) getWithHeader(ctx context.Context, path, what string) ([]byte, 
 	}
 }
 
-func (c *Client) once(ctx context.Context, target, what string) ([]byte, http.Header, time.Duration, *apperr.GitLabError) {
+func (c *Client) once(ctx context.Context, target, what string, tail int) ([]byte, http.Header, time.Duration, *apperr.GitLabError) {
 	actx, cancel := context.WithTimeout(ctx, c.opts.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(actx, http.MethodGet, target, nil)
@@ -370,11 +383,16 @@ func (c *Client) once(ctx context.Context, target, what string) ([]byte, http.He
 		return nil, nil, 0, c.transportError(ctx, actx, what, err)
 	}
 	defer resp.Body.Close()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
+	var raw []byte
+	if tail > 0 && resp.StatusCode == http.StatusOK {
+		raw, err = readTail(resp.Body, tail)
+	} else {
+		raw, err = io.ReadAll(io.LimitReader(resp.Body, maxResponseBody+1))
+	}
 	if err != nil {
 		return nil, nil, 0, c.transportError(ctx, actx, what, fmt.Errorf("read response: %w", err))
 	}
-	if len(raw) > maxResponseBody {
+	if tail <= 0 && len(raw) > maxResponseBody {
 		return nil, nil, 0, c.fail(what, apperr.GitLabInvalidResponse, resp.StatusCode, "the response body is larger than 1 MiB", "", nil)
 	}
 	status := resp.StatusCode

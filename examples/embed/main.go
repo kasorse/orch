@@ -110,6 +110,7 @@ func writeMetrics(w io.Writer, s *orchestrator.Status) {
 	}
 	fmt.Fprintf(w, "listener_slots %d\n", s.Slots)
 	fmt.Fprintf(w, "listener_running %d\n", len(s.Running))
+	fmt.Fprintf(w, "listener_watching %d\n", len(s.Watching))
 	fmt.Fprintf(w, "listener_backoff %d\n", backoff)
 	if !s.LastPollOK.IsZero() {
 		fmt.Fprintf(w, "listener_last_poll_ok_timestamp_seconds %d\n", s.LastPollOK.Unix())

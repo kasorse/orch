@@ -21,6 +21,7 @@ import (
 	"github.com/kasorse/orch/internal/config"
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/execution"
+	"github.com/kasorse/orch/internal/gitlab"
 	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
 	"github.com/kasorse/orch/internal/persistence"
@@ -180,8 +181,22 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	if cfg.Listener.Story != nil {
 		r.catalog = newListenerGitLab(cfg, r.logf)
 	}
+	var pipelines *gitlab.Client
+	if cfg.Listener.Pipeline != nil {
+		pipelines = newListenerGitLab(cfg, r.logf)
+		r.pipelines, r.reviseClient, r.gitlabBase = pipelines, pipelines, cfg.GitLab.BaseURL
+	}
 	if err := r.environment(); err != nil {
 		return err
+	}
+	if pipelines != nil {
+		// The token that reads the pipelines must not be able to write (MVP.md §54.3).
+		if err := pipelines.CheckReadOnly(ctx); err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
 	}
 	r.checkout = &serviceCheckout{
 		servicesDir: servicesDir, baseURL: cfg.GitLab.BaseURL, allowedGroups: cfg.GitLab.AllowedGroups,
@@ -285,6 +300,12 @@ type listenRunner struct {
 	registry *provider.Registry
 	catalog  planGitLab
 	plansDir string
+	// pipelines reads the merge requests' pipelines (nil without listener.pipeline); gitlabBase is
+	// gitlab.base_url, which the links to them are built from.
+	pipelines  pipelineGitLab
+	gitlabBase string
+	// reviseClient is the same client as a fix run's resolution takes it (nil in unit tests).
+	reviseClient reviseGitLab
 
 	// mu guards state, runs, planning, stopErr and fatal: the runs' goroutines and the loop change them.
 	mu    sync.Mutex
@@ -745,6 +766,9 @@ func (r *listenRunner) serve() error {
 		default:
 		}
 		r.retain()
+		if err := r.watchPass(); err != nil {
+			return err
+		}
 		err := r.poll()
 		if !isFatalListen(err) {
 			r.polled(err)
@@ -1321,6 +1345,8 @@ func (r *listenRunner) endUnclaimed(h domain.TicketHead, result listener.Result,
 type outcome struct {
 	run  *domain.Run
 	line runResult
+	// body, when set, is the comment's body as the caller made it (the end of a pipeline watch).
+	body []string
 }
 
 // listenRunHook, when set, is called with the ticket's key inside the contained call of a run, just
@@ -1395,6 +1421,9 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 		r.logf("%s: the run was interrupted; it is resumed when the listener starts again", key)
 		return nil
 	}
+	if e.Pipeline != nil {
+		return r.afterFix(key, e, run, line)
+	}
 	reason := line.FailureReason
 	if reason == "" && run != nil {
 		reason = run.FailureReason
@@ -1403,6 +1432,12 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 		ExitCode: code, FailureKind: line.FailureKind, FailureReason: reason,
 		MRCreated: run != nil && run.MR != nil && run.MR.State == domain.MRCreated,
 	})
+	if d.Comment == listener.CommentMergeRequest && r.lc.Pipeline != nil && r.pipelines != nil {
+		// Not done yet: the merge request's pipeline is waited for (specs/pipeline-loop/SPEC.md §4).
+		if project, iid, ok := gitlab.ParseMergeRequestURL(r.gitlabBase, run.MR.URL); ok {
+			return r.startWatch(key, e, project, iid)
+		}
+	}
 	e.Interrupted = false
 	if d.Transition == listener.ResultNone {
 		// The run was cancelled by someone else: it stays where it is, to be resumed on restart.
@@ -1576,6 +1611,9 @@ func (r *listenRunner) commentBody(key string, e listener.Entry, d listener.Deci
 	}
 	run := oc.run
 	runID := oc.line.RunID
+	if oc.body != nil {
+		return oc.body, runID
+	}
 	switch d.Comment {
 	case listener.CommentMergeRequest:
 		return r.mergeRequestBody(e.Service, run), runID
@@ -1828,6 +1866,11 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	dir := filepath.Join(r.servicesDir, e.Service)
 	store := persistence.NewStore(filepath.Join(dir, runsBaseDir))
 	run := r.findRun(store, dir, key, e)
+	if run == nil && e.Pipeline != nil {
+		// A fix run that never began: the pipeline is still red, and the next pass starts it again.
+		e.Pipeline.Judged = 0
+		return r.startWatch(key, e, e.Pipeline.Project, e.Pipeline.IID)
+	}
 	if run == nil {
 		return r.endInfra(key, errors.New("the run it started cannot be found"))
 	}
@@ -1941,7 +1984,10 @@ func (r *listenRunner) findRun(store *persistence.Store, dir, key string, e list
 	for i := range found {
 		run := found[i].Run
 		src := run.Task.Source
-		if src == nil || !src.Listener || src.Key != key || run.CreatedAt.Before(e.StartedAt.Add(-time.Second)) {
+		// The ticket's own run, or the fix run of the merge request it watches.
+		fix := src != nil && src.Revise != nil && src.Revise.MR != nil && e.Pipeline != nil &&
+			src.Revise.Project == e.Pipeline.Project && src.Revise.MR.IID == e.Pipeline.IID
+		if src == nil || !(fix || src.Listener && src.Key == key) || run.CreatedAt.Before(e.StartedAt.Add(-time.Second)) {
 			continue
 		}
 		if best == nil || run.CreatedAt.After(best.CreatedAt) {

@@ -95,7 +95,8 @@ the standard library, never `os/exec` or `net` (enforced by a test). Their MCP c
 `orch` reaches an implement over the API transport through it, unchanged. Jev's
 wire format is isolated in `internal/decision/jev`: its transport types and `Client` methods
 are unexported. GitLab's API is isolated in `internal/gitlab` (`orchestrator revise` and, for an Epic's catalog,
-the listener's `GroupProjects`: GET only, a token whose scopes are read-only, projects and groups
+the listener's `GroupProjects`, and a merge request's head pipeline, its failed jobs and the tail of
+a job's log (specs/pipeline-loop): GET only, a token whose scopes are read-only, projects and groups
 under `gitlab.allowed_groups`; it imports only `domain`,
 `apperr` and the standard library, both enforced by tests). Jira's is isolated in `internal/jira` (unexported wire types; it imports only
 `domain`, `apperr` and the standard library, never `config`).
@@ -500,7 +501,15 @@ fallback: stacked on the same-repository task it
   the plan `blocked` when it asks a question), the chain of each service's tasks, the
   labels and the order of the writes; the children are created and then linked with an intent
   before each write, never repeated, never deleted, and the Epic stays at `start` (§51.13). The
-  children are ordinary tickets; nothing in their runs knows the Epic.
+  children are ordinary tickets; nothing in their runs knows the Epic. With `listener.pipeline` a
+  ticket is done only when its merge request's pipeline is (MVP.md §51.15, `specs/pipeline-loop/`):
+  the ticket watches, holding no slot, Go's table over the pipeline's status word decides
+  (`listener.PipelineVerdict`, never a model), GitLab is only read (GET, the read-only token checked
+  at start), and a job's log never reaches Jira, the state or a log line. A red pipeline's fix is a
+  `revise` update run with a requirement Go wrote and the ends of the failed jobs' logs, redacted
+  and bounded, inside the task's delimited block: untrusted data, never an instruction, and never
+  what decides (the status word and `failure_reason` do). A fix run is not an attempt;
+  `listener.pipeline.max_fixes` bounds it.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -517,7 +526,8 @@ model selection/routing/fallback, no parallel or multi-agent workflows (the two 
 story's ready tasks run at once, each its own run with its own sequential workflow, MVP.md §48.6,
 and the listener's tickets of different services, MVP.md §51.14), no Web UI/REST
 API/IDE plugin, no GitHub integration and for GitLab only git's clone, fetch and the push that opens
-a merge request, and for `orchestrator revise` and the listener's Epic catalog only a read-only API
+a merge request, and for `orchestrator revise`, the listener's Epic catalog and the pipeline of a merge request the
+listener opened (`listener.pipeline`, MVP.md §51.15: no job retry, no note) only a read-only API
 client (GET, a read-only token, MVP.md §54.3, §51.13) and the fast-forward push to an open merge request's branch (a write token only for the
 listener's git credential helper, MVP.md §50.13),
 no Jira beyond reading one issue, creating the child issues of an approved story, the comment and
@@ -656,7 +666,9 @@ value, in its own process; the file stays as the record, which `readListenerTask
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
 `listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
-plan`, `plan_dir`, `children` and `links`); `heartbeat.json` (the listener's status, rewritten at every poll, run start and
+plan`, `plan_dir`, `children` and `links`); a ticket whose run opened a merge request has, with `listener.pipeline`, the phase `watching` and
+`pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15);
+`heartbeat.json` (the listener's status, rewritten at every poll, run start and
 end and at least every `poll_interval`; a record for a probe, never read back; the listener opens no
 port); with `listener.retention` a daily pass, while no run is in progress,
 forgets tickets finished longer ago (their entry, stamped `finished_at` by the pass, task files and

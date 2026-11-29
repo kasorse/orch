@@ -34,6 +34,18 @@ type fakeGitLabAPI struct {
 	mu     sync.Mutex
 	mrs    map[int]string
 	paths  []string
+	// What the pipeline loop reads (specs/pipeline-loop): the head pipeline of a merge request by
+	// iid, a pipeline's failed jobs by its id and a job's log by its id, each as the JSON or text served.
+	pipelines map[int]string
+	jobs      map[int]string
+	traces    map[int]string
+}
+
+// setPipeline makes head the head_pipeline of merge request iid ("" for none).
+func (g *fakeGitLabAPI) setPipeline(iid int, head string) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.pipelines[iid] = head
 }
 
 func (g *fakeGitLabAPI) handle(w http.ResponseWriter, r *http.Request) {
@@ -48,6 +60,17 @@ func (g *fakeGitLabAPI) handle(w http.ResponseWriter, r *http.Request) {
 		fmt.Fprintf(w, `{"id":1,"active":true,"revoked":false,"scopes":%s}`, g.scopes)
 		return
 	}
+	var id int
+	if i := strings.LastIndex(r.URL.Path, "/jobs/"); i >= 0 && strings.HasSuffix(r.URL.Path, "/trace") {
+		fmt.Sscanf(r.URL.Path[i+len("/jobs/"):], "%d", &id)
+		_, _ = w.Write([]byte(g.traces[id]))
+		return
+	}
+	if i := strings.LastIndex(r.URL.Path, "/pipelines/"); i >= 0 {
+		fmt.Sscanf(r.URL.Path[i+len("/pipelines/"):], "%d", &id)
+		_, _ = w.Write([]byte(g.jobs[id]))
+		return
+	}
 	i := strings.LastIndex(r.URL.Path, "/merge_requests/")
 	var iid int
 	if i < 0 {
@@ -59,6 +82,9 @@ func (g *fakeGitLabAPI) handle(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
 		return
+	}
+	if head := g.pipelines[iid]; head != "" {
+		body = strings.TrimSuffix(body, "}") + `,"head_pipeline":` + head + "}"
 	}
 	_, _ = w.Write([]byte(body))
 }
@@ -73,7 +99,7 @@ func (g *fakeGitLabAPI) Paths() []string {
 // startGitLabAPI serves the fake GitLab API and routes the orchestrator's GitLab client to it.
 func startGitLabAPI(t *testing.T) *fakeGitLabAPI {
 	t.Helper()
-	g := &fakeGitLabAPI{scopes: `["read_api"]`, mrs: map[int]string{}}
+	g := &fakeGitLabAPI{scopes: `["read_api"]`, mrs: map[int]string{}, pipelines: map[int]string{}, jobs: map[int]string{}, traces: map[int]string{}}
 	g.srv = httptest.NewTLSServer(http.HandlerFunc(g.handle))
 	t.Cleanup(g.srv.Close)
 	transport := g.srv.Client().Transport.(*http.Transport).Clone()

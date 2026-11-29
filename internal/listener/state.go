@@ -42,6 +42,9 @@ const (
 	PhaseClaimed Phase = "claimed"
 	// PhaseRunning is saved before the child is started.
 	PhaseRunning Phase = "running"
+	// PhaseWatching is a ticket whose run opened a merge request and whose pipeline is waited for
+	// (specs/pipeline-loop/SPEC.md §4): it holds no slot, and a fix run takes it back to running.
+	PhaseWatching Phase = "watching"
 	// PhaseFinished is a cycle whose outcome has been written, or given up on.
 	PhaseFinished Phase = "finished"
 )
@@ -49,7 +52,7 @@ const (
 // Valid reports whether p is one of the phases.
 func (p Phase) Valid() bool {
 	switch p {
-	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseFinished:
+	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseWatching, PhaseFinished:
 		return true
 	}
 	return false
@@ -65,7 +68,9 @@ func (p Phase) CanAdvance(to Phase) bool {
 	case PhaseClaimed:
 		return to == PhaseRunning || to == PhaseFinished
 	case PhaseRunning:
-		return to == PhaseFinished
+		return to == PhaseFinished || to == PhaseWatching
+	case PhaseWatching:
+		return to == PhaseRunning || to == PhaseFinished
 	case PhaseFinished:
 		return to == PhaseClaiming
 	}
@@ -113,10 +118,28 @@ type Write struct {
 	ID    string `json:"id,omitempty"`
 }
 
-// Writes are the two writes of a cycle's outcome.
+// Writes are the two writes of a cycle's outcome, and before them the comment that says the
+// merge request's pipeline is waited for.
 type Writes struct {
 	Comment    Write `json:"comment,omitzero"`
 	Transition Write `json:"transition,omitzero"`
+	Watching   Write `json:"watching,omitzero"`
+}
+
+// MaxPipelineFixes is the most fix runs one merge request gets (listener.pipeline.max_fixes).
+const MaxPipelineFixes = 5
+
+// Watch is the merge request whose pipeline a ticket waits for (specs/pipeline-loop/SPEC.md §4).
+type Watch struct {
+	// Project and IID name the merge request; its URL is built from them, never stored.
+	Project string `json:"project"`
+	IID     int    `json:"iid"`
+	// Since is when the wait for the current pipeline began: the run's end, or the last fix's.
+	Since time.Time `json:"since"`
+	// Fixes are the fix runs started for this merge request.
+	Fixes int `json:"fixes,omitempty"`
+	// Judged is the id of the pipeline the last fix run answered: the next one must be another.
+	Judged int `json:"judged,omitempty"`
 }
 
 // Entry is what the listener keeps of one ticket.
@@ -162,6 +185,9 @@ type Entry struct {
 	// never made again.
 	Children []Child     `json:"children,omitempty"`
 	Links    []ChildLink `json:"links,omitempty"`
+	// Pipeline is set from the moment the ticket starts watching its merge request's pipeline and
+	// stays through its fix runs.
+	Pipeline *Watch `json:"pipeline,omitempty"`
 }
 
 // Child is the creation of one child issue: the plan's task, and the issue's key once Jira answered.
@@ -321,7 +347,7 @@ func (s State) Validate() error {
 func (e Entry) validate() error {
 	switch {
 	case !e.Phase.Valid():
-		return fmt.Errorf("phase %q is not claiming, claimed, running or finished", e.Phase)
+		return fmt.Errorf("phase %q is not claiming, claimed, running, watching or finished", e.Phase)
 	case e.Attempts < 0 || e.Attempts > maxStateAttempts:
 		return fmt.Errorf("attempts %d outside 0..%d", e.Attempts, maxStateAttempts)
 	case e.Retries < 0 || e.Retries > maxStateRetries:
@@ -338,6 +364,10 @@ func (e Entry) validate() error {
 		return errors.New("interrupted goes with a running ticket only")
 	case e.Phase == PhaseRunning && e.Service == "":
 		return errors.New("a running ticket needs its service")
+	case e.Phase == PhaseWatching && (e.Pipeline == nil || e.Service == ""):
+		return errors.New("a watching ticket needs its pipeline and its service")
+	case e.Pipeline != nil && e.Kind == KindPlan:
+		return errors.New("a plan has no pipeline")
 	case e.Phase == PhaseFinished && e.Outcome == "":
 		return errors.New("a finished ticket needs an outcome")
 	case (e.RunID == "") != (e.RunDir == ""):
@@ -384,6 +414,19 @@ func (e Entry) validate() error {
 		case e.RunDir != RunDir(e.Service, e.RunID):
 			return fmt.Errorf("run_dir %q is not %q, which the service and the run id give", e.RunDir, RunDir(e.Service, e.RunID))
 		}
+	}
+	if w := e.Pipeline; w != nil {
+		switch {
+		case w.Project == "" || len(w.Project) > 255 || strings.ContainsFunc(w.Project, func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return errors.New("pipeline.project is not a project path")
+		case w.IID <= 0 || w.Judged < 0 || w.Since.IsZero():
+			return errors.New("pipeline needs iid and since")
+		case w.Fixes < 0 || w.Fixes > MaxPipelineFixes:
+			return fmt.Errorf("pipeline.fixes %d outside 0..%d", w.Fixes, MaxPipelineFixes)
+		}
+	}
+	if err := e.Writes.Watching.validate(true); err != nil {
+		return fmt.Errorf("writes.watching: %w", err)
 	}
 	if err := e.Writes.Comment.validate(true); err != nil {
 		return fmt.Errorf("writes.comment: %w", err)

@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gopkg.in/yaml.v3"
 )
 
 func validListener() ListenerConfig {
@@ -164,6 +166,9 @@ func TestValidateListener(t *testing.T) {
 		{"clone too short", func(l *ListenerConfig) { l.CloneTimeout = 59 * time.Second }, "listener.clone_timeout must be between 1m0s and 1h0m0s, got 59s"},
 		{"clone too long", func(l *ListenerConfig) { l.CloneTimeout = 61 * time.Minute }, "listener.clone_timeout must be between"},
 		{"retention a day", func(l *ListenerConfig) { l.Retention = 24 * time.Hour }, ""},
+		{"pipeline", func(l *ListenerConfig) { l.Pipeline = &ListenerPipeline{MaxFixes: 0, Timeout: 10 * time.Minute} }, ""},
+		{"pipeline fixes", func(l *ListenerConfig) { l.Pipeline = &ListenerPipeline{MaxFixes: 6, Timeout: time.Hour} }, "listener.pipeline.max_fixes must be between 0 and 5, got 6"},
+		{"pipeline timeout", func(l *ListenerConfig) { l.Pipeline = &ListenerPipeline{MaxFixes: 2, Timeout: time.Minute} }, "listener.pipeline.timeout must be between 10m0s and 24h0m0s"},
 		{"retention too short", func(l *ListenerConfig) { l.Retention = time.Hour }, "listener.retention must be at least 24h0m0s"},
 		{"retention written as zero", func(l *ListenerConfig) { l.Retention = -1 }, "listener.retention must be at least"},
 		{"services_dir empty", func(l *ListenerConfig) { l.ServicesDir = " " }, "listener.services_dir must be a path"},
@@ -401,6 +406,10 @@ func TestValidate_ListenerStoryCrossChecks(t *testing.T) {
 		{"no jira.create", func(c *Config) { c.Jira.Create = nil }, []string{"listener.story needs jira.create"}},
 		{"no api_token_env", func(c *Config) { c.GitLab.APITokenEnv = "" }, []string{"listener.story needs gitlab.api_token_env"}},
 		{"no blockers", func(c *Config) { c.Listener.Blockers = nil }, []string{"listener.story needs listener.blockers"}},
+		{"pipeline without api_token_env", func(c *Config) {
+			c.Listener.Story, c.GitLab.APITokenEnv = nil, ""
+			c.Listener.Pipeline = &ListenerPipeline{MaxFixes: 2, Timeout: time.Hour}
+		}, []string{"listener.pipeline needs gitlab.api_token_env"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -509,5 +518,20 @@ func TestValidateDependencies_Listener(t *testing.T) {
 	// Without the option nothing of the listener is checked.
 	if err := ValidateDependencies(cfg, FakeDependencyChecker{Missing: map[string]bool{"git": true}}, DependencyOptions{}); err != nil {
 		t.Fatalf("no listener option: %v", err)
+	}
+}
+
+func TestListenerPipeline_Defaults(t *testing.T) {
+	var l struct {
+		Pipeline *ListenerPipeline `yaml:"pipeline"`
+	}
+	if err := yaml.Unmarshal([]byte("pipeline: {}\n"), &l); err != nil {
+		t.Fatal(err)
+	}
+	if l.Pipeline == nil || l.Pipeline.MaxFixes != 2 || l.Pipeline.Timeout != 2*time.Hour {
+		t.Fatalf("defaults: %+v", l.Pipeline)
+	}
+	if err := yaml.Unmarshal([]byte("pipeline: {max_fixes: 0, timeout: 30m}\n"), &l); err != nil || l.Pipeline.MaxFixes != 0 || l.Pipeline.Timeout != 30*time.Minute {
+		t.Fatalf("explicit: %v %+v", err, l.Pipeline)
 	}
 }

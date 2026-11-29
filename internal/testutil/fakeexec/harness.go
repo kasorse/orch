@@ -411,7 +411,8 @@ const GitLabHost = "gitlab.test"
 
 // gitLabHook is the post-receive hook of the bare repository AddGitLabRemote makes. It records
 // the push options it received, one per line, in push-options.log, and plays GitLab: a push with
-// merge_request.create is answered with the merge request's URL, the next number each time.
+// merge_request.create is answered with the merge request's URL, the next number each time, in the
+// project group/project, or the one the file merge-requests.project of the repository names.
 const gitLabHook = `#!/bin/sh
 i=0
 create=
@@ -425,11 +426,12 @@ done
 n=$(cat merge-requests.count 2>/dev/null || echo 0)
 n=$((n + 1))
 echo "$n" > merge-requests.count
+project=$(cat merge-requests.project 2>/dev/null || echo group/project)
 while read -r old new ref; do
   branch=${ref#refs/heads/}
   echo "" >&2
   echo "View merge request for $branch:" >&2
-  echo "  https://` + GitLabHost + `/group/project/-/merge_requests/$n" >&2
+  echo "  https://` + GitLabHost + `/$project/-/merge_requests/$n" >&2
   echo "" >&2
 done
 `

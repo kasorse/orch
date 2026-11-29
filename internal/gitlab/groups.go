@@ -68,7 +68,7 @@ func (c *Client) GroupProjects(ctx context.Context, group string) ([]domain.Proj
 			return nil, c.fail(what, apperr.GitLabInvalidResponse, http.StatusOK, "the next page is one already read", "", nil)
 		}
 		seen = append(seen, next)
-		raw, header, gerr := c.getWithHeader(ctx, next, what)
+		raw, header, gerr := c.getWithHeader(ctx, next, what, 0)
 		if gerr != nil {
 			return nil, gerr
 		}

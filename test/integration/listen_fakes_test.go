@@ -475,6 +475,9 @@ type listenOptions struct {
 	blockers bool
 	// maxParallel sets listener.max_parallel; 0 leaves the default, one run at a time.
 	maxParallel int
+	// pipeline sets listener.pipeline (one fix, 10m) and gitlab.api_token_env, and allows the group
+	// the bare repository's path gives its project (specs/pipeline-loop).
+	pipeline bool
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -517,6 +520,12 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	if o.maxParallel > 0 {
 		blockers += fmt.Sprintf("\n  max_parallel: %d", o.maxParallel)
 	}
+	groups, apiToken := "group", ""
+	if o.pipeline {
+		blockers += "\n  pipeline:\n    max_fixes: 1\n    timeout: 10m"
+		groups += ", " + strings.Split(strings.Trim(filepath.ToSlash(bare), "/"), "/")[0]
+		apiToken = "\n  api_token_env: GITLAB_READ_TOKEN"
+	}
 	cfg := clarifyConfig(t, func(c *configOptions) {
 		c.isolation = isolationAbsent
 		c.jira = &jiraOptions{baseURL: j.URL()}
@@ -540,9 +549,9 @@ listener:
     retry: To Do
 gitlab:
   base_url: https://gitlab.test
-  token_env: GITLAB_TOKEN
-  allowed_groups: [group]
-`, wd, childCfg, attempts, blockers, listenReporter)
+  token_env: GITLAB_TOKEN%s
+  allowed_groups: [%s]
+`, wd, childCfg, attempts, blockers, listenReporter, apiToken, groups)
 	})
 	return &listenEnv{t: t, wd: wd, svc: svc, bare: bare, cfg: cfg, childCfg: childCfg, jira: j,
 		invocationsLog: invocationsLog, maxAttempts: attempts}

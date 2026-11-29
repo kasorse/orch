@@ -1330,6 +1330,35 @@ In Docker:
   least every `poll_interval`. While the listener is alive the file is never older than an hour,
   so a liveness probe is its age: `find .orchestrator/listener/heartbeat.json -mmin -120 | grep -q .`
   (MVP.md §51.9). A service that embeds the listener gets the same value in `Options.OnStatus`.
+* **`listener.pipeline` makes a ticket done only when its merge request's pipeline is.** Without
+  the key a ticket is done when the merge request is opened. With it (and
+  `gitlab.api_token_env`, a read-only token) the ticket stays in the `start` status with one
+  comment, the listener reads the pipeline at every poll, and a job that failed on its own script
+  gets up to `max_fixes` fix runs: a new commit on the same merge request, made from the end of
+  the job's log. A pipeline that stays red, or failed for another reason (a runner, a timeout),
+  ends the ticket `failed` with the jobs named in the comment. The run's own tests are still
+  `test.command`: a job the sandbox cannot reproduce is fixed blind, and `max_fixes` is the limit
+  (MVP.md §51.15). To turn it on:
+
+  1. Create a GitLab token with the `read_api` scope only, for a user who can see the pipelines and
+     job logs of the projects under `gitlab.allowed_groups`, and export it:
+     `export GITLAB_READ_TOKEN=…`.
+  2. Add to the listener's `orchestrator.yaml`:
+
+     ```yaml
+     gitlab:
+       api_token_env: GITLAB_READ_TOKEN
+     listener:
+       pipeline:
+         max_fixes: 2   # 0..5; 0 only waits and reports
+         timeout: 2h    # 10m..24h, per pipeline
+     ```
+
+  3. Run `orchestrator validate`, then restart the listener. It checks the token at start and
+     refuses one that can write.
+  4. Check it on one ticket: after the merge request opens, the ticket gets the comment about
+     waiting, and `heartbeat.json` lists it under `watching`. A green pipeline moves it to done; a
+     red one starts a fix run, seen as a new commit on the same merge request.
 * **Set `listener.retention`** (`720h`, say; at least `24h`). Without it nothing is ever removed:
   the state, the task files, the logs and each service's runs and the worktrees of failed runs
   grow until the volume is full. With it the listener, once a day and while no run is in
