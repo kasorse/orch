@@ -25,6 +25,9 @@ type pipelineGitLab interface {
 	MergeRequest(ctx context.Context, project string, iid int) (domain.MergeRequest, error)
 	FailedJobs(ctx context.Context, project string, pipelineID int) ([]domain.PipelineJob, error)
 	JobTrace(ctx context.Context, project string, jobID int) (string, error)
+	// The review loop's reads (listen_review.go).
+	Discussions(ctx context.Context, project string, iid int) ([]domain.Discussion, error)
+	AccessLevel(ctx context.Context, project string, userID int) (int, error)
 }
 
 // watchedPerSlot bounds the merge requests one poll reads, per slot: the oldest waits first.
@@ -35,9 +38,12 @@ const watchedPerSlot = 4
 func (r *listenRunner) startWatch(key string, e listener.Entry, project string, iid int) error {
 	e.Interrupted = false
 	if e.Pipeline == nil {
-		// The first run; a fix run comes back with its watch.
-		e.Attempts++
-		e.Retries = 0
+		// The first run; a fix run comes back with its watch. A review run's push is watched too,
+		// and is no attempt.
+		if !reviewed(e) {
+			e.Attempts++
+			e.Retries = 0
+		}
 		e.Pipeline = &listener.Watch{Project: project, IID: iid}
 	}
 	e.Pipeline.Since = r.now().UTC()
@@ -46,7 +52,7 @@ func (r *listenRunner) startWatch(key string, e listener.Entry, project string, 
 		return err
 	}
 	r.logf("%s: !%d is open; waiting for its pipeline", key, iid)
-	if e.Writes.Watching.State != "" || r.jiraAuth.Load() {
+	if e.Writes.Watching.State != "" || r.jiraAuth.Load() || reviewed(e) {
 		return nil
 	}
 	text := listener.ComposeFor(jira.Escape, listener.PipelineWaiting(r.mrLink(*e.Pipeline)), e.RunID)
@@ -127,7 +133,7 @@ func (r *listenRunner) watchOne(key string) error {
 	state, note := listener.PipelineVerdict(mr.Pipeline, w.Judged, r.now().Sub(w.Since), r.lc.Pipeline.Timeout)
 	switch state {
 	case listener.PipelineWait:
-		if e.Outcome != "" {
+		if e.Outcome != "" && !reviewed(e) {
 			// Decided before the listener stopped: what is left of it is written.
 			return r.endWatch(key, e.Outcome, e.Reason, nil)
 		}
@@ -262,7 +268,15 @@ func (r *listenRunner) gitlabProblem(key string, err error) {
 // endWatch ends a watching ticket: the outcome and its note in the entry, then the comment and the
 // transition by write, which repeats neither (SPEC §4, §6).
 func (r *listenRunner) endWatch(key string, result listener.Result, note string, jobs []domain.PipelineJob) error {
-	if err := r.update(key, func(e *listener.Entry) { e.Outcome, e.Reason = result, note }); err != nil {
+	if reviewed(r.entryOf(key)) {
+		return r.endRoundWatch(key, result, note, jobs)
+	}
+	if err := r.update(key, func(e *listener.Entry) {
+		e.Outcome, e.Reason = result, note
+		if result == listener.ResultDone && r.lc.Review != nil && r.notes != nil {
+			e.Review = &listener.ReviewWatch{Project: e.Pipeline.Project, IID: e.Pipeline.IID}
+		}
+	}); err != nil {
 		return err
 	}
 	e := r.entryOf(key)

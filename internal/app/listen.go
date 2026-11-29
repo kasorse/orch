@@ -182,7 +182,7 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 		r.catalog = newListenerGitLab(cfg, r.logf)
 	}
 	var pipelines *gitlab.Client
-	if cfg.Listener.Pipeline != nil {
+	if cfg.Listener.Pipeline != nil || cfg.Listener.Review != nil {
 		pipelines = newListenerGitLab(cfg, r.logf)
 		r.pipelines, r.reviseClient, r.gitlabBase = pipelines, pipelines, cfg.GitLab.BaseURL
 	}
@@ -197,6 +197,16 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 			}
 			return err
 		}
+	}
+	if cfg.Listener.Review != nil {
+		notes, user, err := reviewWriter(ctx, cfg)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		r.notes, r.botUser = notes, user
 	}
 	r.checkout = &serviceCheckout{
 		servicesDir: servicesDir, baseURL: cfg.GitLab.BaseURL, allowedGroups: cfg.GitLab.AllowedGroups,
@@ -306,6 +316,13 @@ type listenRunner struct {
 	gitlabBase string
 	// reviseClient is the same client as a fix run's resolution takes it (nil in unit tests).
 	reviseClient reviseGitLab
+	// The review loop (listen_review.go; nil and 0 without listener.review): notes writes the
+	// answers, botUser is the GitLab user it writes as. roles and ignored are what the loop's
+	// goroutine remembers of the authors and of the notes it refused.
+	notes   reviewNotes
+	botUser int
+	roles   map[string]int
+	ignored map[int]bool
 
 	// mu guards state, runs, planning, stopErr and fatal: the runs' goroutines and the loop change them.
 	mu    sync.Mutex
@@ -767,6 +784,9 @@ func (r *listenRunner) serve() error {
 		}
 		r.retain()
 		if err := r.watchPass(); err != nil {
+			return err
+		}
+		if err := r.reviewPass(); err != nil {
 			return err
 		}
 		err := r.poll()
@@ -1424,6 +1444,9 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 	if e.Pipeline != nil {
 		return r.afterFix(key, e, run, line)
 	}
+	if e.Review != nil && e.Review.Upto > 0 {
+		return r.afterReview(key, e, run, line)
+	}
 	reason := line.FailureReason
 	if reason == "" && run != nil {
 		reason = run.FailureReason
@@ -1436,6 +1459,12 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 		// Not done yet: the merge request's pipeline is waited for (specs/pipeline-loop/SPEC.md §4).
 		if project, iid, ok := gitlab.ParseMergeRequestURL(r.gitlabBase, run.MR.URL); ok {
 			return r.startWatch(key, e, project, iid)
+		}
+	}
+	if d.Comment == listener.CommentMergeRequest && r.lc.Review != nil && r.notes != nil {
+		// Done, and its merge request's threads are read from now on (specs/review-loop/SPEC.md §4).
+		if project, iid, ok := gitlab.ParseMergeRequestURL(r.gitlabBase, run.MR.URL); ok {
+			e.Review = &listener.ReviewWatch{Project: project, IID: iid}
 		}
 	}
 	e.Interrupted = false
@@ -1525,9 +1554,19 @@ func (r *listenRunner) write(key string, d listener.Decision, oc *outcome) error
 	if canMove && !r.jiraAuth.Load() {
 		to = r.moveTicket(key, target)
 	}
-	if e.Phase != listener.PhaseFinished {
-		if err := r.update(key, func(e *listener.Entry) { e.Phase = listener.PhaseFinished }); err != nil {
+	// A ticket done with its merge request open goes on reviewing (listener.review).
+	end := listener.PhaseFinished
+	if e.Review != nil && e.Outcome == listener.ResultDone {
+		end = listener.PhaseReviewing
+	}
+	if e.Phase != end {
+		if err := r.update(key, func(e *listener.Entry) { e.Phase = end }); err != nil {
 			return err
+		}
+		if end == listener.PhaseReviewing {
+			r.mu.Lock()
+			r.countLocked(e.Outcome)
+			r.mu.Unlock()
 		}
 	}
 	switch {
@@ -1871,6 +1910,10 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 		e.Pipeline.Judged = 0
 		return r.startWatch(key, e, e.Pipeline.Project, e.Pipeline.IID)
 	}
+	if run == nil && reviewed(e) {
+		// A review run that never began: the threads are read again.
+		return r.giveRoundBack(key, e)
+	}
 	if run == nil {
 		return r.endInfra(key, errors.New("the run it started cannot be found"))
 	}
@@ -1883,7 +1926,7 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrCreated)
 	line := runResult{RunID: run.ID, Status: string(run.Status), ExitCode: code, FailureReason: run.FailureReason, FailureKind: kind}
 
-	if e.Outcome != "" {
+	if e.Outcome != "" && !reviewed(e) {
 		// The outcome was decided before the listener stopped: only the writes not yet made. A
 		// credential that stopped it then does not stop this listener again.
 		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrCreated})
@@ -1984,9 +2027,16 @@ func (r *listenRunner) findRun(store *persistence.Store, dir, key string, e list
 	for i := range found {
 		run := found[i].Run
 		src := run.Task.Source
-		// The ticket's own run, or the fix run of the merge request it watches.
-		fix := src != nil && src.Revise != nil && src.Revise.MR != nil && e.Pipeline != nil &&
-			src.Revise.Project == e.Pipeline.Project && src.Revise.MR.IID == e.Pipeline.IID
+		// The ticket's own run, or the fix or review run of the merge request it watches.
+		project, iid := "", 0
+		switch {
+		case e.Pipeline != nil:
+			project, iid = e.Pipeline.Project, e.Pipeline.IID
+		case e.Review != nil:
+			project, iid = e.Review.Project, e.Review.IID
+		}
+		fix := src != nil && src.Revise != nil && src.Revise.MR != nil && iid != 0 &&
+			src.Revise.Project == project && src.Revise.MR.IID == iid
 		if src == nil || !(fix || src.Listener && src.Key == key) || run.CreatedAt.Before(e.StartedAt.Add(-time.Second)) {
 			continue
 		}

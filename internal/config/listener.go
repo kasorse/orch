@@ -33,6 +33,10 @@ const (
 	defaultListenerPipelineMaxFixes = 2
 	defaultListenerPipelineTimeout  = 2 * time.Hour
 
+	// The defaults of listener.review (specs/review-loop/SPEC.md §1).
+	defaultListenerReviewSettle    = 10 * time.Minute
+	defaultListenerReviewMaxRounds = 3
+
 	// The defaults of listener.story (specs/listener-story/SPEC.md §2).
 	defaultListenerStoryMaxServices   = 5
 	defaultListenerStoryMaxRefs       = 3
@@ -57,6 +61,10 @@ const (
 	maxListenerPipelineMaxFixes = 5
 	minListenerPipelineTimeout  = 10 * time.Minute
 	maxListenerPipelineTimeout  = 24 * time.Hour
+
+	maxListenerReviewSettle    = 24 * time.Hour
+	maxListenerReviewMaxRounds = 10
+	maxListenerReviewDenied    = 100
 
 	minListenerStoryMaxServices   = 1
 	maxListenerStoryMaxServices   = 20
@@ -104,6 +112,44 @@ type ListenerConfig struct {
 	// Pipeline is listener.pipeline; nil means a ticket is done when its merge request is opened,
 	// as before (specs/pipeline-loop/SPEC.md).
 	Pipeline *ListenerPipeline
+	// Review is listener.review; nil means the threads of a merge request are not read
+	// (specs/review-loop/SPEC.md).
+	Review *ListenerReview
+}
+
+// ListenerReview is listener.review: the listener answers the review threads of the merge
+// requests it opened with update runs, until the merge request is merged or closed.
+type ListenerReview struct {
+	// Denied are GitLab usernames whose notes start nothing (compared case-insensitively).
+	Denied []string
+	// Settle is how long the newest note must be old before a run starts.
+	Settle time.Duration
+	// MaxRounds is how many review runs one merge request gets.
+	MaxRounds int
+}
+
+// UnmarshalYAML applies the defaults of listener.review for absent keys.
+func (p *ListenerReview) UnmarshalYAML(unmarshal func(interface{}) error) error {
+	var raw struct {
+		Denied    []string `yaml:"denied"`
+		Settle    *string  `yaml:"settle"`
+		MaxRounds *int     `yaml:"max_rounds"`
+	}
+	if err := unmarshal(&raw); err != nil {
+		return err
+	}
+	*p = ListenerReview{Denied: raw.Denied, Settle: defaultListenerReviewSettle, MaxRounds: defaultListenerReviewMaxRounds}
+	if raw.Settle != nil {
+		settle, err := time.ParseDuration(*raw.Settle)
+		if err != nil {
+			return fmt.Errorf("listener.review.settle %q: %w", *raw.Settle, err)
+		}
+		p.Settle = settle
+	}
+	if raw.MaxRounds != nil {
+		p.MaxRounds = *raw.MaxRounds
+	}
+	return nil
 }
 
 // ListenerPipeline is listener.pipeline: the listener waits for the pipeline of the merge request
@@ -250,6 +296,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		Blockers    *ListenerBlockers   `yaml:"blockers"`
 		Story       *ListenerStory      `yaml:"story"`
 		Pipeline    *ListenerPipeline   `yaml:"pipeline"`
+		Review      *ListenerReview     `yaml:"review"`
 	}
 	if err := unmarshal(&raw); err != nil {
 		return err
@@ -275,7 +322,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		retention = -1 // written out as zero: kept for Validate to refuse, absent is the way to turn it off
 	}
 	l.Retention = retention
-	l.Blockers, l.Story, l.Pipeline = raw.Blockers, raw.Story, raw.Pipeline
+	l.Blockers, l.Story, l.Pipeline, l.Review = raw.Blockers, raw.Story, raw.Pipeline, raw.Review
 	l.ConfigsDir = raw.ConfigsDir
 	return nil
 }
@@ -482,6 +529,37 @@ func listenerStoryProblems(cfg Config) []string {
 	}
 	if cfg.Listener.Blockers == nil {
 		problems = append(problems, "listener.story needs listener.blockers: the plan links the tasks of one service, and only listener.blockers reads the links")
+	}
+	return problems
+}
+
+// gitlabUsername is a GitLab username as listener.review.denied holds it.
+var gitlabUsername = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,255}$`)
+
+// listenerReviewProblems is listener.review's bounds and its cross-check: the threads are read with
+// the read-only API token (the notes are written with gitlab.token_env, which the listener has).
+func listenerReviewProblems(cfg Config) []string {
+	if cfg.Listener == nil || cfg.Listener.Review == nil {
+		return nil
+	}
+	p := cfg.Listener.Review
+	var problems []string
+	if cfg.GitLab == nil || cfg.GitLab.APITokenEnv == "" {
+		problems = append(problems, "listener.review needs gitlab.api_token_env: the merge request's threads are read with the read-only API token")
+	}
+	if p.Settle < 0 || p.Settle > maxListenerReviewSettle {
+		problems = append(problems, fmt.Sprintf("listener.review.settle must be between 0s and %s, got %s", maxListenerReviewSettle, p.Settle))
+	}
+	if p.MaxRounds < 1 || p.MaxRounds > maxListenerReviewMaxRounds {
+		problems = append(problems, fmt.Sprintf("listener.review.max_rounds must be between 1 and %d, got %d", maxListenerReviewMaxRounds, p.MaxRounds))
+	}
+	if len(p.Denied) > maxListenerReviewDenied {
+		problems = append(problems, fmt.Sprintf("listener.review.denied holds at most %d usernames", maxListenerReviewDenied))
+	}
+	for _, u := range p.Denied {
+		if !gitlabUsername.MatchString(u) {
+			problems = append(problems, fmt.Sprintf("listener.review.denied: %q is not a GitLab username", u))
+		}
 	}
 	return problems
 }

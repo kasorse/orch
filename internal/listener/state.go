@@ -45,6 +45,10 @@ const (
 	// PhaseWatching is a ticket whose run opened a merge request and whose pipeline is waited for
 	// (specs/pipeline-loop/SPEC.md §4): it holds no slot, and a fix run takes it back to running.
 	PhaseWatching Phase = "watching"
+	// PhaseReviewing is a ticket whose merge request is open and whose review threads are read
+	// (specs/review-loop/SPEC.md §4): its outcome is written, it holds no slot, and a review run
+	// takes it back to running.
+	PhaseReviewing Phase = "reviewing"
 	// PhaseFinished is a cycle whose outcome has been written, or given up on.
 	PhaseFinished Phase = "finished"
 )
@@ -52,7 +56,7 @@ const (
 // Valid reports whether p is one of the phases.
 func (p Phase) Valid() bool {
 	switch p {
-	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseWatching, PhaseFinished:
+	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseWatching, PhaseReviewing, PhaseFinished:
 		return true
 	}
 	return false
@@ -68,9 +72,11 @@ func (p Phase) CanAdvance(to Phase) bool {
 	case PhaseClaimed:
 		return to == PhaseRunning || to == PhaseFinished
 	case PhaseRunning:
-		return to == PhaseFinished || to == PhaseWatching
+		return to == PhaseFinished || to == PhaseWatching || to == PhaseReviewing
 	case PhaseWatching:
-		return to == PhaseRunning || to == PhaseFinished
+		return to == PhaseRunning || to == PhaseFinished || to == PhaseReviewing
+	case PhaseReviewing:
+		return to == PhaseRunning || to == PhaseWatching || to == PhaseFinished
 	case PhaseFinished:
 		return to == PhaseClaiming
 	}
@@ -142,6 +148,38 @@ type Watch struct {
 	Judged int `json:"judged,omitempty"`
 }
 
+// MaxReviewRounds is the most review runs one merge request gets (listener.review.max_rounds).
+const MaxReviewRounds = 10
+
+// maxReviewNotes bounds the threads of one round and the notes written for it.
+const maxReviewNotes = 64
+
+// MaxNoteText bounds one note the listener writes to a merge request.
+const MaxNoteText = 8 << 10
+
+// ReviewWatch is the merge request whose threads a ticket answers (specs/review-loop/SPEC.md §4).
+type ReviewWatch struct {
+	Project string `json:"project"`
+	IID     int    `json:"iid"`
+	// Seen is the id of the newest note a round answered: only a newer one starts a run.
+	Seen int `json:"seen,omitempty"`
+	// Rounds are the review runs started for this merge request.
+	Rounds int `json:"rounds,omitempty"`
+	// Upto and Threads are the round in progress: the newest note it took and the threads it took.
+	Upto    int      `json:"upto,omitempty"`
+	Threads []string `json:"threads,omitempty"`
+	// Notes are the notes of the last round, each with its intent saved before the request.
+	Notes []NoteWrite `json:"notes,omitempty"`
+}
+
+// NoteWrite is one note to a merge request: a reply in Thread, or a new thread when it is "".
+// State is "" until the intent is saved; a note with an intent is never sent again.
+type NoteWrite struct {
+	Thread string `json:"thread,omitempty"`
+	Text   string `json:"text"`
+	State  string `json:"state,omitempty"`
+}
+
 // Entry is what the listener keeps of one ticket.
 type Entry struct {
 	// Attempts are the finished runs of the ticket that count (SPEC §8); they survive a new cycle.
@@ -188,6 +226,9 @@ type Entry struct {
 	// Pipeline is set from the moment the ticket starts watching its merge request's pipeline and
 	// stays through its fix runs.
 	Pipeline *Watch `json:"pipeline,omitempty"`
+	// Review is set from the moment the ticket's outcome is written with its merge request open and
+	// stays until the merge request is merged or closed.
+	Review *ReviewWatch `json:"review,omitempty"`
 }
 
 // Child is the creation of one child issue: the plan's task, and the issue's key once Jira answered.
@@ -347,7 +388,7 @@ func (s State) Validate() error {
 func (e Entry) validate() error {
 	switch {
 	case !e.Phase.Valid():
-		return fmt.Errorf("phase %q is not claiming, claimed, running, watching or finished", e.Phase)
+		return fmt.Errorf("phase %q is not claiming, claimed, running, watching, reviewing or finished", e.Phase)
 	case e.Attempts < 0 || e.Attempts > maxStateAttempts:
 		return fmt.Errorf("attempts %d outside 0..%d", e.Attempts, maxStateAttempts)
 	case e.Retries < 0 || e.Retries > maxStateRetries:
@@ -366,8 +407,10 @@ func (e Entry) validate() error {
 		return errors.New("a running ticket needs its service")
 	case e.Phase == PhaseWatching && (e.Pipeline == nil || e.Service == ""):
 		return errors.New("a watching ticket needs its pipeline and its service")
-	case e.Pipeline != nil && e.Kind == KindPlan:
-		return errors.New("a plan has no pipeline")
+	case e.Phase == PhaseReviewing && (e.Review == nil || e.Service == ""):
+		return errors.New("a reviewing ticket needs its review and its service")
+	case (e.Pipeline != nil || e.Review != nil) && e.Kind == KindPlan:
+		return errors.New("a plan has no pipeline and no review")
 	case e.Phase == PhaseFinished && e.Outcome == "":
 		return errors.New("a finished ticket needs an outcome")
 	case (e.RunID == "") != (e.RunDir == ""):
@@ -425,6 +468,31 @@ func (e Entry) validate() error {
 			return fmt.Errorf("pipeline.fixes %d outside 0..%d", w.Fixes, MaxPipelineFixes)
 		}
 	}
+	if w := e.Review; w != nil {
+		switch {
+		case w.Project == "" || len(w.Project) > 255 || strings.ContainsFunc(w.Project, func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return errors.New("review.project is not a project path")
+		case w.IID <= 0 || w.Seen < 0 || w.Upto < 0:
+			return errors.New("review needs iid")
+		case w.Rounds < 0 || w.Rounds > MaxReviewRounds:
+			return fmt.Errorf("review.rounds %d outside 0..%d", w.Rounds, MaxReviewRounds)
+		case len(w.Threads) > maxReviewNotes || len(w.Notes) > maxReviewNotes+1:
+			return fmt.Errorf("review holds at most %d threads", maxReviewNotes)
+		}
+		for i, n := range w.Notes {
+			switch {
+			case n.Text == "" || len(n.Text) > MaxNoteText:
+				return fmt.Errorf("review.notes[%d]: text is empty or over %d bytes", i, MaxNoteText)
+			case n.State != "" && n.State != WriteIntent && n.State != WriteDone:
+				return fmt.Errorf("review.notes[%d]: state %q is not intent or done", i, n.State)
+			}
+		}
+		for i, id := range append(w.Threads[:len(w.Threads):len(w.Threads)], noteThreads(w.Notes)...) {
+			if id == "" || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
+				return fmt.Errorf("review: thread %d has the id %q", i, id)
+			}
+		}
+	}
 	if err := e.Writes.Watching.validate(true); err != nil {
 		return fmt.Errorf("writes.watching: %w", err)
 	}
@@ -435,6 +503,17 @@ func (e Entry) validate() error {
 		return fmt.Errorf("writes.transition: %w", err)
 	}
 	return nil
+}
+
+// noteThreads are the threads the notes reply in.
+func noteThreads(notes []NoteWrite) []string {
+	var out []string
+	for _, n := range notes {
+		if n.Thread != "" {
+			out = append(out, n.Thread)
+		}
+	}
+	return out
 }
 
 func (w Write) validate(comment bool) error {

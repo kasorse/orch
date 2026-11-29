@@ -46,6 +46,9 @@ type reviseRequest struct {
 	// failed jobs' logs, specs/pipeline-loop/SPEC.md §5). It follows the original task in the task
 	// text, as data.
 	Evidence []reviseEvidence
+	// Criteria, when set, are the review criteria instead of the requirement's lines (the
+	// listener's review run: one per thread). Each is one line.
+	Criteria []string
 	// gitlab and client are the listener's gitlab section and its read-only client, for a run whose
 	// service configuration has none; nil for the command, which takes both from its own config.
 	gitlab *config.GitLabConfig
@@ -205,6 +208,9 @@ func resolveRevise(ctx context.Context, d reviseDeps, req reviseRequest) (resolv
 	res.source.Kind, res.source.Revise = domain.TaskSourceRevise, &src
 	res.description = reviseDescription(req.Requirement, src, original) + reviseEvidenceText(req.Evidence)
 	res.acceptance = reviseCriteria(req.Requirement)
+	if len(req.Criteria) > 0 {
+		res.acceptance = reviseCriteria(strings.Join(req.Criteria, "\n"))
+	}
 	fmt.Fprintln(d.out, reviseLine(src))
 	return res, nil
 }

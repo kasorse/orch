@@ -23,8 +23,14 @@ type pipelineEnv struct {
 
 func newPipelineEnv(t *testing.T) *pipelineEnv {
 	t.Helper()
+	return newMergeRequestEnv(t, listenOptions{pPre: 0.85, pipeline: true})
+}
+
+// newMergeRequestEnv is newPipelineEnv for any listener that reads its merge requests.
+func newMergeRequestEnv(t *testing.T, opts listenOptions) *pipelineEnv {
+	t.Helper()
 	gl := startGitLabAPI(t)
-	env := newListenEnv(t, listenOptions{pPre: 0.85, pipeline: true})
+	env := newListenEnv(t, opts)
 	project := strings.TrimSuffix(strings.Trim(filepath.ToSlash(env.bare), "/"), ".git")
 	if err := os.WriteFile(filepath.Join(env.bare, "merge-requests.project"), []byte(project+"\n"), 0o644); err != nil {
 		t.Fatal(err)

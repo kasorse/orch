@@ -97,3 +97,23 @@ func (r ReviseSource) Label() string {
 func ReviseBranch(mrBranch, runID string) string {
 	return mrBranch + "-revise-" + runID[:min(8, len(runID))]
 }
+
+// Discussion is one resolvable thread of a merge request (specs/review-loop/SPEC.md §2): its notes
+// oldest first, system notes left out. Resolved is GitLab's word for the whole thread.
+type Discussion struct {
+	ID       string
+	Resolved bool
+	Notes    []Note
+}
+
+// Note is one comment of a thread. Author passed the client's pattern; Body is a person's text,
+// cut and valid UTF-8. Path and Line are where a diff note points, "" and 0 otherwise.
+type Note struct {
+	ID        int
+	AuthorID  int
+	Author    string
+	Body      string
+	Path      string
+	Line      int
+	CreatedAt time.Time
+}

@@ -62,7 +62,7 @@ func main() {
 The platform gives the health endpoints, the logger, metrics and the shutdown order. What they
 report of the listener comes from `Options.OnStatus`: the listener calls it with a `Status` (`State`
 `idle`, `busy`, `backoff` or `stopped`; `At`, `LastPoll`, `LastPollOK`, `PollError`, `Slots`,
-`Running`, `Watching`, `Outcomes`) at every poll, when a run starts or ends, and at least every poll interval.
+`Running`, `Watching`, `Reviewing`, `Outcomes`) at every poll, when a run starts or ends, and at least every poll interval.
 `main.go` next to this file has the rule a probe needs (`unhealthy`: `stopped` fails, `backoff`
 stays green because a restart does not bring Jira back, otherwise a status older than three poll
 intervals means the loop hangs) and the metrics worth exporting (`writeMetrics`). The same value is

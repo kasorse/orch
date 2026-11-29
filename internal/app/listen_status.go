@@ -48,6 +48,9 @@ type ListenStatus struct {
 	// Watching are the tickets that wait for their merge request's pipeline (listener.pipeline),
 	// sorted; they hold no slot.
 	Watching []string `json:"watching,omitempty"`
+	// Reviewing are the tickets whose merge request's threads are read (listener.review), sorted;
+	// they hold no slot.
+	Reviewing []string `json:"reviewing,omitempty"`
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs and
 	// plans that ended in a slot since this listener started.
 	Outcomes map[string]int `json:"outcomes,omitempty"`
@@ -81,12 +84,18 @@ func (r *listenRunner) polled(err error) {
 
 // ended counts the outcome of the cycle that just left its slot; the caller holds mu.
 func (r *listenRunner) endedLocked(key string) {
-	if e, ok := r.state.Tickets[key]; ok && e.Phase == listener.PhaseFinished && e.Outcome != "" {
-		if r.outcomes == nil {
-			r.outcomes = map[string]int{}
-		}
-		r.outcomes[string(e.Outcome)]++
+	if e, ok := r.state.Tickets[key]; ok && e.Phase == listener.PhaseFinished && e.Outcome != "" && e.Review == nil {
+		r.countLocked(e.Outcome)
 	}
+}
+
+// countLocked counts one outcome. A ticket that goes on reviewing is counted when its outcome is
+// written (write), not when its merge request is merged.
+func (r *listenRunner) countLocked(o listener.Result) {
+	if r.outcomes == nil {
+		r.outcomes = map[string]int{}
+	}
+	r.outcomes[string(o)]++
 }
 
 // publish writes the status to heartbeat.json and hands it to the callback. A failure to write is
@@ -107,8 +116,11 @@ func (r *listenRunner) publish() {
 		s.Running = append(s.Running, key)
 	}
 	for key, e := range r.state.Tickets {
-		if e.Phase == listener.PhaseWatching {
+		switch e.Phase {
+		case listener.PhaseWatching:
 			s.Watching = append(s.Watching, key)
+		case listener.PhaseReviewing:
+			s.Reviewing = append(s.Reviewing, key)
 		}
 	}
 	switch {
@@ -124,6 +136,7 @@ func (r *listenRunner) publish() {
 	r.mu.Unlock()
 	sort.Strings(s.Running)
 	sort.Strings(s.Watching)
+	sort.Strings(s.Reviewing)
 
 	if r.heartbeat != "" {
 		data, err := json.MarshalIndent(s, "", "  ")

@@ -1359,6 +1359,35 @@ In Docker:
   4. Check it on one ticket: after the merge request opens, the ticket gets the comment about
      waiting, and `heartbeat.json` lists it under `watching`. A green pipeline moves it to done; a
      red one starts a fix run, seen as a new commit on the same merge request.
+* **`listener.review` answers the review comments on the merge request.** After the ticket is
+  done (in your review status) the listener keeps reading its merge request's threads until the
+  merge request is merged or closed. A comment in a thread by a project member with the Developer
+  role or above starts one more run: a new commit on the same merge request, and a reply in the
+  thread (`Addressed in <sha>`). A comment that is not clear enough gets the run's questions as a
+  reply instead. Nothing of this goes to Jira, the reviewer resolves the threads, and
+  `max_rounds` bounds the runs per merge request (MVP.md §51.16). To turn it on:
+
+  1. `gitlab.token_env`, the token the listener pushes with, needs the `api` scope: a reply in a
+     thread is an API write. `gitlab.api_token_env` stays the read-only token (step 1 above).
+  2. Add to the listener's `orchestrator.yaml`:
+
+     ```yaml
+     listener:
+       review:
+         denied: [ci-bot]   # usernames whose comments start nothing; the listener's own never do
+         settle: 10m        # the newest comment must be this old: a review is answered once
+         max_rounds: 3      # 1..10 runs per merge request
+     ```
+
+  3. Run `orchestrator validate`, then restart the listener. It refuses to start when the push
+     token lacks the `api` scope.
+  4. Check it on one merge request: write a comment on a line of the diff (a thread, not a plain
+     comment), wait `settle` and a poll, and look for the new commit and the reply.
+     `heartbeat.json` lists the ticket under `reviewing`.
+
+  Know the limits: only threads are read, not plain comments; whoever has the Developer role in
+  the project can give the listener work; a ticket moved back to the queue is not picked up while
+  its merge request is open.
 * **Set `listener.retention`** (`720h`, say; at least `24h`). Without it nothing is ever removed:
   the state, the task files, the logs and each service's runs and the worktrees of failed runs
   grow until the volume is full. With it the listener, once a day and while no run is in

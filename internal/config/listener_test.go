@@ -410,6 +410,13 @@ func TestValidate_ListenerStoryCrossChecks(t *testing.T) {
 			c.Listener.Story, c.GitLab.APITokenEnv = nil, ""
 			c.Listener.Pipeline = &ListenerPipeline{MaxFixes: 2, Timeout: time.Hour}
 		}, []string{"listener.pipeline needs gitlab.api_token_env"}},
+		{"review without api_token_env", func(c *Config) {
+			c.Listener.Story, c.GitLab.APITokenEnv = nil, ""
+			c.Listener.Review = &ListenerReview{Settle: time.Minute, MaxRounds: 3}
+		}, []string{"listener.review needs gitlab.api_token_env"}},
+		{"review bounds", func(c *Config) {
+			c.Listener.Review = &ListenerReview{Settle: 25 * time.Hour, MaxRounds: 0, Denied: []string{"ok.name", "not a name"}}
+		}, []string{"listener.review.settle must be between 0s and 24h0m0s", "listener.review.max_rounds must be between 1 and 10, got 0", `listener.review.denied: "not a name" is not a GitLab username`}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -533,5 +540,24 @@ func TestListenerPipeline_Defaults(t *testing.T) {
 	}
 	if err := yaml.Unmarshal([]byte("pipeline: {max_fixes: 0, timeout: 30m}\n"), &l); err != nil || l.Pipeline.MaxFixes != 0 || l.Pipeline.Timeout != 30*time.Minute {
 		t.Fatalf("explicit: %v %+v", err, l.Pipeline)
+	}
+}
+
+func TestListenerReview_Defaults(t *testing.T) {
+	var l struct {
+		Review *ListenerReview `yaml:"review"`
+	}
+	if err := yaml.Unmarshal([]byte("review: {}\n"), &l); err != nil {
+		t.Fatal(err)
+	}
+	if l.Review == nil || l.Review.Settle != 10*time.Minute || l.Review.MaxRounds != 3 || len(l.Review.Denied) != 0 {
+		t.Fatalf("defaults: %+v", l.Review)
+	}
+	if err := yaml.Unmarshal([]byte("review: {settle: 0s, max_rounds: 5, denied: [ci-bot]}\n"), &l); err != nil ||
+		l.Review.Settle != 0 || l.Review.MaxRounds != 5 || l.Review.Denied[0] != "ci-bot" {
+		t.Fatalf("explicit: %v %+v", err, l.Review)
+	}
+	if err := yaml.Unmarshal([]byte("review: {settle: soon}\n"), &l); err == nil {
+		t.Fatal("a settle that is not a duration is accepted")
 	}
 }

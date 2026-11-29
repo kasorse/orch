@@ -478,11 +478,13 @@ type listenOptions struct {
 	// pipeline sets listener.pipeline (one fix, 10m) and gitlab.api_token_env, and allows the group
 	// the bare repository's path gives its project (specs/pipeline-loop).
 	pipeline bool
+	// review sets listener.review (no settle, two rounds) with the same GitLab keys (specs/review-loop).
+	review bool
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	t.Helper()
-	t.Setenv("GITLAB_TOKEN", "glpat-integration-token")
+	t.Setenv("GITLAB_TOKEN", reviseWriteToken)
 	repoDir, invocationsLog, _, _ := clarifyEnv(t, o.pPre, o.rechecks...)
 	t.Setenv("XDG_STATE_HOME", t.TempDir())
 	t.Setenv("FAKE_FIX_TARGET_FILE", "fixture.go")
@@ -521,8 +523,13 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 		blockers += fmt.Sprintf("\n  max_parallel: %d", o.maxParallel)
 	}
 	groups, apiToken := "group", ""
+	if o.review {
+		blockers += "\n  review:\n    settle: 0s\n    max_rounds: 2"
+	}
 	if o.pipeline {
 		blockers += "\n  pipeline:\n    max_fixes: 1\n    timeout: 10m"
+	}
+	if o.pipeline || o.review {
 		groups += ", " + strings.Split(strings.Trim(filepath.ToSlash(bare), "/"), "/")[0]
 		apiToken = "\n  api_token_env: GITLAB_READ_TOKEN"
 	}

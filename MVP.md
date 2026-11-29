@@ -2670,7 +2670,9 @@ REST API
 IDE plugin
 GitHub integration; GitLab beyond clone, fetch and the push of the run's branch, which opens
   one merge request (§50.6), and, for `orchestrator revise` and the listener's Epic catalog only,
-  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13) and, for revise,
+  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13), with
+  `listener.review` the notes the listener writes in the threads of a merge request it opened
+  (§51.16; nothing else is written through the API: no resolve, no approval, no merge) and, for revise,
   the fast-forward push to an open merge request's
   branch (§54); a token otherwise only for the git credential helper of the listener (§51.6,
   §50.13); Jira beyond reading one issue for `run --jira` (§39), the child
@@ -6379,6 +6381,10 @@ listener:
   pipeline:                       # optional: wait for the merge request's pipeline and fix a red one (§51.15)
     max_fixes: 2                  # 0..5, default 2: fix runs per merge request; 0 only waits and reports
     timeout: 2h                   # 10m..24h, default 2h: the wait for one pipeline
+  review:                         # optional: answer the review threads of the merge request (§51.16)
+    denied: [ci-bot]              # GitLab usernames whose notes start nothing; default none
+    settle: 10m                   # 0s..24h, default 10m: how old the newest note must be
+    max_rounds: 3                 # 1..10, default 3: review runs per merge request
   labels:
     ref_prefix: "ref:"            # default "ref:": ref:<group>/<path> on an Epic is a reference repository
   blockers:                       # optional: a ticket blocked by an unfinished one waits (§51.3)
@@ -6393,7 +6399,7 @@ listener:
     max_cost_usd: 5               # optional: every planning call of one Epic (the requirements call too)
     queue_children: true          # false: the children lack listener.query.label
 gitlab:
-  api_token_env: GITLAB_READ_TOKEN  # the read-only API token (§54.3); required with listener.story and listener.pipeline
+  api_token_env: GITLAB_READ_TOKEN  # the read-only API token (§54.3); required with listener.story, listener.pipeline and listener.review
 ```
 
 Every key is in the strict schema. `listener.story` without `jira.create` (§48.1), without
@@ -6909,9 +6915,78 @@ found by the merge request it revises.
 A fix run is not one of the ticket's attempts (`listener.max_attempts` counts the first run only).
 A ticket costs at most `1 + max_fixes` runs, each under its own `limits.max_cost_usd`.
 
-**Not covered.** Review comments as a trigger; the console (`revise --pipeline`); retrying a flaky
+**Not covered.** The console (`revise --pipeline`); retrying a flaky
 job or starting a pipeline (a write); a pipeline that fails only after the merge; the jobs of
 downstream and child pipelines; GitHub Actions.
+
+## 51.16 The merge request's review (specs/review-loop)
+
+With `listener.review` (absent: nothing here applies) a ticket whose outcome is written with its
+merge request open is not forgotten: the listener reads that merge request's threads until it is
+merged or closed, and a reviewer's comment becomes one more run on the same merge request.
+`listener.review` needs `gitlab.api_token_env` (the threads and the authors' roles are read with
+the read-only client, §54.3) and a `gitlab.token_env` with the `api` scope (the answers are
+notes, an API write): the listener reads that token's own record at start and refuses to start
+without the scope. The user of that token is the listener's own, and its notes start nothing.
+
+**The phase `reviewing`.** `done` is written as before (the comment, the transition to
+`listener.transitions.done`), and then the entry is `reviewing` instead of `finished`, with
+`review {project, iid, seen, rounds, upto, threads, notes}`. It holds no slot and no service, is
+counted in the outcomes when `done` is written, and is listed in `heartbeat.json` and `Status` as
+`reviewing`. It ends `finished` when the merge request is no longer `opened`, when the rounds are
+spent, or when `listener.review` is removed. There is no timeout: a merge request left open is
+read until someone closes it, and `listener.retention` forgets the ticket only after that. A
+reviewing ticket moved back to the queue is not picked up while its merge request is open.
+
+**What starts a run** (`listener.ReviewThreads`, pure; the role is one GET per author, remembered
+while the listener lives). Before each poll's search the loop reads every reviewing ticket's merge
+request and its discussions. A thread asks for a run when it is resolvable and not resolved, and
+its newest note
+
+* has an id above `review.seen` (note ids grow; the state keeps the newest one answered),
+* is not the listener's own and not by a username in `listener.review.denied`,
+* is by a member of the project with the Developer role or above (`access_level` 30, inherited
+  membership included). A note that is refused for the role is logged once.
+
+Single comments outside a thread and system notes are not read. The run starts once the newest
+such note is `settle` old, so a reviewer who is still writing is answered once; all the threads
+that ask go into one run, at most ten and within 7 KiB, the rest in the next round.
+
+**The review run** is an update run of `orchestrator revise` (§54) on the merge request, like a
+pipeline fix (§51.15): called in the listener's process, with the listener's `gitlab` section and
+read-only client, a slot and the service like any run. Its requirement is Go's sentence followed
+by the threads, each with its place (`path:line`) and every note as `@author: text` (a thread over
+1500 bytes keeps its end); its review criteria are one line per thread. The threads are the task:
+a person with the Developer role wrote the last word of each, and that is the trust boundary. The
+earlier notes of a thread may be anyone's. A review run is not one of the ticket's attempts;
+`max_rounds` bounds it. With `listener.pipeline` the push is watched like any (§51.15), with no
+word to Jira and no attempt counted.
+
+| the review run ended | then |
+|---|---|
+| completed with `mr.state: updated` | a reply in each thread it took: `Addressed in <sha>. …`; then `watching` with `listener.pipeline`, else `reviewing` |
+| `task needs input` (§49) | the open points, quoted, as a reply in the thread when the round took one, else as a new thread; `reviewing` |
+| on its provider (exit 3) | the round is given back; the threads are read again |
+| on a credential | the listener stops, as for any run; the run is resumed at the next start |
+| cancelled | resumed at the next start |
+| anything else | one note: `The run for the review comments pushed nothing: <reason>`; `reviewing` |
+| (the pipeline after its push stayed red, §51.15) | one new thread naming the failed jobs; `reviewing` |
+
+With the rounds spent, the next comment that would start one gets one note (`This merge request
+had its N runs for review comments …`) and the reviewing ends.
+
+**The notes** are the one write to GitLab's API (`internal/gitlabnote`: POST of a note to a
+thread or of a new thread, on a project under `gitlab.allowed_groups`, sent once and never
+retried). Each has its intent saved in `review.notes` before the request and is never sent again
+after it; a failure is a log line. Go writes every note; text that came from a model or a run (the
+questions, a failure's reason) is cut, passed through the secret scan and quoted line by line
+(`> `), so no line of it starts with `/` (GitLab runs such a line as a quick action) and `@` names
+nobody. The listener never resolves a thread, approves or merges: the reviewer does. Nothing of
+the review goes to Jira.
+
+**Not covered.** Comments outside a thread; a reviewer's "request changes" as the trigger;
+resolving threads; an allow list of reviewers (the role is the rule); a per-thread run; reading
+the review of a merge request the listener did not open; the console.
 
 ---
 
