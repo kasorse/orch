@@ -49,7 +49,7 @@ import (
 	"github.com/kasorse/orch/internal/workflow"
 )
 
-const Version = "0.1.0"
+const Version = "0.5.0"
 
 const defaultConfigPath = "orchestrator.yaml"
 
