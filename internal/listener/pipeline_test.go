@@ -105,7 +105,7 @@ func TestState_Watching(t *testing.T) {
 			t.Errorf("%s: accepted", name)
 		}
 	}
-	if !PhaseRunning.CanAdvance(PhaseWatching) || !PhaseWatching.CanAdvance(PhaseRunning) || !PhaseWatching.CanAdvance(PhaseFinished) || PhaseClaimed.CanAdvance(PhaseWatching) {
+	if !PhaseRunning.CanAdvance(PhaseWatching) || !PhaseWatching.CanAdvance(PhaseRunning) || !PhaseWatching.CanAdvance(PhaseFinished) || !PhaseClaimed.CanAdvance(PhaseWatching) {
 		t.Error("the phase table")
 	}
 }
@@ -114,5 +114,17 @@ func TestFixRequirement(t *testing.T) {
 	got := FixRequirement([]domain.PipelineJob{{Name: "lint", Stage: "test"}, {Name: "job 9"}})
 	if want := "The pipeline of this merge request failed. Make these jobs pass: lint (stage test), job 9."; got != want {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestProtectedPaths(t *testing.T) {
+	reason := "implement changed protected paths; the run stops before anything executes them:\n  .gitlab-ci.yml\n  a/b.yml\n\nThe changes are left"
+	if got := ProtectedPaths(reason); len(got) != 2 || got[0] != ".gitlab-ci.yml" || got[1] != "a/b.yml" {
+		t.Errorf("ProtectedPaths = %q", got)
+	}
+	for _, other := range []string{"", "tests failed", "x\nimplement changed protected paths; y:\n  f"} {
+		if got := ProtectedPaths(other); got != nil {
+			t.Errorf("ProtectedPaths(%q) = %q, want none", other, got)
+		}
 	}
 }

@@ -200,3 +200,50 @@ func TestListenPipeline_ARedPipelineThatIsNotFixedFailsTheTicket(t *testing.T) {
 		t.Errorf("state = %+v with %d runs, want finished, failed, no fix run", e, len(p.runs()))
 	}
 }
+
+// A fix run the guard stopped on a protected path ends the ticket blocked, with a comment that names
+// the file and the configuration key, and is not one of the fixes. Moved back to the queue with its
+// merge request open, the ticket goes on watching instead of running again, and the red pipeline
+// gets its fix run (specs/pipeline-loop PL06).
+func TestListenPipeline_ABlockedFixGoesOnWhenTheTicketComesBack(t *testing.T) {
+	p := newPipelineEnv(t)
+	p.gl.setPipeline(1, `{"id":61,"status":"failed"}`)
+	p.gl.mu.Lock()
+	p.gl.jobs[61] = `[{"id":8,"name":"lint","stage":"test","status":"failed","allow_failure":false,"failure_reason":"script_failure"}]`
+	p.gl.traces[8] = "fixture.go:4: result of Add is never used (unused)\n"
+	p.gl.mu.Unlock()
+	t.Setenv("FAKE_IMPLEMENT_TOUCH_FILE", ".gitlab-ci.yml")
+
+	stderr := mustListen(t, p.listenEnv)
+	if got := p.jira.statusOf("PAY-12"); got != "Blocked" {
+		t.Fatalf("PAY-12 is in %q, want Blocked\nstderr:\n%s", got, stderr)
+	}
+	comments := p.jira.botComments("PAY-12")
+	if len(comments) != 2 || !strings.Contains(comments[1], `changed protected paths (.gitlab\-ci.yml)`) ||
+		!strings.Contains(comments[1], `security.protected\_paths`) || strings.Contains(comments[1], "fix attempt") {
+		t.Fatalf("comments = %q, want the blocked comment naming the file and the key, no fix counted", comments)
+	}
+	if e := p.entry(); e.Phase != "finished" || e.Outcome != "blocked" || e.Attempts != 1 || len(p.runs()) != 2 {
+		t.Fatalf("state = %+v with %d runs, want finished, blocked, one attempt, the stopped fix run", e, len(p.runs()))
+	}
+
+	// The operator settles it (here: the model no longer touches the file) and requeues the ticket.
+	t.Setenv("FAKE_IMPLEMENT_TOUCH_FILE", "")
+	t.Setenv("FAKE_IMPLEMENT_APPEND_FILE", "fixture.go")
+	writeResponse(t, os.Getenv("FAKE_RESPONSES_DIR"), "review",
+		reviewJSON("pass", "[]", `[{"index": 1, "met": true, "evidence": "fixture.go:4"}]`))
+	p.jira.setStatus("PAY-12", "To Do")
+	for i := 0; i < 2 && len(p.runs()) < 3; i++ {
+		stderr = mustListen(t, p.listenEnv)
+	}
+	runs := p.runs()
+	if len(runs) != 3 || runs[2].MR == nil || runs[2].MR.State != "updated" {
+		t.Fatalf("runs = %+v, want a third run that updated the merge request\nstderr:\n%s", runs, stderr)
+	}
+	if e := p.entry(); e.Phase != "watching" || e.Attempts != 1 {
+		t.Errorf("state = %+v, want watching, still one attempt", e)
+	}
+	if got := p.jira.statusOf("PAY-12"); got != "In Progress" {
+		t.Errorf("PAY-12 is in %q, want In Progress", got)
+	}
+}

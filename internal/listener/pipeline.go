@@ -85,6 +85,33 @@ func FixRequirement(jobs []domain.PipelineJob) string {
 	return "The pipeline of this merge request failed. Make these jobs pass: " + strings.Join(names, ", ") + "."
 }
 
+// ProtectedPaths are the paths in the failure reason of a run the guard stopped because a step
+// changed security.protected_paths (action.protectedViolation writes it); nil for any other reason.
+// At most three are kept: they go into a comment.
+func ProtectedPaths(reason string) []string {
+	head, rest, ok := strings.Cut(reason, " changed protected paths; ")
+	if !ok || strings.Contains(head, "\n") {
+		return nil
+	}
+	_, rest, _ = strings.Cut(rest, "\n")
+	var paths []string
+	for _, line := range strings.Split(rest, "\n") {
+		if !strings.HasPrefix(line, "  ") || len(paths) == 3 {
+			break
+		}
+		paths = append(paths, strings.TrimSpace(line))
+	}
+	return paths
+}
+
+// FixBlocked is the note of a ticket whose fix run the guard stopped (PL06): what an operator
+// changes, and that the ticket then goes on from its merge request.
+func FixBlocked(paths []string) string {
+	return "The fix run changed protected paths (" + strings.Join(paths, ", ") + ") and was stopped. " +
+		"If the change is intended, make it yourself or remove the pattern from security.protected_paths, " +
+		"then move the ticket back to the queue: the listener goes on with this merge request."
+}
+
 // MRLink is a merge request as a wiki link. url is built by Go from the project and the iid.
 func MRLink(iid int, url string) string { return "[!" + strconv.Itoa(iid) + "|" + url + "]" }
 

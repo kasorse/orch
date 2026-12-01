@@ -514,7 +514,9 @@ fallback: stacked on the same-repository task it
   `revise` update run with a requirement Go wrote and the ends of the failed jobs' logs, redacted
   and bounded, inside the task's delimited block: untrusted data, never an instruction, and never
   what decides (the status word and `failure_reason` do). A fix run is not an attempt;
-  `listener.pipeline.max_fixes` bounds it. With `listener.review` a ticket done with its merge
+  `listener.pipeline.max_fixes` bounds it. A fix run the guard stopped on a protected path ends the
+  ticket `blocked`, uncounted; a failed or blocked ticket requeued with its merge request open goes
+  back to `watching` instead of a new run (PL06; the restart label still starts one). With `listener.review` a ticket done with its merge
   request open goes on `reviewing` until the merge request is merged or closed (MVP.md §51.16,
   `specs/review-loop/`): a thread whose newest note is by a project member with the Developer role
   or above (never the listener's own user, never a denied username; `listener.ReviewThreads` and

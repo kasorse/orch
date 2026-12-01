@@ -6863,7 +6863,8 @@ when the loop polls, so not while every slot is taken. `heartbeat.json` and `Sta
 watching tickets (`watching`); they are not in `running` and hold no slot.
 
 **The phase `watching`.** A ticket's cycle becomes `claiming → claimed → running → watching →
-finished`, with `watching → running` for a fix run. A watching entry holds no slot and no service;
+finished`, with `watching → running` for a fix run and `claimed → watching` for a ticket that came
+back to the queue (below). A watching entry holds no slot and no service;
 it records `pipeline {project, iid, since, fixes, judged}` (the merge request, when the wait for
 the current pipeline began, the fix runs started, the id of the pipeline the last fix answered) and
 `writes.watching`, the comment that says the pipeline is waited for. `state.json` is validated as
@@ -6910,10 +6911,23 @@ found by the merge request it revises.
 | on its provider (exit 3) | `watching` again with `judged` cleared: the fix is tried once more while fixes are left |
 | on a credential | the listener stops, as for any run (§51.8); the run is resumed at the next start |
 | cancelled | resumed at the next start |
+| stopped by the guard: implement changed `security.protected_paths` | blocked: the comment names the paths (at most 3) and the key; the fix is not counted in `pipeline.fixes` |
 | anything else (tests red, review failed, nothing to commit) | failed: `The fix run did not deliver: <reason>` |
 
 A fix run is not one of the ticket's attempts (`listener.max_attempts` counts the first run only).
-A ticket costs at most `1 + max_fixes` runs, each under its own `limits.max_cost_usd`.
+A ticket costs at most `1 + max_fixes` runs, each under its own `limits.max_cost_usd`; a fix run
+the guard stopped is one more, and only a person's requeue starts the next.
+
+**The ticket comes back to the queue** (PL06). A ticket that ended `failed` or `blocked` while it
+had a watch, moved back to the queue's status with its merge request still `opened` (one GET), does
+not run again: after the claim it goes `claimed → watching` with `pipeline.judged` cleared, `since`
+now and `fixes` kept, so the pass judges the head pipeline afresh and a red one gets the next fix
+run under the current configuration, within `max_fixes`. No attempt is counted and the comment that
+the pipeline is waited for is not repeated. It is a new run as before (§51.8) when the ticket has
+the restart label, when its last outcome was `done`, when `listener.pipeline` is gone, or when the
+merge request is merged or closed. GitLab not answering puts the ticket back with the usual wait,
+its watch kept. The stopped fix run itself is never resumed: its worktree holds the protected
+change, which a resume refuses (§37).
 
 **Not covered.** The console (`revise --pipeline`); retrying a flaky
 job or starting a pipeline (a write); a pipeline that fails only after the merge; the jobs of

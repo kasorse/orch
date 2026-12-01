@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -71,6 +72,47 @@ func (r *listenRunner) startWatch(key string, e listener.Entry, project string, 
 	r.isAuth(err)
 	r.logf("%s: cannot comment: %s", key, firstLineOf(err.Error()))
 	return r.update(key, func(e *listener.Entry) { e.Writes.Watching = listener.Write{} })
+}
+
+// continueWatch takes a ticket that came back to the queue with its merge request still open to
+// watching again instead of a new run (specs/pipeline-loop PL06): the pipeline is judged afresh, so
+// a red one gets the next fix run under the current configuration, within max_fixes. Not an attempt.
+// It reports false when the cycle is a new run: no watch before, the restart label, listener.pipeline
+// gone, or a merge request that is no longer open.
+func (r *listenRunner) continueWatch(h domain.TicketHead, prev listener.Entry, service string) (bool, error) {
+	key := h.Key
+	if prev.Pipeline == nil || prev.Review != nil || prev.Service != service || r.lc.Pipeline == nil || r.pipelines == nil ||
+		slices.Contains(h.Labels, r.lc.Labels.Restart) {
+		return false, nil
+	}
+	// A ticket that was done is asked for again: that is a new run. Retry is this function's own
+	// wait after GitLab could not be read.
+	if o := prev.Outcome; o != listener.ResultFailed && o != listener.ResultBlocked && o != listener.ResultRetry {
+		return false, nil
+	}
+	w := *prev.Pipeline
+	w.Judged, w.Since = 0, r.now().UTC()
+	carry := func(e *listener.Entry) {
+		e.Pipeline, e.RunID, e.RunDir, e.TicketHash = &w, prev.RunID, prev.RunDir, prev.TicketHash
+		e.Writes.Watching = prev.Writes.Watching
+	}
+	mr, err := r.pipelines.MergeRequest(r.ctx, w.Project, w.IID)
+	if err != nil {
+		// The watch is kept, so the next pick asks again.
+		r.gitlabProblem(key, err)
+		if err := r.update(key, carry); err != nil {
+			return true, err
+		}
+		return true, r.endInfra(key, err)
+	}
+	if mr.State != domain.MRStateOpened {
+		return false, nil
+	}
+	r.logf("%s is back in the queue with !%d open: its pipeline is looked at again", key, w.IID)
+	return true, r.update(key, func(e *listener.Entry) {
+		carry(e)
+		e.Phase = listener.PhaseWatching
+	})
 }
 
 // mrLink is the watched merge request as a wiki link; the URL is built here, never stored.
@@ -215,7 +257,8 @@ func (r *listenRunner) startFix(key string, pipelineID int, jobs []domain.Pipeli
 
 // afterFix is afterRun for a fix run: a push that updated the merge request takes the ticket back
 // to watching, for the pipeline of the new commit; a provider outage too, to try the fix again
-// while fixes are left; anything else ends the ticket failed. A fix run is not one of the ticket's
+// while fixes are left; a run the guard stopped on a protected path ends the ticket blocked, the fix
+// not counted (PL06); anything else ends the ticket failed. A fix run is not one of the ticket's
 // attempts: listener.pipeline.max_fixes is its limit.
 func (r *listenRunner) afterFix(key string, e listener.Entry, run *domain.Run, line runResult) error {
 	e.Interrupted = false
@@ -245,6 +288,13 @@ func (r *listenRunner) afterFix(key string, e listener.Entry, run *domain.Run, l
 	reason := line.FailureReason
 	if reason == "" && run != nil {
 		reason = run.FailureReason
+	}
+	if paths := listener.ProtectedPaths(reason); len(paths) > 0 {
+		// Stopped by the guard: the operator's to settle, so blocked, and not one of the fixes.
+		if err := r.update(key, func(e *listener.Entry) { e.Pipeline.Fixes-- }); err != nil {
+			return err
+		}
+		return r.endWatch(key, listener.ResultBlocked, oneLineText(listener.FixBlocked(paths), 600), nil)
 	}
 	reason = firstLineOf(firstNonEmpty(reason, line.Error, "it ended without a push"))
 	if len(reason) > 300 {
