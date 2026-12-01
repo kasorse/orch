@@ -256,3 +256,19 @@ func TestRender_MaxBytes(t *testing.T) {
 		t.Errorf("error =\n%q\nwant\n%q", err, want)
 	}
 }
+
+// A bot comment without the marker is the bot's when its id is in Own (listener.signature: false).
+func TestRender_DiscussionByOwnIDs(t *testing.T) {
+	comments := discussionComments()
+	for i := range comments {
+		comments[i].Body = strings.TrimPrefix(comments[i].Body, "[orchestrator] ")
+	}
+	got, err := Render(minimalTicket(), "", 32768, RenderOptions{Comments: comments, Bot: "bot", Own: []string{"1", "3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(got, "--- orchestrator, 2026-10-29 10:02\nWhich currency?") || !strings.Contains(got, "--- comment, 2026-10-29 11:50\nthanks") ||
+		strings.Contains(got, "an old answer") {
+		t.Errorf("the discussion does not start at the last own comment:\n%s", got)
+	}
+}

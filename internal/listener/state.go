@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -149,6 +150,9 @@ type Watch struct {
 	Judged int `json:"judged,omitempty"`
 }
 
+// MaxOwnComments bounds Entry.Comments.
+const MaxOwnComments = 64
+
 // MaxReviewRounds is the most review runs one merge request gets (listener.review.max_rounds).
 const MaxReviewRounds = 10
 
@@ -207,8 +211,12 @@ type Entry struct {
 	Outcome    Result `json:"outcome,omitempty"`
 	// Reason is the one-line cause of an outcome decided before any run (a service that could not be
 	// found, a ticket too long): what the comment says.
-	Reason    string    `json:"reason,omitempty"`
-	Writes    Writes    `json:"writes,omitzero"`
+	Reason string `json:"reason,omitempty"`
+	Writes Writes `json:"writes,omitzero"`
+	// Comments are the ids of the comments the listener wrote on the ticket without its marker
+	// (listener.signature: false), the newest last, kept from cycle to cycle: how it tells them from
+	// a person's written with the same account. At most MaxOwnComments.
+	Comments  []string  `json:"comments,omitempty"`
 	NextTryAt time.Time `json:"next_try_at,omitzero"`
 	// FinishedAt is when the retention pass first saw the cycle finished, not when it ended: the
 	// entry is forgotten listener.retention after it. A new cycle starts without it.
@@ -316,7 +324,7 @@ func (s *State) Begin(key string) error {
 	if ok && !e.Phase.CanAdvance(PhaseClaiming) {
 		return fmt.Errorf("%s is %s: its cycle is not finished", key, e.Phase)
 	}
-	s.Tickets[key] = Entry{Attempts: e.Attempts, Retries: e.Retries, Phase: PhaseClaiming}
+	s.Tickets[key] = Entry{Attempts: e.Attempts, Retries: e.Retries, Phase: PhaseClaiming, Comments: e.Comments}
 	return nil
 }
 
@@ -398,6 +406,10 @@ func (e Entry) validate() error {
 		return fmt.Errorf("service %q is not a service name", e.Service)
 	case len(e.Status) > 255 || strings.ContainsFunc(e.Status, func(r rune) bool { return r < ' ' || r == 0x7f }):
 		return errors.New("status must be one line of at most 255 bytes")
+	case len(e.Comments) > MaxOwnComments || slices.ContainsFunc(e.Comments, func(id string) bool {
+		return id == "" || len(id) > 64 || strings.ContainsFunc(id, func(r rune) bool { return r <= ' ' || r == 0x7f })
+	}):
+		return fmt.Errorf("comments must be at most %d ids", MaxOwnComments)
 	case !e.Outcome.Valid():
 		return fmt.Errorf("outcome %q is not done, blocked, failed, retry, none, spent or planned", e.Outcome)
 	case len(e.Reason) > maxStateReason || strings.ContainsFunc(e.Reason, func(r rune) bool { return r < ' ' || r == 0x7f }):

@@ -561,3 +561,12 @@ func TestListenerReview_Defaults(t *testing.T) {
 		t.Fatal("a settle that is not a duration is accepted")
 	}
 }
+
+func TestListener_Signature(t *testing.T) {
+	for doc, unsigned := range map[string]bool{"{}": false, "{signature: true}": false, "{signature: false}": true} {
+		var l ListenerConfig
+		if err := yaml.Unmarshal([]byte(doc), &l); err != nil || l.Unsigned != unsigned {
+			t.Errorf("%s: unsigned = %v (%v), want %v", doc, l.Unsigned, err, unsigned)
+		}
+	}
+}

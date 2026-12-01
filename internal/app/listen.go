@@ -725,6 +725,28 @@ func (r *listenRunner) update(key string, change func(e *listener.Entry)) error 
 	return r.saveLocked()
 }
 
+// compose is a comment as the listener posts it: with listener.signature: false without the marker
+// line, so it reads as the account's own.
+func (r *listenRunner) compose(body []string, runID string) string {
+	text := listener.ComposeFor(jira.Escape, body, runID)
+	if r.lc.Unsigned {
+		text = strings.TrimPrefix(text, listener.Marker+"\n")
+	}
+	return text
+}
+
+// own records the id of a comment posted without the marker: the discussion is read from it.
+// A comment that may have been posted has no id and is then read as a person's.
+func (r *listenRunner) own(e *listener.Entry, id string) {
+	if !r.lc.Unsigned || id == "" {
+		return
+	}
+	e.Comments = append(e.Comments, id)
+	if n := len(e.Comments) - listener.MaxOwnComments; n > 0 {
+		e.Comments = e.Comments[n:]
+	}
+}
+
 // isAuth reports whether err is Jira refusing the credentials, and if so makes it the reason the
 // listener stops.
 func (r *listenRunner) isAuth(err error) bool {
@@ -1176,7 +1198,7 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err != nil {
 		return r.jiraProblem(key, err)
 	}
-	text, err := jira.Render(ticket, "", r.cfg.Jira.MaxBytes, jira.RenderOptions{Comments: comments, Bot: r.bot})
+	text, err := jira.Render(ticket, "", r.cfg.Jira.MaxBytes, jira.RenderOptions{Comments: comments, Bot: r.bot, Own: r.entryOf(key).Comments})
 	if err != nil {
 		return r.endBefore(key, listener.ResultBlocked,
 			fmt.Sprintf("The ticket and its discussion are longer than %d bytes; shorten it.", r.cfg.Jira.MaxBytes))
@@ -1530,14 +1552,17 @@ func (r *listenRunner) write(key string, d listener.Decision, oc *outcome) error
 		if moved != "" && target != "" {
 			body = append(body, "", listener.Moved(jira.Escape, moved, target))
 		}
-		text := listener.ComposeFor(jira.Escape, body, runID)
+		text := r.compose(body, runID)
 		if err := r.update(key, func(e *listener.Entry) { e.Writes.Comment = listener.Write{State: listener.WriteIntent} }); err != nil {
 			return err
 		}
 		id, err := r.jira.Comment(r.bg, key, text)
 		switch {
 		case err == nil:
-			if err := r.update(key, func(e *listener.Entry) { e.Writes.Comment = listener.Write{State: listener.WriteDone, ID: id} }); err != nil {
+			if err := r.update(key, func(e *listener.Entry) {
+				e.Writes.Comment = listener.Write{State: listener.WriteDone, ID: id}
+				r.own(e, id)
+			}); err != nil {
 				return err
 			}
 		case jira.MayExist(err):
