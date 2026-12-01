@@ -46,6 +46,11 @@ go build -o orchestrator ./cmd/orchestrator
 The Go module is `github.com/kasorse/orch`; the binary's package is
 `github.com/kasorse/orch/cmd/orchestrator`.
 
+`orchestrator version` prints what `go build` stamped from git: `0.5.0` on the commit tagged
+`v0.5.0`, a pseudo-version such as `0.5.1-0.20261201223954-b395462614b8` after it, `+dirty` with
+uncommitted or untracked files, and `dev` for `go run` or a build outside git. To release, tag the
+commit (`git tag v0.5.1`) and build; nothing in the code changes.
+
 ## Configuration
 
 Copy `orchestrator.example.yaml` to `orchestrator.yaml` (the default config path; override with

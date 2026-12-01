@@ -15,6 +15,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"slices"
 	"strconv"
 	"strings"
@@ -49,7 +50,37 @@ import (
 	"github.com/kasorse/orch/internal/workflow"
 )
 
-const Version = "0.5.0"
+// Version is the orchestrator's version as go build stamped it from the git tag: "0.5.0" on the
+// tagged commit, "0.5.1-0.<time>-<commit>" after it, "+dirty" with uncommitted files. A program that
+// embeds the module (embed.go) reports the version of github.com/kasorse/orch it requires.
+var Version = buildVersion(debug.ReadBuildInfo())
+
+// devVersion is Version when the build has none: go run, go test, a build outside git.
+const devVersion = "dev"
+
+func buildVersion(info *debug.BuildInfo, ok bool) string {
+	if !ok {
+		return devVersion
+	}
+	v := info.Main.Version
+	if info.Main.Path != modulePath {
+		v = ""
+		for _, d := range info.Deps {
+			if d.Path == modulePath {
+				v = d.Version
+				if d.Replace != nil {
+					v = d.Replace.Version
+				}
+			}
+		}
+	}
+	if v == "" || v == "(devel)" {
+		return devVersion
+	}
+	return strings.TrimPrefix(v, "v")
+}
+
+const modulePath = "github.com/kasorse/orch"
 
 const defaultConfigPath = "orchestrator.yaml"
 
