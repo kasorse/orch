@@ -1336,7 +1336,11 @@ In Docker:
   comment, the listener reads the pipeline at every poll, and a job that failed on its own script
   gets up to `max_fixes` fix runs: a new commit on the same merge request, made from the end of
   the job's log. A pipeline that stays red, or failed for another reason (a runner, a timeout),
-  ends the ticket `failed` with the jobs named in the comment. The run's own tests are still
+  ends the ticket `failed` with the jobs named in the comment. A fix run stopped because it
+  changed a protected path ends it `blocked`, naming the file: settle it (make the change yourself
+  or change `security.protected_paths`) and move the ticket back to the queue. A failed or blocked
+  ticket moved back while its merge request is open goes on from the pipeline, not from scratch
+  (the restart label starts a new run). The run's own tests are still
   `test.command`: a job the sandbox cannot reproduce is fixed blind, and `max_fixes` is the limit
   (MVP.md §51.15). To turn it on:
 

@@ -1140,6 +1140,9 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err := r.update(key, func(e *listener.Entry) { e.Service = service }); err != nil {
 		return err
 	}
+	if went, err := r.continueWatch(h, prev, service); went || err != nil {
+		return err
+	}
 
 	res, err := r.checkout.prepare(r.ctx, service, project)
 	if err != nil {

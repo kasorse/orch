@@ -64,13 +64,14 @@ func (p Phase) Valid() bool {
 
 // CanAdvance reports whether a ticket in phase p may move to phase to: the cycle goes claiming,
 // claimed, running, finished; a claimed ticket that never ran may finish, and a finished one starts
-// a new cycle when it is picked again.
+// a new cycle when it is picked again. A claimed ticket whose merge request still waits for its
+// pipeline goes on watching (specs/pipeline-loop PL06).
 func (p Phase) CanAdvance(to Phase) bool {
 	switch p {
 	case PhaseClaiming:
 		return to == PhaseClaimed || to == PhaseFinished
 	case PhaseClaimed:
-		return to == PhaseRunning || to == PhaseFinished
+		return to == PhaseRunning || to == PhaseFinished || to == PhaseWatching
 	case PhaseRunning:
 		return to == PhaseFinished || to == PhaseWatching || to == PhaseReviewing
 	case PhaseWatching:

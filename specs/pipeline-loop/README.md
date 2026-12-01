@@ -1,6 +1,6 @@
 # Pipeline loop: the listener fixes the red pipeline of its own merge request
 
-Status: **completed** (5 of 5 tasks done, 2026-11-28; spec approved 2026-11-28, owner's answers
+Status: **completed** (6 of 6 tasks done, PL06 2026-12-01; PL01–PL05 2026-11-28; spec approved 2026-11-28, owner's answers
 P1–P6). Left to the operator: the live check on the corporate GitLab (a real merge request with a
 red pipeline; `failure_reason` and the trace's form were taken from the documentation only).
 Nothing under `bench/` changed. What was built differently from SPEC.md is in each task's As built;
@@ -14,6 +14,7 @@ TODO.md: R7.
 | [x] | PL03 | The listener watches: the poll, the first comment, `green`/`report`, restart | PL01, PL02 |
 | [x] | PL04 | The fix run: `reviseRequest.Evidence`, the prompts, back to `watching` | PL03 |
 | [x] | PL05 | Integration scenarios, MVP.md section, CLAUDE.md invariants | PL04 |
+| [x] | PL06 | A requeued ticket goes on from its pipeline; a fix the guard stopped is `blocked` | PL04 |
 
 ## Ground rules
 
