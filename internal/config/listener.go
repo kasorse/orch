@@ -93,8 +93,11 @@ type ListenerConfig struct {
 	// ConfigsDir holds the operator's configurations, one per service:
 	// <ConfigsDir>/<service>/orchestrator.yaml, used when the service has no file of its own and
 	// before DefaultConfig; empty means none. Relative to the working directory.
-	ConfigsDir   string
-	MaxAttempts  int
+	ConfigsDir  string
+	MaxAttempts int
+	// Unsigned is listener.signature: false: the listener's Jira comments do not start with the
+	// "[orchestrator]" line, and its own comments are told by their ids in the state instead.
+	Unsigned     bool
 	CloneTimeout time.Duration
 	Query        ListenerQuery
 	Labels       ListenerLabels
@@ -277,6 +280,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		DefaultConfig string  `yaml:"default_config"`
 		ConfigsDir    string  `yaml:"configs_dir"`
 		MaxAttempts   *int    `yaml:"max_attempts"`
+		Signature     *bool   `yaml:"signature"`
 		CloneTimeout  string  `yaml:"clone_timeout"`
 		Retention     string  `yaml:"retention"`
 		Query         struct {
@@ -324,6 +328,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 	l.Retention = retention
 	l.Blockers, l.Story, l.Pipeline, l.Review = raw.Blockers, raw.Story, raw.Pipeline, raw.Review
 	l.ConfigsDir = raw.ConfigsDir
+	l.Unsigned = raw.Signature != nil && !*raw.Signature
 	return nil
 }
 

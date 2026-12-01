@@ -142,6 +142,16 @@ func (j *listenJira) person(key, body string) {
 		created: time.Date(2026, 10, 29, 11, 40, len(is.comments), 0, time.UTC)})
 }
 
+// self is person for a comment written with the listener's own account.
+func (j *listenJira) self(key, body string) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	is := j.issues[key]
+	j.nextID++
+	is.comments = append(is.comments, listenComment{id: strconv.Itoa(j.nextID), author: listenBot, body: body,
+		created: time.Date(2026, 10, 29, 11, 40, len(is.comments), 0, time.UTC)})
+}
+
 // botComments are the bodies of the comments the listener posted on key.
 func (j *listenJira) botComments(key string) []string {
 	j.mu.Lock()
@@ -480,6 +490,8 @@ type listenOptions struct {
 	pipeline bool
 	// review sets listener.review (no settle, two rounds) with the same GitLab keys (specs/review-loop).
 	review bool
+	// unsigned sets listener.signature: false.
+	unsigned bool
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -521,6 +533,9 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	}
 	if o.maxParallel > 0 {
 		blockers += fmt.Sprintf("\n  max_parallel: %d", o.maxParallel)
+	}
+	if o.unsigned {
+		blockers += "\n  signature: false"
 	}
 	groups, apiToken := "group", ""
 	if o.review {
@@ -643,15 +658,16 @@ type listenerState struct {
 }
 
 type listenerStateItem struct {
-	Attempts   int    `json:"attempts"`
-	Retries    int    `json:"retries"`
-	Service    string `json:"service"`
-	Phase      string `json:"phase"`
-	RunID      string `json:"run_id"`
-	RunDir     string `json:"run_dir"`
-	TicketHash string `json:"ticket_hash"`
-	Outcome    string `json:"outcome"`
-	NextTryAt  string `json:"next_try_at"`
+	Attempts   int      `json:"attempts"`
+	Retries    int      `json:"retries"`
+	Service    string   `json:"service"`
+	Phase      string   `json:"phase"`
+	RunID      string   `json:"run_id"`
+	RunDir     string   `json:"run_dir"`
+	TicketHash string   `json:"ticket_hash"`
+	Outcome    string   `json:"outcome"`
+	Comments   []string `json:"comments"`
+	NextTryAt  string   `json:"next_try_at"`
 	Writes     struct {
 		Comment    struct{ State, ID string } `json:"comment"`
 		Transition struct{ State string }     `json:"transition"`

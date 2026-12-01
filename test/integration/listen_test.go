@@ -715,3 +715,36 @@ func TestListen_FlagRefusals(t *testing.T) {
 		})
 	}
 }
+
+// With listener.signature: false a comment has no marker line, and the listener still tells its
+// question from an answer written with its own account: by the id it kept in the state.
+func TestListen_UnsignedCommentsAreToldByTheirIDs(t *testing.T) {
+	env := newListenEnv(t, listenOptions{pPre: 0.42, rechecks: []float64{0.55, 0.9}, unsigned: true})
+	env.jira.add("PAY-12", "Format the date", listenTask, "service:billing")
+	mustListen(t, env)
+
+	comments := env.jira.botComments("PAY-12")
+	if len(comments) != 1 || strings.Contains(comments[0], "[orchestrator]") || !strings.Contains(comments[0], `Which locale is the date in\?`) {
+		t.Fatalf("comments = %q, want the one question without the marker", comments)
+	}
+	if e := env.state().Tickets["PAY-12"]; len(e.Comments) != 1 {
+		t.Fatalf("state = %+v, want the comment's id kept", e)
+	}
+
+	env.jira.self("PAY-12", "The date is ISO 8601, in UTC.")
+	env.jira.setStatus("PAY-12", "To Do")
+	mustListen(t, env)
+	runs := env.runs()
+	if len(runs) != 2 {
+		t.Fatalf("runs = %d, want two", len(runs))
+	}
+	task := runs[1].Task.Description
+	for _, want := range []string{"--- orchestrator, ", `Which locale is the date in\?`, "--- comment, ", "The date is ISO 8601, in UTC."} {
+		if !strings.Contains(task, want) {
+			t.Errorf("the second run's task lacks %q:\n%s", want, task)
+		}
+	}
+	if e := env.state().Tickets["PAY-12"]; len(e.Comments) != 2 {
+		t.Errorf("state = %+v, want both comments' ids, kept over the new cycle", e)
+	}
+}

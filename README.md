@@ -1277,7 +1277,7 @@ A ticket names its service with a label `service:billing` (or a component of tha
 the checkout is not there yet, its GitLab project with `gitlab:backend/billing`; with a single
 `gitlab.allowed_groups` group the service's name is enough: the project is `<group>/billing`. The reporter
 must be one of `listener.query.reporters`; the label alone starts nothing. The outcome is a
-comment starting `[orchestrator]` and a transition: merge request opened → `done`; an unclear
+comment starting `[orchestrator]` (`listener.signature: false` leaves that line out) and a transition: merge request opened → `done`; an unclear
 task, an unknown service or a ticket that is too long → `blocked` (answer in a comment and move
 the ticket back to the queue's status); a red run → `failed`; a provider or network failure →
 `retry`, without spending one of `max_attempts`. A ticket moved back to the queue after its run

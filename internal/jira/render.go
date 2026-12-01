@@ -2,6 +2,7 @@ package jira
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -77,6 +78,8 @@ type RenderOptions struct {
 	// Bot is the account the credentials belong to (Client.Myself); the comments it wrote
 	// carry BotMarker on their first line. Without it there is no discussion.
 	Bot string
+	// Own are the ids of the bot's comments written without BotMarker (listener.signature: false).
+	Own []string
 	// FromFirst starts the discussion at the bot's first marked comment instead of its last: an
 	// Epic's plan asks in rounds and must read every round's answers, since its comments are short
 	// and do not carry the earlier answers forward.
@@ -92,7 +95,7 @@ func (o RenderOptions) discussion() string {
 		return ""
 	}
 	marked := func(c domain.TicketComment) bool {
-		return c.Author == o.Bot && strings.HasPrefix(clean(c.Body), BotMarker)
+		return c.Author == o.Bot && (strings.HasPrefix(clean(c.Body), BotMarker) || slices.Contains(o.Own, c.ID))
 	}
 	last := -1
 	for i, c := range o.Comments {

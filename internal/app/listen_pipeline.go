@@ -56,14 +56,17 @@ func (r *listenRunner) startWatch(key string, e listener.Entry, project string, 
 	if e.Writes.Watching.State != "" || r.jiraAuth.Load() || reviewed(e) {
 		return nil
 	}
-	text := listener.ComposeFor(jira.Escape, listener.PipelineWaiting(r.mrLink(*e.Pipeline)), e.RunID)
+	text := r.compose(listener.PipelineWaiting(r.mrLink(*e.Pipeline)), e.RunID)
 	if err := r.update(key, func(e *listener.Entry) { e.Writes.Watching = listener.Write{State: listener.WriteIntent} }); err != nil {
 		return err
 	}
 	id, err := r.jira.Comment(r.bg, key, text)
 	switch {
 	case err == nil:
-		return r.update(key, func(e *listener.Entry) { e.Writes.Watching = listener.Write{State: listener.WriteDone, ID: id} })
+		return r.update(key, func(e *listener.Entry) {
+			e.Writes.Watching = listener.Write{State: listener.WriteDone, ID: id}
+			r.own(e, id)
+		})
 	case jira.MayExist(err):
 		r.isAuth(err)
 		r.logf("%s: the comment may have been posted and is not repeated: %s", key, firstLineOf(err.Error()))

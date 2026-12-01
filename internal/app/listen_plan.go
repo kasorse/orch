@@ -154,7 +154,7 @@ func (r *listenRunner) plan(key string) error {
 	if err != nil {
 		return r.jiraProblem(key, err)
 	}
-	text, err := jira.Render(ticket, "", r.cfg.Jira.MaxBytes, jira.RenderOptions{Comments: comments, Bot: r.bot, FromFirst: true})
+	text, err := jira.Render(ticket, "", r.cfg.Jira.MaxBytes, jira.RenderOptions{Comments: comments, Bot: r.bot, FromFirst: true, Own: r.entryOf(key).Comments})
 	if err != nil {
 		return r.endBefore(key, listener.ResultBlocked,
 			fmt.Sprintf("The Epic and its discussion are longer than %d bytes; shorten it.", r.cfg.Jira.MaxBytes))
@@ -461,7 +461,7 @@ func (p *planRun) requirements(text string, refs, targets []planTarget, dirs, td
 	}
 
 	// The model's text reaches Jira here: scanned as it wrote it and as it is sent (SPEC §3, B5).
-	comment := listener.ComposeFor(jira.Escape, r.requirementsBody(p.key, refs, a), "")
+	comment := r.compose(r.requirementsBody(p.key, refs, a), "")
 	raw := strings.Join(slices.Concat([]string{a.Summary}, a.Requirements, a.Assumptions, a.Questions), "\n")
 	for _, s := range []string{raw, comment} {
 		if findings, _ := secretscan.Scan("comment", []byte(s)); len(findings) > 0 {
@@ -481,9 +481,11 @@ func (p *planRun) requirements(text string, refs, targets []planTarget, dirs, td
 	if r.stopping() {
 		return story.RequirementsAnswer{}, quietEnd()
 	}
-	if _, err := r.jira.Comment(r.ctx, p.key, comment); err != nil {
+	if id, err := r.jira.Comment(r.ctx, p.key, comment); err != nil {
 		r.isAuth(err)
 		r.logf("%s: cannot write the requirements comment, the plan goes on: %s", p.key, firstLineOf(err.Error()))
+	} else if err := r.update(p.key, func(e *listener.Entry) { r.own(e, id) }); err != nil {
+		r.logf("%s: cannot record the requirements comment: %s", p.key, firstLineOf(err.Error()))
 	}
 	// What was decided without asking is a requirement for specify and the children like any other.
 	out := a

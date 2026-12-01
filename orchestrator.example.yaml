@@ -378,6 +378,8 @@ security:
 #                                  # without its own orchestrator.yaml, tried before default_config
 #   default_config: service.yaml   # optional; --config for a service without its own orchestrator.yaml
 #   max_attempts: 3                # 1..10 finished runs per ticket
+#   signature: true                # false: the Jira comments have no [orchestrator] first line and
+#                                  # read as the token's account's own
 #   clone_timeout: 10m             # 1m..1h
 #   retention: 720h                # optional, at least 24h; without it nothing is ever removed. Once a day the
 #                                  # listener forgets tickets finished longer ago (state, task files, logs) and

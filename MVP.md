@@ -439,6 +439,7 @@ security:                      # required for protected_paths (§38.3); no key w
 #   configs_dir: services-config   # optional; <configs_dir>/<service>/orchestrator.yaml first
 #   default_config: service.yaml   # optional; --config for a service without orchestrator.yaml
 #   max_attempts: 3            # 1..10 finished runs per ticket
+#   signature: true            # false: comments without the [orchestrator] first line
 #   clone_timeout: 10m         # 1m..1h
 #   query:
 #     projects: [PAY]          # required, at least one
@@ -3691,7 +3692,8 @@ It holds the bot's **last** comment that asked questions (first line `[orchestra
 being the account `/myself` answered) and every comment after it; an Epic's plan starts at the bot's
 **first** such comment instead, so it reads every round of questions and answers. Without such a
 comment there is no section. Authors are not named; a comment of the bot's account without
-`[orchestrator]` is labelled `comment`, a person's written with the same account. `run --jira`
+`[orchestrator]` is labelled `comment`, a person's written with the same account (with
+`listener.signature: false` the bot's own are the ids the listener kept, §51.8). `run --jira`
 renders no comments.
 
 ## 39.6 Order of operations
@@ -6519,7 +6521,12 @@ stack goes to stderr, the state is saved, and the listener goes on.
 The run's result (the exit code and the fields of the JSON line, §51.7), then `run.json` loaded
 with the persistence validators.
 Every comment starts `[orchestrator]`, is Go's wiki markup with model text escaped (§39.12,
-§50.4), is bounded to 8 KiB and ends with `Run <run-id>`.
+§50.4), is bounded to 8 KiB and ends with `Run <run-id>`. With `listener.signature: false`
+(default `true`) the `[orchestrator]` line is left out, so a comment reads as its account's own;
+the listener then tells its comments by their ids, kept per ticket in `state.json: comments` (the
+newest 64, from cycle to cycle). A comment that may have been posted has no id and is read as a
+person's; ids forgotten by `listener.retention` are too. Comments written with the line stay
+recognised by it. The notes in a merge request (§51.16) never had the line.
 
 | run | comment | transition | attempt counted |
 |---|---|---|---|
