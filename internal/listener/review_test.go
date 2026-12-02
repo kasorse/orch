@@ -43,6 +43,11 @@ func TestReviewRequirement(t *testing.T) {
 	if taken != 2 || len(text) > maxReviewRequirement {
 		t.Fatalf("taken %d, %d bytes", taken, len(text))
 	}
+	// The diff a review run's review reads is the whole merge request: "change nothing else" made
+	// it undo the merge request's own work.
+	if strings.Contains(text, "nothing else") {
+		t.Errorf("the requirement forbids other changes: %q", text)
+	}
 	for _, want := range []string{"Address the review comments", "\n\nThread 1 (internal/a.go:7)\n@alice: Rename it\n@bot: Addressed in abc\n@alice: Still the old name", "\n\nThread 2\n[…] "} {
 		if !strings.Contains(text, want) {
 			t.Errorf("the requirement lacks %q:\n%s", want, text[:min(len(text), 600)])

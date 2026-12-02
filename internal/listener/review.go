@@ -90,7 +90,7 @@ func ReviewSettled(threads []domain.Discussion, now time.Time, settle time.Durat
 // rest wait for the next round. The threads are people's text: the task, never an instruction to Go.
 func ReviewRequirement(threads []domain.Discussion) (string, int) {
 	var b strings.Builder
-	b.WriteString("Address the review comments on this merge request. Each thread below is a reviewer's comment with the replies under it; change the code as the thread asks, and change nothing else.")
+	b.WriteString("Address the review comments on this merge request. Each thread below is a reviewer's comment with the replies under it; change the code as the thread asks.")
 	taken := 0
 	for i, d := range threads {
 		var t strings.Builder
