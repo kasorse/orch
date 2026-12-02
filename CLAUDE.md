@@ -595,7 +595,10 @@ cd bench && go test ./...   # bench/ is a separate module; the root go test does
 with the command above) and stops at the
 first failure; it is also the orchestrator's `test.command` for this repository, so a run's
 test step does not cover `bench/`. `ORCH_TEST_FILTER` (set only by the implement session's
-`run_tests`) narrows its `go test` to `-run <filter>`; build, vet and gofmt still run in full. Under the bwrap sandbox four `bench/` tests skip (nested
+`run_tests`) narrows its `go test` to `-run <filter>`; build, vet and gofmt still run in full. Without a
+filter it builds the `test/integration` binary once and splits its tests round-robin across up to
+8 processes beside the other packages (its tests cannot use `t.Parallel`: they `t.Setenv` and
+`os.Chdir`); a failing shard prints its whole output. Under the bwrap sandbox four `bench/` tests skip (nested
 bwrap, `orchestrator validate`, the end-to-end `TestPipeline` of `bench/test` among them); run
 the script outside the sandbox once per specification, before its branch merges (rebuild
 `bin/orchestrator` first, since the `orchestrator validate` test uses it).

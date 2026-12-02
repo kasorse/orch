@@ -6962,7 +6962,8 @@ reviewing ticket moved back to the queue is not picked up while its merge reques
 **After a restart that lost the state** (an empty volume): once at start, after the recovery, the
 listener searches the queue's projects, label and reporters in the status
 `listener.transitions.done` (one JQL search; a failure is a log line). A ticket found with no
-entry, whose labels name its service and its GitLab project, goes on `reviewing` (`attempts: 1`,
+entry, whose labels name its service and its GitLab project (without a project label, with a
+single `gitlab.allowed_groups` group, `<group>/<service>`, as §51.3's checkout), goes on `reviewing` (`attempts: 1`,
 `seen: 0`) with the newest open merge request of that project that the listener's user opened and
 whose title or source branch names the key as a whole word (`listener.TicketMR`; GitLab's
 `search` is only a filter). With `seen: 0` an unresolved thread whose newest note is a Developer's

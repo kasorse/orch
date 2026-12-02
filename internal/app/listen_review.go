@@ -140,8 +140,9 @@ func (r *listenRunner) reviewOne(key string) error {
 // adoptReviews is called once at start, with listener.review on: it finds the tickets that were
 // done with their merge request open when the listener's state was lost (an empty volume after a
 // restart). A ticket in the done status, with the queue's label and a queue reporter, the service
-// and project its labels name and no entry goes on reviewing with the newest open merge request
-// the listener's user opened that names it (listener.TicketMR). Its threads are read from the
+// and project its labels name (without a project label and with a single gitlab.allowed_groups
+// group, <group>/<service>, as a run's checkout) and no entry goes on reviewing with the newest
+// open merge request the listener's user opened that names it (listener.TicketMR). Its threads are read from the
 // start (Seen 0): an unresolved one whose newest note is a Developer's is answered by the next
 // pass, one the listener answered last is not. A failure is a log line; the ticket is not adopted.
 func (r *listenRunner) adoptReviews() error {
@@ -168,6 +169,9 @@ func (r *listenRunner) adoptReviews() error {
 		}
 		service := r.serviceOf(h)
 		project, err := listener.Project(h.Labels, r.lc.Labels.ProjectPrefix)
+		if project == "" && err == nil {
+			project = listener.DefaultProject(service, r.checkout.allowedGroups)
+		}
 		if service == "" || project == "" || err != nil {
 			continue
 		}

@@ -231,17 +231,19 @@ func TestListenReview_SpentRoundsEndTheReviewing(t *testing.T) {
 }
 
 // After a restart that lost the state, a ticket in the done status with its merge request open goes
-// on reviewing again; one with an entry, another reporter's, or without an open merge request of
-// its own does not.
+// on reviewing again, one without a project label with the single allowed group's project; one with
+// an entry, another reporter's, or without an open merge request of its own does not.
 func TestListenReview_ARestartAdoptsTheReviewedTickets(t *testing.T) {
 	var jql string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		jql = req.URL.Query().Get("jql")
-		issue := func(key, reporter string) string {
+		issue := func(key, reporter, labels string) string {
 			return fmt.Sprintf(`{"key":%q,"fields":{"summary":"s","issuetype":{"name":"Task"},"status":{"name":"Ready to Review"},`+
-				`"labels":["ai-run","service:billing","gitlab:acme/billing"],"components":[],"reporter":{"accountId":%q}}}`, key, reporter)
+				`"labels":["ai-run",%s],"components":[],"reporter":{"accountId":%q}}}`, key, labels, reporter)
 		}
-		fmt.Fprintf(w, `{"issues":[%s,%s,%s,%s],"isLast":true}`, issue("PAY-1", "r1"), issue("PAY-2", "r1"), issue("PAY-3", "other"), issue("PAY-4", "r1"))
+		billing := `"service:billing","gitlab:acme/billing"`
+		fmt.Fprintf(w, `{"issues":[%s,%s,%s,%s,%s],"isLast":true}`, issue("PAY-1", "r1", billing), issue("PAY-2", "r1", billing),
+			issue("PAY-3", "other", billing), issue("PAY-4", "r1", billing), issue("PAY-5", "r1", `"service:ledger"`))
 	}))
 	defer srv.Close()
 	var out bytes.Buffer
@@ -249,11 +251,11 @@ func TestListenReview_ARestartAdoptsTheReviewedTickets(t *testing.T) {
 	r.jira = jira.NewHTTPClient(jira.Options{BaseURL: srv.URL, Auth: jira.AuthBasic, Timeout: 10 * time.Second},
 		jira.NewCredentials(jira.AuthBasic, "bot@example.com", "token"))
 	r.servicesDir = t.TempDir()
-	r.checkout = &serviceCheckout{servicesDir: r.servicesDir}
+	r.checkout = &serviceCheckout{servicesDir: r.servicesDir, allowedGroups: []string{"acme"}}
 	r.lc.Query = config.ListenerQuery{Projects: []string{"PAY"}, Label: "ai-run", Statuses: []string{"To Do"}, Reporters: []string{"r1"}}
 	r.lc.Labels = config.ListenerLabels{ServicePrefix: "service:", ProjectPrefix: "gitlab:"}
 	r.lc.Review = &config.ListenerReview{Settle: 10 * time.Minute, MaxRounds: 2}
-	p := &fakePipelines{open: []domain.MergeRequest{{IID: 7, Title: "PAY-2: other"}, {IID: 9, Title: "PAY-1: Round totals"}}}
+	p := &fakePipelines{open: []domain.MergeRequest{{IID: 7, Title: "PAY-2: other"}, {IID: 9, Title: "PAY-1: Round totals"}, {IID: 11, SourceBranch: "PAY-5-ledger"}}}
 	r.pipelines, r.notes, r.botUser = p, &fakeNotes{}, 99
 	finished := listener.Entry{Attempts: 1, Service: "billing", Phase: listener.PhaseFinished, Outcome: listener.ResultDone}
 	if err := r.setEntry("PAY-2", finished); err != nil {
@@ -269,6 +271,9 @@ func TestListenReview_ARestartAdoptsTheReviewedTickets(t *testing.T) {
 	e := r.entryOf("PAY-1")
 	if e.Phase != listener.PhaseReviewing || e.Service != "billing" || e.Review == nil || e.Review.Project != "acme/billing" || e.Review.IID != 9 || e.Review.Seen != 0 {
 		t.Fatalf("PAY-1 = %+v %+v", e, e.Review)
+	}
+	if e := r.entryOf("PAY-5"); e.Phase != listener.PhaseReviewing || e.Service != "ledger" || e.Review == nil || e.Review.Project != "acme/ledger" || e.Review.IID != 11 {
+		t.Fatalf("PAY-5 = %+v %+v", e, e.Review)
 	}
 	if r.entryOf("PAY-2").Phase != listener.PhaseFinished {
 		t.Error("a ticket with an entry is left as it is")
