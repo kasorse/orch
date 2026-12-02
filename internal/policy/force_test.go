@@ -155,3 +155,15 @@ func TestForceReview(t *testing.T) {
 		t.Fatalf("stages = %+v", s)
 	}
 }
+
+func TestForceInvestigation(t *testing.T) {
+	off := domain.Decision{Stages: domain.StageSelection{Stages: []domain.StageOutcome{
+		{Stage: domain.StageInvestigation, Reason: "below threshold"}, {Stage: domain.StageDevelopment, Enabled: true}}}}
+	got := ForceInvestigation(off, "review run")
+	if s := got.Stages.Stages[0]; !s.Enabled || !s.Forced || s.Reason != "review run" {
+		t.Fatalf("investigation = %+v", s)
+	}
+	if off.Stages.Stages[0].Enabled {
+		t.Fatal("the input was modified")
+	}
+}

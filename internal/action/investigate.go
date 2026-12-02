@@ -20,6 +20,7 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 		Clarification: run.Task.Clarification.Render(),
 		Research:      d.lastResearch,
 		FinalAnswer:   isFinalReadOnlyStep(run, domain.ActionInvestigate),
+		Disputable:    run.Task.Source.Disputable(),
 	}
 
 	// With a gitlab section the session gets fetch_repository from the orch server: a task
@@ -58,6 +59,10 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 	}
 
 	artifact := parseInvestigation(result.Output)
+	// Only a review run is offered objections: any other run's are not its to make.
+	if !in.Disputable {
+		artifact.Objections = nil
+	}
 	d.applyInvestigation(artifact)
 	path := d.saveArtifact(run, domain.ActionInvestigate, artifact)
 
@@ -73,6 +78,10 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 	// A violation the server found before a clone fails the step like implement's.
 	if err := verifyFailure(verified, run.PreRunRef); err != nil {
 		return outcome, err
+	}
+	// The run stops here, before implement; the listener posts the objections from the artifact.
+	if len(artifact.Objections) > 0 {
+		return outcome, &apperr.WorkflowError{Msg: domain.FailureTaskDisputed}
 	}
 	return outcome, nil
 }
@@ -106,23 +115,35 @@ func parseInvestigation(output string) domain.InvestigationArtifact {
 	if obj := extractJSONObject(output); obj != "" {
 		if err := json.Unmarshal([]byte(obj), &artifact); err == nil {
 			artifact.AcceptanceCriteria = capCriteria(artifact.AcceptanceCriteria)
+			artifact.Objections = capList(artifact.Objections, maxObjections, maxObjectionBytes)
 			return artifact
 		}
 	}
 	return domain.InvestigationArtifact{Summary: output}
 }
 
+// The most objections an investigation keeps, and the longest one in bytes: a review round has at
+// most ten threads.
+const (
+	maxObjections     = 10
+	maxObjectionBytes = 1000
+)
+
 // capCriteria keeps the first maxAcceptanceCriteria non-blank entries, trimmed and cut to
 // maxCriterionBytes without splitting a character. Nothing left gives nil.
-func capCriteria(in []string) []string {
+func capCriteria(in []string) []string { return capList(in, maxAcceptanceCriteria, maxCriterionBytes) }
+
+// capList keeps the first max non-blank entries of in, trimmed and cut to bytes without splitting
+// a character. Nothing left gives nil.
+func capList(in []string, max, bytes int) []string {
 	var out []string
 	for _, c := range in {
 		c = strings.TrimSpace(c)
 		if c == "" {
 			continue
 		}
-		out = append(out, cutRunes(c, maxCriterionBytes))
-		if len(out) == maxAcceptanceCriteria {
+		out = append(out, cutRunes(c, bytes))
+		if len(out) == max {
 			break
 		}
 	}

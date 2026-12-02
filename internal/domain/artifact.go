@@ -296,6 +296,10 @@ type InvestigationArtifact struct {
 	AcceptanceCriteria []string `json:"acceptance_criteria,omitempty"`
 	// Answer: see ResearchArtifact.Answer.
 	Answer string `json:"answer,omitempty"`
+	// Objections are offered only to a listener review run (TaskSource.Disputable): a thread whose
+	// change would not do what it wants or would break the merge request, why, and what would.
+	// Any stops the run before implement (FailureTaskDisputed); at most 10 of 1000 bytes.
+	Objections []string `json:"objections,omitempty"`
 }
 
 type ImplementationArtifact struct {

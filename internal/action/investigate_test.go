@@ -83,3 +83,25 @@ func TestCutRunes(t *testing.T) {
 		}
 	}
 }
+
+// Objections are capped like criteria, and only a review run's prompt asks for them.
+func TestInvestigation_Objections(t *testing.T) {
+	in := make([]string, 0, 12)
+	for range 12 {
+		in = append(in, "  "+strings.Repeat("x", 2*maxObjectionBytes))
+	}
+	raw, err := json.Marshal(map[string]any{"summary": "s", "objections": append([]string{""}, in...)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	plan := parseInvestigation(string(raw))
+	if len(plan.Objections) != maxObjections || len(plan.Objections[0]) != maxObjectionBytes {
+		t.Fatalf("kept %d objections, the first %d bytes", len(plan.Objections), len(plan.Objections[0]))
+	}
+	if p := BuildInvestigatePrompt(InvestigatePromptInput{Task: "t"}); strings.Contains(p, "objections") {
+		t.Error("a run that is not a review run is asked for objections")
+	}
+	if p := BuildInvestigatePrompt(InvestigatePromptInput{Task: "t", Disputable: true}); !strings.Contains(p, `"objections": ["..."]`) || !strings.Contains(p, objectionsRule) {
+		t.Error("a review run is not asked for objections")
+	}
+}

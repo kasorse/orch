@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -17,6 +18,7 @@ import (
 	"github.com/kasorse/orch/internal/gitlabnote"
 	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
+	"github.com/kasorse/orch/internal/persistence"
 )
 
 // The review loop (specs/review-loop/SPEC.md, MVP.md §51.16): with listener.review a ticket whose
@@ -294,8 +296,8 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 	}
 	req := reviseRequest{
 		Target: gitlab.MergeRequestURL(r.gitlabBase, w.Project, w.IID), Requirement: text,
-		Criteria: listener.ReviewCriteria(threads),
-		gitlab:   r.cfg.GitLab, client: r.reviseClient,
+		Criteria: listener.ReviewCriteria(threads), review: true,
+		gitlab: r.cfg.GitLab, client: r.reviseClient,
 	}
 	r.logf("%s: %d review thread(s) on !%d; review run %d of %d in %s", key, len(threads), w.IID, round, r.lc.Review.MaxRounds, e.Service)
 	r.startRun(key, e.Service, func() error {
@@ -397,11 +399,46 @@ func (r *listenRunner) afterReview(key string, e listener.Entry, run *domain.Run
 	if reason == domain.FailureTaskNeedsInput {
 		return r.endRound(key, listener.ReviewQuestions(r.openPoints(run)), false)
 	}
+	if reason == domain.FailureTaskDisputed {
+		if objections := r.objections(e.Service, run); len(objections) > 0 {
+			return r.endRound(key, listener.ReviewObjections(objections), false)
+		}
+	}
 	reason = firstLineOf(firstNonEmpty(reason, line.Error, "it ended without a push"))
 	if len(reason) > 300 {
 		reason = strings.ToValidUTF8(reason[:300], "")
 	}
 	return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(reason)), false)
+}
+
+// objections are the objections of the run's last investigation, scrubbed; nil when its artifact
+// cannot be read (the round then says it pushed nothing, with the reason).
+func (r *listenRunner) objections(service string, run *domain.Run) []string {
+	if run == nil {
+		return nil
+	}
+	for i := len(run.Executions) - 1; i >= 0; i-- {
+		x := run.Executions[i]
+		if x.Action != domain.ActionInvestigate {
+			continue
+		}
+		if !filepath.IsLocal(x.ArtifactPath) {
+			return nil
+		}
+		dir := persistence.NewStore(filepath.Join(r.servicesDir, service, runsBaseDir)).RunDir(run.ID)
+		data, err := os.ReadFile(filepath.Join(dir, x.ArtifactPath))
+		var a domain.InvestigationArtifact
+		if err != nil || json.Unmarshal(data, &a) != nil {
+			r.logf("cannot read the objections of run %s: %v", run.ID, err)
+			return nil
+		}
+		out := make([]string, len(a.Objections))
+		for j, o := range a.Objections {
+			out[j] = r.scrubText(o)
+		}
+		return out
+	}
+	return nil
 }
 
 // giveRoundBack undoes a round whose run never judged the threads: they are read again.

@@ -47,6 +47,11 @@ func (b ClarifyBy) Valid() bool {
 // (specs/clarify, Approach §4). Such a run has no decision and no workflow, and resume refuses it.
 const FailureTaskNeedsInput = "task needs input"
 
+// FailureTaskDisputed is the failure_reason of a listener review run whose investigation objected
+// to a thread (specs/review-loop/SPEC.md §6.1): it stopped before the code was changed, and the
+// objections are in the investigation's artifact.
+const FailureTaskDisputed = "task disputed"
+
 // Bounds of a Clarification, enforced when run.json is read back. A clarify answer is cut to
 // the same numbers before it gets here.
 const (

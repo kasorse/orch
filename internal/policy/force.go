@@ -92,10 +92,21 @@ func SkipPlanning(dec domain.Decision, reason string) domain.Decision {
 // goes with ForceDevelopment (a workflow reviews only a change). A review already on is kept as it
 // was; a decision without a review entry gets one. dec is not modified.
 func ForceReview(dec domain.Decision, reason string) domain.Decision {
+	return forceStage(dec, domain.StageReview, reason)
+}
+
+// ForceInvestigation turns investigation on, as ForceReview does review, for a listener review run:
+// its investigation is where a thread is judged before the code changes (specs/review-loop/SPEC.md
+// §6.1). dec is not modified.
+func ForceInvestigation(dec domain.Decision, reason string) domain.Decision {
+	return forceStage(dec, domain.StageInvestigation, reason)
+}
+
+func forceStage(dec domain.Decision, stage domain.Stage, reason string) domain.Decision {
 	stages := slices.Clone(dec.Stages.Stages)
-	i := slices.IndexFunc(stages, func(so domain.StageOutcome) bool { return so.Stage == domain.StageReview })
+	i := slices.IndexFunc(stages, func(so domain.StageOutcome) bool { return so.Stage == stage })
 	if i < 0 {
-		stages = append(stages, domain.StageOutcome{Stage: domain.StageReview})
+		stages = append(stages, domain.StageOutcome{Stage: stage})
 		i = len(stages) - 1
 	}
 	if stages[i].Enabled {

@@ -81,6 +81,9 @@ type ReviseSource struct {
 	BaseBranch string `json:"base_branch"`
 	// FromRun is the run a run target named.
 	FromRun string `json:"from_run,omitempty"`
+	// Review is set for the listener's review run (specs/review-loop/SPEC.md §6.1): its
+	// investigation may object to a thread, and the run then stops before the code is changed.
+	Review bool `json:"review,omitempty"`
 }
 
 // Label names the revised work on screen: "!1294" or the branch.

@@ -31,6 +31,8 @@ const (
 	reviseUsage = `usage: orchestrator revise <KEY|issue-URL|merge-request-URL|run-id|branch> "<requirement>"   (- reads the requirement from stdin)`
 	// reviseReason is what decision.json gives development, forced on for a revise task.
 	reviseReason = "revise"
+	// reviewRunReason is what decision.json gives investigation, forced on for a listener review run.
+	reviewRunReason = "review run: the threads are judged before the code changes"
 	// maxReviseOriginal bounds the original task carried into the revision's text.
 	maxReviseOriginal = 32 << 10
 	// maxReviseCandidates bounds how many merge request links of a ticket are read.
@@ -49,6 +51,8 @@ type reviseRequest struct {
 	// Criteria, when set, are the review criteria instead of the requirement's lines (the
 	// listener's review run: one per thread). Each is one line.
 	Criteria []string
+	// review marks the listener's review run (domain.ReviseSource.Review).
+	review bool
 	// gitlab and client are the listener's gitlab section and its read-only client, for a run whose
 	// service configuration has none; nil for the command, which takes both from its own config.
 	gitlab *config.GitLabConfig
@@ -204,7 +208,7 @@ func resolveRevise(ctx context.Context, d reviseDeps, req reviseRequest) (resolv
 			return resolvedRevise{}, err
 		}
 	}
-	src.Project = project
+	src.Project, src.Review = project, req.review
 	res.source.Kind, res.source.Revise = domain.TaskSourceRevise, &src
 	res.description = reviseDescription(req.Requirement, src, original) + reviseEvidenceText(req.Evidence)
 	res.acceptance = reviseCriteria(req.Requirement)

@@ -6995,10 +6995,18 @@ earlier notes of a thread may be anyone's. A review run is not one of the ticket
 `max_rounds` bounds it. With `listener.pipeline` the push is watched like any (§51.15), with no
 word to Jira and no attempt counted.
 
+A review run may dispute a thread instead of carrying it out. Its investigation is always on
+(`forced: review run…` in decision.json), and its prompt alone offers `"objections"`: a thread whose
+change, judged against the code, would not do what the thread wants or would break the merge
+request, why, and what would work instead (at most 10 of 1000 bytes). Any objection stops the run
+after investigate with `task disputed`, before the code is changed. A thread whose reviewer has
+answered an objection and still asks is carried out.
+
 | the review run ended | then |
 |---|---|
 | completed with `mr.state: updated` | a reply in each thread it took: `Addressed in <sha>. …`; then `watching` with `listener.pipeline`, else `reviewing` |
 | `task needs input` (§49) | the open points, quoted, as a reply in the thread when the round took one, else as a new thread; `reviewing` |
+| `task disputed` | `Nothing was changed for these review comments: …` and the objections, quoted, placed as the open points are; `reviewing` |
 | on its provider (exit 3) | the round is given back; the threads are read again |
 | on a credential | the listener stops, as for any run; the run is resumed at the next start |
 | cancelled | resumed at the next start |

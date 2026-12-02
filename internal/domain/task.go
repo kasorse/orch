@@ -74,6 +74,12 @@ type TaskSource struct {
 	Revise *ReviseSource `json:"revise,omitempty"`
 }
 
+// Disputable reports whether the task is a listener review run's, whose investigation may object
+// to a thread instead of planning it (specs/review-loop/SPEC.md §6.1).
+func (s *TaskSource) Disputable() bool {
+	return s != nil && s.Revise != nil && s.Revise.Review
+}
+
 // JiraKey is the key of the Jira issue the task stands for: the issue a run --jira task was
 // rendered from, or a story task's child issue. It is empty for a typed task, for a story task
 // without an issue and for a nil source.

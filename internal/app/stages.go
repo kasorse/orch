@@ -229,6 +229,10 @@ func decideWithProvider(ctx, userCtx context.Context, cfg config.Config, registr
 	if revise {
 		res.Decision = policy.ForceReview(policy.ForceDevelopment(res.Decision, reviseReason), reviseReason)
 	}
+	// A listener review run judges the threads in its investigation (specs/review-loop/SPEC.md §6.1).
+	if run.Task.Source.Disputable() {
+		res.Decision = policy.ForceInvestigation(res.Decision, reviewRunReason)
+	}
 	return decisionOutcome{
 		decision:     res.Decision,
 		trace:        res.Trace,

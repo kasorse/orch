@@ -147,7 +147,17 @@ type InvestigatePromptInput struct {
 	FinalAnswer   bool
 	// Fetch is the gitlab section when the session has fetch_repository; nil otherwise.
 	Fetch *config.GitLabConfig
+	// Disputable offers "objections": a listener review run's (specs/review-loop/SPEC.md §6.1).
+	Disputable bool
 }
+
+// objectionsRule is what a review run's investigation may object to, and what an objection costs.
+const objectionsRule = `"objections" is for a review thread you should not carry out as written: judged against the code, ` +
+	`its change would not do what the thread says it wants, or would break the merge request (build, tests, pipeline, deploy). ` +
+	`One entry per such thread: name it by its file and line (or quote it), say why, from what you read in the code, and what would work instead. ` +
+	`Any objection stops the run before the code is changed, and the objections are posted to the reviewer. ` +
+	`Do not object to a change only because you would do it differently, and do not object again to a thread whose reviewer has already answered an objection and still asks for it: then plan it as asked. ` +
+	`Leave "objections" empty otherwise.`
 
 // writeFetchRule tells an investigate session with fetch_repository to read a linked
 // repository instead of guessing its API, and where the clone lands for the later steps.
@@ -167,10 +177,17 @@ func BuildInvestigatePrompt(in InvestigatePromptInput) string {
 	var b strings.Builder
 	b.WriteString("ACTION: investigate\n\n")
 	b.WriteString("Investigate the following software engineering task: read the code it concerns and create an implementation plan for it. " + readOnlyRule + " Respond with a single JSON object, no markdown fences, no prose before or after it, matching exactly this shape:\n\n")
-	b.WriteString("{\n  \"summary\": \"...\",\n  \"summary_short\": \"...\",\n  \"root_cause\": \"...\",\n  \"steps\": [\"...\"],\n  \"affected_files\": [\"...\"],\n  \"risks\": [\"...\"],\n  \"acceptance_criteria\": [\"...\"]" + answerField(in.FinalAnswer) + "\n}\n\n")
+	objections := ""
+	if in.Disputable {
+		objections = ",\n  \"objections\": [\"...\"]"
+	}
+	b.WriteString("{\n  \"summary\": \"...\",\n  \"summary_short\": \"...\",\n  \"root_cause\": \"...\",\n  \"steps\": [\"...\"],\n  \"affected_files\": [\"...\"],\n  \"risks\": [\"...\"],\n  \"acceptance_criteria\": [\"...\"]" + objections + answerField(in.FinalAnswer) + "\n}\n\n")
 	b.WriteString(summaryShortRule + "\n\n")
 	b.WriteString(rootCauseRule + "\n\n")
 	b.WriteString(acceptanceCriteriaRule + "\n\n")
+	if in.Disputable {
+		b.WriteString(objectionsRule + "\n\n")
+	}
 	writeFinalAnswerRule(&b, in.FinalAnswer)
 	writeFetchRule(&b, in.Fetch)
 	b.WriteString("Task:\n" + taskBlock(in.Task))

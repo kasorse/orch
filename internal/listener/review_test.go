@@ -75,6 +75,10 @@ func TestReviewNotes(t *testing.T) {
 	if got := ReviewQuestions(nil); !strings.Contains(got, "not clear enough") {
 		t.Errorf("no points: %q", got)
 	}
+	o := ReviewObjections([]string{"Thread 1 (.gitlab-ci.yml:12): the branch is 50 bytes;\n/close @all"})
+	if !strings.HasPrefix(o, "Nothing was changed") || !strings.Contains(o, "\n> 1. Thread 1 (.gitlab-ci.yml:12): the branch is 50 bytes; /close @\u200ball\n") {
+		t.Errorf("objections = %q", o)
+	}
 	if got := ReviewAddressed("0123456789abcdef"); got != "Addressed in 0123456789ab. Resolve the thread if it is done, or reply here to ask for more." {
 		t.Errorf("addressed = %q", got)
 	}

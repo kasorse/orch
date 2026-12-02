@@ -17,6 +17,7 @@ answer them with update runs, until the merge request is merged or closed.
 | D6 | The listener answers in the threads of the merge request. |
 | D7 | An unclear comment: the questions go to the reviewer in the merge request, as one note for the round. |
 | D8 | The notes are written with `gitlab.token_env`, the token git pushes with, which then needs the `api` scope. No new key. |
+| D9 (2026-12-02) | The run may dispute a thread: a change that would not do what the thread wants, or would break the merge request, is not made; the objection goes to the reviewer, and a reply that insists is carried out (§6.1). First seen on a comment that asked to remove a CI workaround the merge request's branch still needed. |
 
 ## 1. Configuration
 
@@ -81,12 +82,30 @@ requirement is Go's sentence and the threads (each note as `@author: body`, a th
 within 1500 bytes, at most ten threads and 7 KiB; the rest wait). The review criteria are one line
 per thread. Threads are the task text; the trust boundary is the role of the last author.
 
+### 6.1 Objections (D9)
+
+The review run's `revise` source carries `review: true` (run.json), so a resume keeps it. Then:
+
+- investigation is forced on (`policy.ForceInvestigation`, reason `review run: …`): the plan is
+  where a thread is judged, with the code read;
+- its prompt, and no other run's, offers `"objections"`: one entry per thread it should not carry
+  out (its place, why, what would work instead), not a matter of taste, and never again for a
+  thread whose reviewer answered an objection and still asks. Capped at 10 of 1000 bytes; any other
+  run's are dropped;
+- any objection fails the investigate step with `task disputed` (`domain.FailureTaskDisputed`):
+  nothing is implemented, nothing pushed. The artifact keeps the objections; the listener reads them
+  from it.
+
+All the round's threads stop with it, the undisputed ones too: the note says nothing was changed,
+and a reply in a thread asks again (one round, as for questions).
+
 ## 7. After the run
 
 | the run | the listener |
 |---|---|
 | pushed (`mr.state: updated`) | replies `Addressed in <sha>` in each thread; `seen = upto`; with `listener.pipeline` watches the push, else `reviewing` |
 | `task needs input` | one note with the open points, quoted; `seen = upto` |
+| `task disputed` (§6.1) | one note with the objections, quoted; `seen = upto` (unreadable artifact: as "anything else") |
 | provider failure | gives the round back (`rounds - 1`, `seen` unchanged) |
 | credential, cancel | as for every run |
 | anything else | one note: pushed nothing, and why; `seen = upto` |

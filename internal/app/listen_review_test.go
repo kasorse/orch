@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +16,7 @@ import (
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
+	"github.com/kasorse/orch/internal/persistence"
 )
 
 // fakeNotes records the notes the listener writes: "<thread or new>: <text>".
@@ -192,6 +195,35 @@ func TestListenReview_AnUnclearCommentIsAskedAbout(t *testing.T) {
 		if strings.HasPrefix(line, "/") {
 			t.Errorf("a line of the note starts a quick action: %q", line)
 		}
+	}
+}
+
+// A run whose investigation objected stopped before the code changed: the objections, from its
+// artifact, go to the reviewer, the threads count as answered, and nothing is pushed.
+func TestListenReview_AnObjectionIsPostedInsteadOfAChange(t *testing.T) {
+	var out bytes.Buffer
+	r, fake, _, notes := reviewRunner(t, &out)
+	jira := len(fake.posted())
+	e := roundRunning(t, r, threadA)
+	run := &domain.Run{ID: "20261202-120000-abcd1234", Status: domain.RunFailed, FailureReason: domain.FailureTaskDisputed,
+		Executions: []domain.StepExecution{{Action: domain.ActionInvestigate, Status: domain.StepFailed, ArtifactPath: "artifacts/investigate.json"}}}
+	path := filepath.Join(persistence.NewStore(filepath.Join(r.servicesDir, e.Service, runsBaseDir)).RunDir(run.ID), "artifacts", "investigate.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(`{"summary":"s","objections":["Thread 1 (.gitlab-ci.yml:3): the branch is 50 bytes, the limit is not the length"]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.afterReview("PAY-1", e, run, runResult{ExitCode: 1, FailureReason: domain.FailureTaskDisputed}); err != nil {
+		t.Fatal(err)
+	}
+	e = r.entryOf("PAY-1")
+	if e.Phase != listener.PhaseReviewing || e.Review.Seen != 12 || len(fake.posted()) != jira {
+		t.Fatalf("entry = %+v %+v", e, e.Review)
+	}
+	if len(notes.sent) != 1 || !strings.HasPrefix(notes.sent[0], threadA+": Nothing was changed for these review comments") ||
+		!strings.Contains(notes.sent[0], "\n> 1. Thread 1 (.gitlab-ci.yml:3): the branch is 50 bytes, the limit is not the length\n") {
+		t.Fatalf("notes = %q", notes.sent)
 	}
 }
 
