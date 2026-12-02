@@ -152,12 +152,13 @@ type InvestigatePromptInput struct {
 }
 
 // objectionsRule is what a review run's investigation may object to, and what an objection costs.
-const objectionsRule = `"objections" is for a review thread you should not carry out as written: judged against the code, ` +
-	`its change would not do what the thread says it wants, or would break the merge request (build, tests, pipeline, deploy). ` +
-	`One entry per such thread: name it by its file and line (or quote it), say why, from what you read in the code, and what would work instead. ` +
-	`Any objection stops the run before the code is changed, and the objections are posted to the reviewer. ` +
-	`Do not object to a change only because you would do it differently, and do not object again to a thread whose reviewer has already answered an objection and still asks for it: then plan it as asked. ` +
-	`Leave "objections" empty otherwise.`
+const objectionsRule = `"objections" is how you disagree with a reviewer, who can be wrong. Before you plan a thread, check what it relies on against the code: ` +
+	`every number, limit or fact it states, the cause it gives, and whether its change would achieve its purpose for this merge request. ` +
+	`An instruction, convention or documentation change a thread asks for governs work done after it, not what this merge request already has (its branch, its commits, its pipeline). ` +
+	`Object to a thread when a fact it states is wrong, when its change would not achieve its purpose for this merge request, or when it would break the merge request (build, tests, pipeline, deploy). ` +
+	`One entry per such thread: name it by its file and line, give the evidence from the code (the file, the line, the actual value), and say what would work instead. ` +
+	`Do not object to a matter of taste, and do not object again to a thread whose reviewer has already answered an objection and still asks for it: then plan it as asked. ` +
+	`Leave "objections" empty when you have none. An objection stops the run before the code is changed and is posted to the reviewer as the answer.`
 
 // writeFetchRule tells an investigate session with fetch_repository to read a linked
 // repository instead of guessing its API, and where the clone lands for the later steps.

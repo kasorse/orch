@@ -6997,8 +6997,11 @@ word to Jira and no attempt counted.
 
 A review run may dispute a thread instead of carrying it out. Its investigation is always on
 (`forced: review run…` in decision.json), and its prompt alone offers `"objections"`: a thread whose
-change, judged against the code, would not do what the thread wants or would break the merge
-request, why, and what would work instead (at most 10 of 1000 bytes). Any objection stops the run
+stated fact (a number, a limit, a cause) is wrong against the code, whose change would not achieve
+its purpose for this merge request (an instruction or convention governs later work, not its branch
+or commits), or that would break the merge request: the evidence from the code and what would work
+instead (at most 10 of 1000 bytes). The requirement's sentence tells every stage that a reviewer can
+be wrong and a thread is checked against the code first. Any objection stops the run
 after investigate with `task disputed`, before the code is changed. A thread whose reviewer has
 answered an objection and still asks is carried out.
 

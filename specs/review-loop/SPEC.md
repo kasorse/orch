@@ -88,9 +88,17 @@ The review run's `revise` source carries `review: true` (run.json), so a resume 
 
 - investigation is forced on (`policy.ForceInvestigation`, reason `review run: …`): the plan is
   where a thread is judged, with the code read;
-- its prompt, and no other run's, offers `"objections"`: one entry per thread it should not carry
-  out (its place, why, what would work instead), not a matter of taste, and never again for a
-  thread whose reviewer answered an objection and still asks. Capped at 10 of 1000 bytes; any other
+- its prompt, and no other run's, offers `"objections"`: the model checks what each thread relies
+  on against the code (every number, limit or fact it states, the cause it gives, whether its change
+  achieves its purpose for this merge request; an instruction or convention governs later work, not
+  the merge request's branch or commits) and objects to a thread whose fact is wrong, whose change
+  would not achieve its purpose here, or that would break the merge request: its place, the evidence
+  from the code, what would work instead. Not a matter of taste, and never again for a thread whose
+  reviewer answered an objection and still asks. The requirement's sentence says a reviewer can be
+  wrong and a thread is checked against the code before it is carried out (it said "change the code
+  as the thread asks", and in the first case, a branch limit of 80 where the label allowed 63 bytes,
+  the model planned it 2 of 2 times; with this wording it objected 3 of 3, and a sound thread alone
+  drew no objection 2 of 2). Capped at 10 of 1000 bytes; any other
   run's are dropped;
 - any objection fails the investigate step with `task disputed` (`domain.FailureTaskDisputed`):
   nothing is implemented, nothing pushed. The artifact keeps the objections; the listener reads them
