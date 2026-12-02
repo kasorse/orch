@@ -118,3 +118,19 @@ func TestReviewState(t *testing.T) {
 		t.Error("a reviewing ticket is picked again, or cannot finish")
 	}
 }
+
+func TestTicketMR(t *testing.T) {
+	at := func(h int) time.Time { return time.Date(2026, 11, 20, h, 0, 0, 0, time.UTC) }
+	mrs := []domain.MergeRequest{
+		{IID: 1, Title: "PAY-12: other", SourceBranch: "PAY-12-other", CreatedAt: at(9)},
+		{IID: 2, Title: "Round totals", SourceBranch: "fix/PAY-1-round", CreatedAt: at(8)},
+		{IID: 3, Title: "PAY-1: Round totals again", SourceBranch: "x", CreatedAt: at(7)},
+		{IID: 4, Title: "XPAY-1 is not it", SourceBranch: "y", CreatedAt: at(10)},
+	}
+	if mr, ok := TicketMR("PAY-1", mrs); !ok || mr.IID != 2 {
+		t.Fatalf("PAY-1: %+v %v", mr, ok)
+	}
+	if _, ok := TicketMR("PAY-7", mrs); ok {
+		t.Fatal("PAY-7 names no merge request")
+	}
+}

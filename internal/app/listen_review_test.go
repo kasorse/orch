@@ -3,12 +3,16 @@ package app
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/kasorse/orch/internal/config"
 	"github.com/kasorse/orch/internal/domain"
+	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
 )
 
@@ -37,6 +41,7 @@ func reviewRunner(t *testing.T, out *bytes.Buffer) (*listenRunner, *slotJira, *f
 	notes := &fakeNotes{}
 	r.lc.Review = &config.ListenerReview{Settle: 10 * time.Minute, MaxRounds: 2, Denied: []string{"Mallory"}}
 	r.notes, r.botUser = notes, 99
+	r.checkout = &serviceCheckout{servicesDir: r.servicesDir}
 	p.levels = map[int]int{1: 30, 2: 20, 3: 40}
 	p.mr.Pipeline = &domain.Pipeline{ID: 61, Status: "success"}
 	if err := r.watchPass(); err != nil {
@@ -83,8 +88,8 @@ func TestListenReview_ADoneTicketGoesOnReviewing(t *testing.T) {
 		t.Errorf("the guest's note is logged %d times, want once:\n%s", n, out.String())
 	}
 
-	// A Developer's note that is still fresh waits; settled, it starts a round. The service has no
-	// checkout here, so the round ends at once and says so in the thread.
+	// A Developer's note that is still fresh waits; settled, it starts a round. The service cannot
+	// be cloned here (no allowed group), so the round ends at once and says so in the thread.
 	p.threads = []domain.Discussion{{ID: threadA, Notes: []domain.Note{note(10, 1, "alice", "rename it", time.Minute)}}}
 	if err := r.reviewPass(); err != nil || r.entryOf("PAY-1").Review.Rounds != 0 {
 		t.Fatalf("a fresh note: %v, %+v", err, r.entryOf("PAY-1").Review)
@@ -93,11 +98,13 @@ func TestListenReview_ADoneTicketGoesOnReviewing(t *testing.T) {
 	if err := r.reviewPass(); err != nil {
 		t.Fatal(err)
 	}
+	r.wg.Wait()
 	e = r.entryOf("PAY-1")
 	if e.Phase != listener.PhaseReviewing || e.Review.Rounds != 1 || e.Review.Seen != 10 || e.Review.Upto != 0 || e.Attempts != 1 {
 		t.Fatalf("after the round: %+v %+v", e, e.Review)
 	}
-	if len(notes.sent) != 1 || !strings.HasPrefix(notes.sent[0], threadA+": The run for the review comments pushed nothing") {
+	if len(notes.sent) != 1 || !strings.HasPrefix(notes.sent[0], threadA+": The run for the review comments pushed nothing") ||
+		!strings.Contains(notes.sent[0], "not under an allowed GitLab group") {
 		t.Fatalf("notes = %q", notes.sent)
 	}
 	// The same note asks nothing again, and nothing of this reached Jira.
@@ -220,5 +227,58 @@ func TestListenReview_SpentRoundsEndTheReviewing(t *testing.T) {
 	}
 	if err := r.postNotes("PAY-1"); err != nil || len(notes.sent) != 1 {
 		t.Fatalf("postNotes again: %v, %q", err, notes.sent)
+	}
+}
+
+// After a restart that lost the state, a ticket in the done status with its merge request open goes
+// on reviewing again; one with an entry, another reporter's, or without an open merge request of
+// its own does not.
+func TestListenReview_ARestartAdoptsTheReviewedTickets(t *testing.T) {
+	var jql string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		jql = req.URL.Query().Get("jql")
+		issue := func(key, reporter string) string {
+			return fmt.Sprintf(`{"key":%q,"fields":{"summary":"s","issuetype":{"name":"Task"},"status":{"name":"Ready to Review"},`+
+				`"labels":["ai-run","service:billing","gitlab:acme/billing"],"components":[],"reporter":{"accountId":%q}}}`, key, reporter)
+		}
+		fmt.Fprintf(w, `{"issues":[%s,%s,%s,%s],"isLast":true}`, issue("PAY-1", "r1"), issue("PAY-2", "r1"), issue("PAY-3", "other"), issue("PAY-4", "r1"))
+	}))
+	defer srv.Close()
+	var out bytes.Buffer
+	r := newSlotRunner(t, 1, &out)
+	r.jira = jira.NewHTTPClient(jira.Options{BaseURL: srv.URL, Auth: jira.AuthBasic, Timeout: 10 * time.Second},
+		jira.NewCredentials(jira.AuthBasic, "bot@example.com", "token"))
+	r.servicesDir = t.TempDir()
+	r.checkout = &serviceCheckout{servicesDir: r.servicesDir}
+	r.lc.Query = config.ListenerQuery{Projects: []string{"PAY"}, Label: "ai-run", Statuses: []string{"To Do"}, Reporters: []string{"r1"}}
+	r.lc.Labels = config.ListenerLabels{ServicePrefix: "service:", ProjectPrefix: "gitlab:"}
+	r.lc.Review = &config.ListenerReview{Settle: 10 * time.Minute, MaxRounds: 2}
+	p := &fakePipelines{open: []domain.MergeRequest{{IID: 7, Title: "PAY-2: other"}, {IID: 9, Title: "PAY-1: Round totals"}}}
+	r.pipelines, r.notes, r.botUser = p, &fakeNotes{}, 99
+	finished := listener.Entry{Attempts: 1, Service: "billing", Phase: listener.PhaseFinished, Outcome: listener.ResultDone}
+	if err := r.setEntry("PAY-2", finished); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := r.adoptReviews(); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(jql, `status in ("Ready to Review")`) {
+		t.Errorf("jql = %s", jql)
+	}
+	e := r.entryOf("PAY-1")
+	if e.Phase != listener.PhaseReviewing || e.Service != "billing" || e.Review == nil || e.Review.Project != "acme/billing" || e.Review.IID != 9 || e.Review.Seen != 0 {
+		t.Fatalf("PAY-1 = %+v %+v", e, e.Review)
+	}
+	if r.entryOf("PAY-2").Phase != listener.PhaseFinished {
+		t.Error("a ticket with an entry is left as it is")
+	}
+	for _, key := range []string{"PAY-3", "PAY-4"} {
+		if _, ok := r.entry(key); ok {
+			t.Errorf("%s is adopted", key)
+		}
+	}
+	if !strings.Contains(out.String(), "PAY-1 is in Ready to Review with !9 open") {
+		t.Errorf("log:\n%s", out.String())
 	}
 }

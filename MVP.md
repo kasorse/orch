@@ -6959,6 +6959,17 @@ spent, or when `listener.review` is removed. There is no timeout: a merge reques
 read until someone closes it, and `listener.retention` forgets the ticket only after that. A
 reviewing ticket moved back to the queue is not picked up while its merge request is open.
 
+**After a restart that lost the state** (an empty volume): once at start, after the recovery, the
+listener searches the queue's projects, label and reporters in the status
+`listener.transitions.done` (one JQL search; a failure is a log line). A ticket found with no
+entry, whose labels name its service and its GitLab project, goes on `reviewing` (`attempts: 1`,
+`seen: 0`) with the newest open merge request of that project that the listener's user opened and
+whose title or source branch names the key as a whole word (`listener.TicketMR`; GitLab's
+`search` is only a filter). With `seen: 0` an unresolved thread whose newest note is a Developer's
+is answered by the next pass; one the listener answered last is not. A ticket without such a merge
+request is left alone. A review run whose service has no checkout clones it first (§51.3's
+checkout); one that exists is used as it is.
+
 **What starts a run** (`listener.ReviewThreads`, pure; the role is one GET per author, remembered
 while the listener lives). Before each poll's search the loop reads every reviewing ticket's merge
 request and its discussions. A thread asks for a run when it is resolvable and not resolved, and

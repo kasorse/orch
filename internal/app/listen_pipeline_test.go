@@ -24,6 +24,8 @@ type fakePipelines struct {
 	// The review loop's answers: the threads, and each user's access level.
 	threads []domain.Discussion
 	levels  map[int]int
+	// open are the open merge requests OpenMergeRequests answers.
+	open []domain.MergeRequest
 }
 
 func (f *fakePipelines) MergeRequest(context.Context, string, int) (domain.MergeRequest, error) {
@@ -36,6 +38,9 @@ func (f *fakePipelines) FailedJobs(context.Context, string, int) ([]domain.Pipel
 func (f *fakePipelines) JobTrace(context.Context, string, int) (string, error) { return "", nil }
 func (f *fakePipelines) Discussions(context.Context, string, int) ([]domain.Discussion, error) {
 	return f.threads, nil
+}
+func (f *fakePipelines) OpenMergeRequests(context.Context, string, int, string) ([]domain.MergeRequest, error) {
+	return f.open, f.err
 }
 func (f *fakePipelines) AccessLevel(_ context.Context, _ string, user int) (int, error) {
 	return f.levels[user], nil

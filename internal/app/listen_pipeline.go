@@ -29,6 +29,8 @@ type pipelineGitLab interface {
 	// The review loop's reads (listen_review.go).
 	Discussions(ctx context.Context, project string, iid int) ([]domain.Discussion, error)
 	AccessLevel(ctx context.Context, project string, userID int) (int, error)
+	// The tickets reviewed before a restart that lost the state (adoptReviews).
+	OpenMergeRequests(ctx context.Context, project string, authorID int, search string) ([]domain.MergeRequest, error)
 }
 
 // watchedPerSlot bounds the merge requests one poll reads, per slot: the oldest waits first.

@@ -131,6 +131,29 @@ func TestLatestMergeRequest(t *testing.T) {
 	}
 }
 
+func TestOpenMergeRequests(t *testing.T) {
+	var base string
+	body := ""
+	c, seen := server(t, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte(body)) })
+	base = c.opts.BaseURL
+	body = "[" + mrBody(base, 13, "") + "," + mrBody(base, 12, "") + "]"
+	mrs, err := c.OpenMergeRequests(context.Background(), "acme/payments/billing", 99, "PAY-31")
+	if err != nil || len(mrs) != 2 || mrs[0].IID != 13 {
+		t.Fatalf("mrs=%+v err=%v", mrs, err)
+	}
+	q := (*seen)[0].URL.Query()
+	if q.Get("state") != "opened" || q.Get("author_id") != "99" || q.Get("search") != "PAY-31" || q.Get("sort") != "desc" {
+		t.Fatalf("query %v", q)
+	}
+	body = "[" + strings.Replace(mrBody(base, 13, ""), `"opened"`, `"merged"`, 1) + "]"
+	if _, err := c.OpenMergeRequests(context.Background(), "acme/payments/billing", 99, "PAY-31"); err == nil {
+		t.Fatal("a merged merge request must be refused")
+	}
+	if _, err := c.OpenMergeRequests(context.Background(), "elsewhere/billing", 99, "PAY-31"); err == nil {
+		t.Fatal("a project outside the allowed groups must be refused")
+	}
+}
+
 func TestCheckReadOnly(t *testing.T) {
 	cases := []struct {
 		body string

@@ -26,6 +26,35 @@ const (
 // lastNote is the newest note of a thread.
 func lastNote(d domain.Discussion) domain.Note { return d.Notes[len(d.Notes)-1] }
 
+// TicketMR is the newest of mrs whose title or source branch names key as a whole word ("PAY-1"
+// is not "PAY-12"): the merge request a ticket's run opened, found again after the listener's state
+// was lost. ok is false when none names it.
+func TicketMR(key string, mrs []domain.MergeRequest) (domain.MergeRequest, bool) {
+	var best domain.MergeRequest
+	for _, mr := range mrs {
+		if (namesKey(mr.Title, key) || namesKey(mr.SourceBranch, key)) && (best.IID == 0 || mr.CreatedAt.After(best.CreatedAt)) {
+			best = mr
+		}
+	}
+	return best, best.IID != 0
+}
+
+// namesKey reports whether s holds key with no letter or digit right before or after it.
+func namesKey(s, key string) bool {
+	word := func(b byte) bool { return b >= '0' && b <= '9' || b >= 'A' && b <= 'Z' || b >= 'a' && b <= 'z' }
+	for i := 0; ; {
+		j := strings.Index(s[i:], key)
+		if j < 0 {
+			return false
+		}
+		start, end := i+j, i+j+len(key)
+		if (start == 0 || !word(s[start-1])) && (end == len(s) || !word(s[end])) {
+			return true
+		}
+		i = start + 1
+	}
+}
+
 // ReviewThreads are the threads that ask for a run, the oldest request first: not resolved, and
 // their newest note is newer than seen, not the listener's own (bot) and not by a denied username.
 // Whether its author may ask is the caller's check (the project role).

@@ -767,6 +767,9 @@ func (r *listenRunner) stopping() bool { return r.ctx.Err() != nil }
 func (r *listenRunner) run() error {
 	err := r.recover()
 	if err == nil && r.stopError() == nil {
+		err = r.adoptReviews()
+	}
+	if err == nil && r.stopError() == nil {
 		err = r.serve()
 	}
 	if err != nil {

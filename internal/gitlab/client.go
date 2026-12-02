@@ -243,6 +243,41 @@ func (c *Client) LatestMergeRequest(ctx context.Context, project, branch string)
 	return mr, true, nil
 }
 
+// maxOpenMergeRequests bounds the answer of OpenMergeRequests: one page, the newest first.
+const maxOpenMergeRequests = 20
+
+// OpenMergeRequests reads the open merge requests of project that authorID opened and whose title
+// or description matches search, the newest first, at most maxOpenMergeRequests. GitLab's search is
+// a filter, not a match: the caller checks what it needs in each.
+func (c *Client) OpenMergeRequests(ctx context.Context, project string, authorID int, search string) ([]domain.MergeRequest, error) {
+	what := fmt.Sprintf("the open merge requests of %s", project)
+	if err := c.checkProject(project, what); err != nil {
+		return nil, err
+	}
+	q := url.Values{"state": {domain.MRStateOpened}, "author_id": {strconv.Itoa(authorID)}, "search": {search},
+		"order_by": {"created_at"}, "sort": {"desc"}, "per_page": {strconv.Itoa(maxOpenMergeRequests)}}
+	raw, gerr := c.get(ctx, apiPath+"/projects/"+url.PathEscape(project)+"/merge_requests?"+q.Encode(), what)
+	if gerr != nil {
+		return nil, gerr
+	}
+	var list []wireMR
+	if err := json.Unmarshal(raw, &list); err != nil || list == nil || len(list) > maxOpenMergeRequests {
+		return nil, c.fail(what, apperr.GitLabInvalidResponse, http.StatusOK, fmt.Sprintf("not a list of at most %d merge requests", maxOpenMergeRequests), "", nil)
+	}
+	out := make([]domain.MergeRequest, 0, len(list))
+	for _, w := range list {
+		mr, detail := c.toMergeRequest(w, project)
+		if detail == "" && mr.State != domain.MRStateOpened {
+			detail = "state " + strconv.Quote(mr.State) + ", asked for opened"
+		}
+		if detail != "" {
+			return nil, c.fail(what, apperr.GitLabInvalidResponse, http.StatusOK, detail, "", nil)
+		}
+		out = append(out, mr)
+	}
+	return out, nil
+}
+
 func (c *Client) checkProject(project, what string) error {
 	if !Allowed(c.opts.AllowedGroups, project) {
 		return &apperr.GitLabError{What: what, Kind: apperr.GitLabNotFound,

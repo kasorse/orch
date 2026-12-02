@@ -15,6 +15,7 @@ import (
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/gitlab"
 	"github.com/kasorse/orch/internal/gitlabnote"
+	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
 )
 
@@ -136,6 +137,60 @@ func (r *listenRunner) reviewOne(key string) error {
 	return r.startRound(key, threads)
 }
 
+// adoptReviews is called once at start, with listener.review on: it finds the tickets that were
+// done with their merge request open when the listener's state was lost (an empty volume after a
+// restart). A ticket in the done status, with the queue's label and a queue reporter, the service
+// and project its labels name and no entry goes on reviewing with the newest open merge request
+// the listener's user opened that names it (listener.TicketMR). Its threads are read from the
+// start (Seen 0): an unresolved one whose newest note is a Developer's is answered by the next
+// pass, one the listener answered last is not. A failure is a log line; the ticket is not adopted.
+func (r *listenRunner) adoptReviews() error {
+	done := r.lc.Transitions.Done
+	if r.lc.Review == nil || r.pipelines == nil || r.notes == nil || done == "" {
+		return nil
+	}
+	q := r.lc.Query
+	heads, err := r.jira.Search(r.ctx, jira.BuildJQL(q.Projects, q.Label, []string{done}, q.Reporters), maxListenIssues)
+	if err != nil {
+		r.isAuth(err)
+		r.logf("cannot look for the tickets in %s whose merge requests are reviewed: %s", done, firstLineOf(err.Error()))
+		return nil
+	}
+	for _, h := range heads {
+		if r.halted() {
+			return nil
+		}
+		// The search is a filter, not a boundary: the queue's rules are checked again in Go.
+		jp, _, _ := strings.Cut(h.Key, "-")
+		if _, known := r.entry(h.Key); known || !strings.EqualFold(h.Status, done) || !slices.Contains(h.Labels, q.Label) ||
+			!slices.Contains(q.Reporters, h.Reporter) || !slices.ContainsFunc(q.Projects, func(p string) bool { return strings.EqualFold(p, jp) }) {
+			continue
+		}
+		service := r.serviceOf(h)
+		project, err := listener.Project(h.Labels, r.lc.Labels.ProjectPrefix)
+		if service == "" || project == "" || err != nil {
+			continue
+		}
+		mrs, err := r.pipelines.OpenMergeRequests(r.ctx, project, r.botUser, h.Key)
+		if err != nil {
+			r.gitlabProblem(h.Key, err)
+			continue
+		}
+		mr, ok := listener.TicketMR(h.Key, mrs)
+		if !ok {
+			continue
+		}
+		if err := r.update(h.Key, func(e *listener.Entry) {
+			*e = listener.Entry{Attempts: 1, Service: service, Status: done, Phase: listener.PhaseReviewing,
+				Outcome: listener.ResultDone, Review: &listener.ReviewWatch{Project: project, IID: mr.IID}}
+		}); err != nil {
+			return err
+		}
+		r.logf("%s is in %s with !%d open: its review threads are read", h.Key, done, mr.IID)
+	}
+	return nil
+}
+
 // mayAsk reports whether the author of note may start a run: a member of the project with the
 // Developer role or above. The answer is remembered while the listener lives; a note that is
 // refused is logged once.
@@ -224,19 +279,14 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 	for i, d := range threads {
 		ids[i] = d.ID
 	}
-	dir := filepath.Join(r.servicesDir, e.Service)
-	configPath, err := r.configFor(dir)
 	round := w.Rounds + 1
-	if uerr := r.update(key, func(e *listener.Entry) {
+	if err := r.update(key, func(e *listener.Entry) {
 		e.Phase, e.StartedAt, e.Interrupted = listener.PhaseRunning, r.now().UTC(), false
 		// The run is found again by the merge request it revises (findRun), not by an id.
 		e.RunID, e.RunDir, e.Pipeline = "", "", nil
 		e.Review.Rounds, e.Review.Upto, e.Review.Threads, e.Review.Notes = round, upto, ids, nil
-	}); uerr != nil {
-		return uerr
-	}
-	if err != nil {
-		return r.endRound(key, listener.ReviewNotDelivered(firstLineOf(err.Error())), false)
+	}); err != nil {
+		return err
 	}
 	req := reviseRequest{
 		Target: gitlab.MergeRequestURL(r.gitlabBase, w.Project, w.IID), Requirement: text,
@@ -245,6 +295,23 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 	}
 	r.logf("%s: %d review thread(s) on !%d; review run %d of %d in %s", key, len(threads), w.IID, round, r.lc.Review.MaxRounds, e.Service)
 	r.startRun(key, e.Service, func() error {
+		// After a restart on an empty volume the service has no checkout: it is cloned first. One
+		// that exists is used as it is, as the run that opened the merge request left it.
+		dir := filepath.Join(r.servicesDir, e.Service)
+		_, err := os.Lstat(dir)
+		if errors.Is(err, os.ErrNotExist) {
+			_, err = r.checkout.prepare(r.ctx, e.Service, w.Project)
+		}
+		configPath := ""
+		if err == nil {
+			configPath, err = r.configFor(dir)
+		}
+		switch {
+		case err != nil && r.stopping():
+			return r.giveRoundBack(key, r.entryOf(key))
+		case err != nil:
+			return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(firstLineOf(err.Error()))), false)
+		}
 		out, logPath, closeLog := r.runLog(key, e.Attempts+round)
 		defer closeLog()
 		if logPath != "" {
