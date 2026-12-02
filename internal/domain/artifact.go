@@ -1,8 +1,10 @@
 package domain
 
 import (
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -296,11 +298,32 @@ type InvestigationArtifact struct {
 	AcceptanceCriteria []string `json:"acceptance_criteria,omitempty"`
 	// Answer: see ResearchArtifact.Answer.
 	Answer string `json:"answer,omitempty"`
-	// Objections are offered only to a listener review run (TaskSource.Disputable): a thread whose
-	// change would not do what it wants or would break the merge request, why, and what would.
-	// Any stops the run before implement (FailureTaskDisputed); at most 10 of 1000 bytes.
-	Objections []string `json:"objections,omitempty"`
+	// Objections are offered only to a listener review run (TaskSource.Disputable): the threads it
+	// disputes, which the run leaves as they are (specs/review-loop/SPEC.md §6.1). With every thread
+	// disputed the run stops before implement (FailureTaskDisputed). At most 10 of 1000 bytes.
+	Objections []Objection `json:"objections,omitempty"`
 }
+
+// Objection is a review run's investigation disputing one thread: Thread is its number in the
+// requirement (ReviewThreadLabel), Text why, with the evidence, and what would work instead.
+type Objection struct {
+	Thread int    `json:"thread"`
+	Text   string `json:"text"`
+}
+
+// UnmarshalJSON also takes a bare string, the shape before threads were numbered: its Thread is 0.
+func (o *Objection) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*o = Objection{Text: s}
+		return nil
+	}
+	type plain Objection
+	return json.Unmarshal(b, (*plain)(o))
+}
+
+// ReviewThreadLabel names thread n (1-based) in a review run's requirement and criteria.
+func ReviewThreadLabel(n int) string { return "Thread " + strconv.Itoa(n) }
 
 type ImplementationArtifact struct {
 	Summary string `json:"summary"`

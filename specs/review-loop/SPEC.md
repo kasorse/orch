@@ -18,6 +18,7 @@ answer them with update runs, until the merge request is merged or closed.
 | D7 | An unclear comment: the questions go to the reviewer in the merge request, as one note for the round. |
 | D8 | The notes are written with `gitlab.token_env`, the token git pushes with, which then needs the `api` scope. No new key. |
 | D9 (2026-12-02) | The run may dispute a thread: a change that would not do what the thread wants, or would break the merge request, is not made; the objection goes to the reviewer, and a reply that insists is carried out (§6.1). First seen on a comment that asked to remove a CI workaround the merge request's branch still needed. |
+| D10 (2026-12-02) | An objection is a reply in the thread it disputes, not one note for the round, and the threads it does not dispute are carried out in the same run. First seen on !1315: the CI thread was rightly disputed, and the UAT thread was left undone with it. |
 
 ## 1. Configuration
 
@@ -100,20 +101,27 @@ The review run's `revise` source carries `review: true` (run.json), so a resume 
   the model planned it 2 of 2 times; with this wording it objected 3 of 3, and a sound thread alone
   drew no objection 2 of 2). Capped at 10 of 1000 bytes; any other
   run's are dropped;
-- any objection fails the investigate step with `task disputed` (`domain.FailureTaskDisputed`):
-  nothing is implemented, nothing pushed. The artifact keeps the objections; the listener reads them
-  from it.
+- an objection is `{thread, text}` (D10): `thread` is the number the requirement gives the thread
+  (`Thread N`, `domain.ReviewThreadLabel`; `revise.threads` in run.json is the round's count), and
+  one outside `1..threads` or a second for the same thread is dropped. The plan covers only the
+  threads not disputed;
+- with every thread disputed the investigate step fails with `task disputed`
+  (`domain.FailureTaskDisputed`): nothing is implemented, nothing pushed. Otherwise the run goes on:
+  implement and review are given the disputed threads ("Disputed review threads"), and the review's
+  criteria leave out theirs (each starts with its `Thread N `). The artifact keeps the objections;
+  the listener reads them from it.
 
-All the round's threads stop with it, the undisputed ones too: the note says nothing was changed,
-and a reply in a thread asks again (one round, as for questions).
+Whatever the run came to, each disputed thread gets its objection as a reply of its own
+(`Not changed: …`, the objection quoted); a reply there asks again. The other threads get what the
+round says to all: `Addressed in <sha>` after a push, else the note of §7, then as a reply in each.
 
 ## 7. After the run
 
 | the run | the listener |
 |---|---|
-| pushed (`mr.state: updated`) | replies `Addressed in <sha>` in each thread; `seen = upto`; with `listener.pipeline` watches the push, else `reviewing` |
+| pushed (`mr.state: updated`) | replies `Addressed in <sha>` in each thread, the objection in a disputed one (§6.1); `seen = upto`; with `listener.pipeline` watches the push, else `reviewing` |
 | `task needs input` | one note with the open points, quoted; `seen = upto` |
-| `task disputed` (§6.1) | one note with the objections, quoted; `seen = upto` (unreadable artifact: as "anything else") |
+| `task disputed` (§6.1) | a reply in each thread with its objection, quoted; `seen = upto` (unreadable artifact: as "anything else") |
 | provider failure | gives the round back (`rounds - 1`, `seen` unchanged) |
 | credential, cancel | as for every run |
 | anything else | one note: pushed nothing, and why; `seen = upto` |

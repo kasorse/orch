@@ -101,7 +101,7 @@ func ReviewRequirement(threads []domain.Discussion) (string, int) {
 		if len(text) > maxReviewThread {
 			text = "[…] " + strings.ToValidUTF8(text[len(text)-maxReviewThread:], "")
 		}
-		head := "\n\nThread " + strconv.Itoa(i+1) + threadPlace(d)
+		head := "\n\n" + domain.ReviewThreadLabel(i+1) + threadPlace(d)
 		if taken == maxReviewThreads || taken > 0 && b.Len()+len(head)+1+len(text) > maxReviewRequirement {
 			break
 		}
@@ -131,7 +131,7 @@ func ReviewCriteria(threads []domain.Discussion) []string {
 		if len(ask) > 160 {
 			ask = append(ask[:160], '…')
 		}
-		out[i] = "Thread " + strconv.Itoa(i+1) + threadPlace(d) + " is addressed: " + string(ask)
+		out[i] = domain.ReviewThreadLabel(i+1) + threadPlace(d) + " is addressed: " + string(ask)
 	}
 	return out
 }
@@ -175,16 +175,11 @@ func ReviewQuestions(points []string) string {
 	return cutNote("The review comments are not clear enough to act on. Answer in the thread of the comment each question is about:\n\n" + quoteNote(strings.Join(lines, "\n")))
 }
 
-// ReviewObjections is the note of a round whose investigation objected to threads (SPEC §6.1):
-// nothing was changed, the objections quoted, and how to ask for the change anyway.
-func ReviewObjections(objections []string) string {
-	lines := make([]string, len(objections))
-	for i, o := range objections {
-		lines[i] = strconv.Itoa(i+1) + ". " + strings.Join(strings.Fields(o), " ")
-	}
-	return cutNote("Nothing was changed for these review comments: the run found that the change they ask for would not do what they want, or would break this merge request.\n\n" +
-		quoteNote(strings.Join(lines, "\n")) +
-		"\n\nReply in the comment's thread to ask for the change anyway, or to ask for something else.")
+// ReviewObjection is the reply in a thread the round disputed (SPEC §6.1): not changed, the
+// objection quoted, and how to ask for the change anyway.
+func ReviewObjection(objection string) string {
+	return cutNote("Not changed: the run found that this comment's change would not do what it wants, or would break this merge request.\n\n" +
+		quoteNote(objection) + "\n\nReply here to ask for the change anyway, or to ask for something else.")
 }
 
 // ReviewNotDelivered is the note of a round whose run pushed nothing. reason is one line.

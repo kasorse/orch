@@ -296,7 +296,7 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 	}
 	req := reviseRequest{
 		Target: gitlab.MergeRequestURL(r.gitlabBase, w.Project, w.IID), Requirement: text,
-		Criteria: listener.ReviewCriteria(threads), review: true,
+		Criteria: listener.ReviewCriteria(threads), review: true, reviewThreads: len(threads),
 		gitlab: r.cfg.GitLab, client: r.reviseClient,
 	}
 	r.logf("%s: %d review thread(s) on !%d; review run %d of %d in %s", key, len(threads), w.IID, round, r.lc.Review.MaxRounds, e.Service)
@@ -316,7 +316,7 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 		case err != nil && r.stopping():
 			return r.giveRoundBack(key, r.entryOf(key))
 		case err != nil:
-			return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(firstLineOf(err.Error()))), false)
+			return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(firstLineOf(err.Error()))), false, nil)
 		}
 		out, logPath, closeLog := r.runLog(key, e.Attempts+round)
 		defer closeLog()
@@ -334,14 +334,20 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 // endRound closes the round in progress: its notes are answered (Seen), the ticket goes back to
 // reviewing, and the notes are sent. text is one note for the whole round: a reply when the round
 // took one thread, else a new thread. With perThread it is a reply in each thread the round took.
-func (r *listenRunner) endRound(key, text string, perThread bool) error {
+// objections, by thread number (1-based), are replies of their own in the threads they dispute, and
+// then text is a reply in each of the others (SPEC §6.1).
+func (r *listenRunner) endRound(key, text string, perThread bool, objections map[int]string) error {
 	if err := r.update(key, func(e *listener.Entry) {
 		w := e.Review
 		var notes []listener.NoteWrite
 		switch {
-		case perThread || len(w.Threads) == 1:
-			for _, id := range w.Threads {
-				notes = append(notes, listener.NoteWrite{Thread: id, Text: text})
+		case perThread || len(w.Threads) == 1 || len(objections) > 0:
+			for i, id := range w.Threads {
+				t := text
+				if o, ok := objections[i+1]; ok {
+					t = listener.ReviewObjection(o)
+				}
+				notes = append(notes, listener.NoteWrite{Thread: id, Text: t})
 			}
 		default:
 			notes = []listener.NoteWrite{{Text: text}}
@@ -355,7 +361,9 @@ func (r *listenRunner) endRound(key, text string, perThread bool) error {
 }
 
 // afterReview is afterRun for a review run. A push that updated the merge request is answered in
-// each thread, and with listener.pipeline the new commit's pipeline is waited for; a run that
+// each thread, a thread the investigation disputed with its objection, and with listener.pipeline
+// the new commit's pipeline is waited for; a run that disputed every thread answers each with its
+// objection; a run that
 // stopped on an unclear task asks its questions in the merge request; a provider outage gives the
 // round back; anything else is said in the merge request. A review run is not one of the ticket's
 // attempts: listener.review.max_rounds is its limit.
@@ -372,7 +380,7 @@ func (r *listenRunner) afterReview(key string, e listener.Entry, run *domain.Run
 			return err
 		}
 		r.logf("%s: the change for the review was pushed to !%d", key, w.IID)
-		if err := r.endRound(key, listener.ReviewAddressed(run.Commit), true); err != nil {
+		if err := r.endRound(key, listener.ReviewAddressed(run.Commit), true, r.objections(e.Service, run)); err != nil {
 			return err
 		}
 		if r.lc.Pipeline != nil {
@@ -397,23 +405,20 @@ func (r *listenRunner) afterReview(key string, e listener.Entry, run *domain.Run
 		return err
 	}
 	if reason == domain.FailureTaskNeedsInput {
-		return r.endRound(key, listener.ReviewQuestions(r.openPoints(run)), false)
+		return r.endRound(key, listener.ReviewQuestions(r.openPoints(run)), false, nil)
 	}
-	if reason == domain.FailureTaskDisputed {
-		if objections := r.objections(e.Service, run); len(objections) > 0 {
-			return r.endRound(key, listener.ReviewObjections(objections), false)
-		}
-	}
+	// A disputed thread is answered with its objection whatever became of the others: a run that
+	// disputed them all (task disputed) has nothing else to say.
 	reason = firstLineOf(firstNonEmpty(reason, line.Error, "it ended without a push"))
 	if len(reason) > 300 {
 		reason = strings.ToValidUTF8(reason[:300], "")
 	}
-	return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(reason)), false)
+	return r.endRound(key, listener.ReviewNotDelivered(r.scrubText(reason)), false, r.objections(e.Service, run))
 }
 
-// objections are the objections of the run's last investigation, scrubbed; nil when its artifact
-// cannot be read (the round then says it pushed nothing, with the reason).
-func (r *listenRunner) objections(service string, run *domain.Run) []string {
+// objections are the objections of the run's last investigation by thread number, scrubbed; nil
+// when it has none or its artifact cannot be read (each thread then gets the round's note).
+func (r *listenRunner) objections(service string, run *domain.Run) map[int]string {
 	if run == nil {
 		return nil
 	}
@@ -432,9 +437,12 @@ func (r *listenRunner) objections(service string, run *domain.Run) []string {
 			r.logf("cannot read the objections of run %s: %v", run.ID, err)
 			return nil
 		}
-		out := make([]string, len(a.Objections))
-		for j, o := range a.Objections {
-			out[j] = r.scrubText(o)
+		if len(a.Objections) == 0 {
+			return nil
+		}
+		out := map[int]string{}
+		for _, o := range a.Objections {
+			out[o.Thread] = r.scrubText(o.Text)
 		}
 		return out
 	}

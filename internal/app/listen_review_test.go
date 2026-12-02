@@ -198,22 +198,31 @@ func TestListenReview_AnUnclearCommentIsAskedAbout(t *testing.T) {
 	}
 }
 
-// A run whose investigation objected stopped before the code changed: the objections, from its
-// artifact, go to the reviewer, the threads count as answered, and nothing is pushed.
-func TestListenReview_AnObjectionIsPostedInsteadOfAChange(t *testing.T) {
-	var out bytes.Buffer
-	r, fake, _, notes := reviewRunner(t, &out)
-	jira := len(fake.posted())
-	e := roundRunning(t, r, threadA)
-	run := &domain.Run{ID: "20261202-120000-abcd1234", Status: domain.RunFailed, FailureReason: domain.FailureTaskDisputed,
-		Executions: []domain.StepExecution{{Action: domain.ActionInvestigate, Status: domain.StepFailed, ArtifactPath: "artifacts/investigate.json"}}}
+// investigated writes the investigation artifact of a review run with objections, and returns the
+// run whose history points at it.
+func investigated(t *testing.T, r *listenRunner, e listener.Entry, run *domain.Run, objections string) *domain.Run {
+	t.Helper()
+	run.ID = "20261202-120000-abcd1234"
+	run.Executions = append([]domain.StepExecution{{Action: domain.ActionInvestigate, ArtifactPath: "artifacts/investigate.json"}}, run.Executions...)
 	path := filepath.Join(persistence.NewStore(filepath.Join(r.servicesDir, e.Service, runsBaseDir)).RunDir(run.ID), "artifacts", "investigate.json")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"summary":"s","objections":["Thread 1 (.gitlab-ci.yml:3): the branch is 50 bytes, the limit is not the length"]}`), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(`{"summary":"s","objections":`+objections+`}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	return run
+}
+
+// A run that disputed every thread stopped before the code changed: each thread gets its own
+// objection, from the artifact, the threads count as answered, and nothing is pushed.
+func TestListenReview_EveryThreadDisputed(t *testing.T) {
+	var out bytes.Buffer
+	r, fake, _, notes := reviewRunner(t, &out)
+	jira := len(fake.posted())
+	e := roundRunning(t, r, threadA, threadB)
+	run := investigated(t, r, e, &domain.Run{Status: domain.RunFailed, FailureReason: domain.FailureTaskDisputed},
+		`[{"thread":2,"text":"512Mi is below the import's peak"},{"thread":1,"text":"the label allows 63 bytes, not 80"}]`)
 	if err := r.afterReview("PAY-1", e, run, runResult{ExitCode: 1, FailureReason: domain.FailureTaskDisputed}); err != nil {
 		t.Fatal(err)
 	}
@@ -221,8 +230,29 @@ func TestListenReview_AnObjectionIsPostedInsteadOfAChange(t *testing.T) {
 	if e.Phase != listener.PhaseReviewing || e.Review.Seen != 12 || len(fake.posted()) != jira {
 		t.Fatalf("entry = %+v %+v", e, e.Review)
 	}
-	if len(notes.sent) != 1 || !strings.HasPrefix(notes.sent[0], threadA+": Nothing was changed for these review comments") ||
-		!strings.Contains(notes.sent[0], "\n> 1. Thread 1 (.gitlab-ci.yml:3): the branch is 50 bytes, the limit is not the length\n") {
+	if len(notes.sent) != 2 || !strings.HasPrefix(notes.sent[0], threadA+": Not changed:") || !strings.Contains(notes.sent[0], "> the label allows 63 bytes, not 80\n") ||
+		!strings.HasPrefix(notes.sent[1], threadB+": Not changed:") || !strings.Contains(notes.sent[1], "> 512Mi is below the import's peak\n") {
+		t.Fatalf("notes = %q", notes.sent)
+	}
+}
+
+// A run that disputed one thread of two carried the other out: the push answers that one, the
+// objection the disputed one.
+func TestListenReview_OneThreadDisputedTheOtherPushed(t *testing.T) {
+	var out bytes.Buffer
+	r, _, _, notes := reviewRunner(t, &out)
+	r.lc.Pipeline = nil
+	e := roundRunning(t, r, threadA, threadB)
+	run := investigated(t, r, e, &domain.Run{Status: domain.RunCompleted, Commit: "0123456789abcdef0123", MR: &domain.RunMR{State: domain.MRUpdated}},
+		`[{"thread":1,"text":"the label allows 63 bytes, not 80"}]`)
+	if err := r.afterReview("PAY-1", e, run, runResult{}); err != nil {
+		t.Fatal(err)
+	}
+	if e := r.entryOf("PAY-1"); e.Phase != listener.PhaseReviewing || e.Review.Seen != 12 {
+		t.Fatalf("entry = %+v %+v", e, e.Review)
+	}
+	if len(notes.sent) != 2 || !strings.HasPrefix(notes.sent[0], threadA+": Not changed:") ||
+		notes.sent[1] != threadB+": Addressed in 0123456789ab. Resolve the thread if it is done, or reply here to ask for more." {
 		t.Fatalf("notes = %q", notes.sent)
 	}
 }

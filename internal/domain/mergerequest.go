@@ -84,6 +84,8 @@ type ReviseSource struct {
 	// Review is set for the listener's review run (specs/review-loop/SPEC.md §6.1): its
 	// investigation may object to a thread, and the run then stops before the code is changed.
 	Review bool `json:"review,omitempty"`
+	// Threads is how many threads the review run took (Thread 1..Threads); 0 before it was kept.
+	Threads int `json:"threads,omitempty"`
 }
 
 // Label names the revised work on screen: "!1294" or the branch.

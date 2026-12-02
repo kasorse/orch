@@ -7001,15 +7001,18 @@ stated fact (a number, a limit, a cause) is wrong against the code, whose change
 its purpose for this merge request (an instruction or convention governs later work, not its branch
 or commits), or that would break the merge request: the evidence from the code and what would work
 instead (at most 10 of 1000 bytes). The requirement's sentence tells every stage that a reviewer can
-be wrong and a thread is checked against the code first. Any objection stops the run
-after investigate with `task disputed`, before the code is changed. A thread whose reviewer has
+be wrong and a thread is checked against the code first. An objection names its thread by number
+(`{thread, text}`); the plan covers the others, which the run carries out, implement and review told
+which threads are disputed and the review's criteria without theirs. With every thread disputed the
+run stops after investigate with `task disputed`, before the code is changed. Each disputed thread
+gets its objection as a reply of its own (`Not changed: …`). A thread whose reviewer has
 answered an objection and still asks is carried out.
 
 | the review run ended | then |
 |---|---|
-| completed with `mr.state: updated` | a reply in each thread it took: `Addressed in <sha>. …`; then `watching` with `listener.pipeline`, else `reviewing` |
+| completed with `mr.state: updated` | a reply in each thread it took: `Addressed in <sha>. …`, a disputed one its objection; then `watching` with `listener.pipeline`, else `reviewing` |
 | `task needs input` (§49) | the open points, quoted, as a reply in the thread when the round took one, else as a new thread; `reviewing` |
-| `task disputed` | `Nothing was changed for these review comments: …` and the objections, quoted, placed as the open points are; `reviewing` |
+| `task disputed` | a reply in each thread: `Not changed: …` and its objection, quoted; `reviewing` |
 | on its provider (exit 3) | the round is given back; the threads are read again |
 | on a credential | the listener stops, as for any run; the run is resumed at the next start |
 | cancelled | resumed at the next start |

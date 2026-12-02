@@ -60,7 +60,11 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 
 	artifact := parseInvestigation(result.Output)
 	// Only a review run is offered objections: any other run's are not its to make.
-	if !in.Disputable {
+	threads := 0
+	if in.Disputable {
+		threads = run.Task.Source.Revise.Threads
+		artifact.Objections = threadObjections(artifact.Objections, threads)
+	} else {
 		artifact.Objections = nil
 	}
 	d.applyInvestigation(artifact)
@@ -79,8 +83,10 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 	if err := verifyFailure(verified, run.PreRunRef); err != nil {
 		return outcome, err
 	}
-	// The run stops here, before implement; the listener posts the objections from the artifact.
-	if len(artifact.Objections) > 0 {
+	// With every thread disputed nothing is left to change: the run stops before implement, and the
+	// listener answers each thread with its objection, from the artifact. Otherwise the run goes on
+	// with the threads it does not dispute.
+	if allDisputed(artifact.Objections, threads) {
 		return outcome, &apperr.WorkflowError{Msg: domain.FailureTaskDisputed}
 	}
 	return outcome, nil
@@ -115,7 +121,7 @@ func parseInvestigation(output string) domain.InvestigationArtifact {
 	if obj := extractJSONObject(output); obj != "" {
 		if err := json.Unmarshal([]byte(obj), &artifact); err == nil {
 			artifact.AcceptanceCriteria = capCriteria(artifact.AcceptanceCriteria)
-			artifact.Objections = capList(artifact.Objections, maxObjections, maxObjectionBytes)
+			artifact.Objections = capObjections(artifact.Objections)
 			return artifact
 		}
 	}
@@ -128,6 +134,46 @@ const (
 	maxObjections     = 10
 	maxObjectionBytes = 1000
 )
+
+// capObjections keeps the first maxObjections objections with text, trimmed and cut like criteria.
+func capObjections(in []domain.Objection) []domain.Objection {
+	var out []domain.Objection
+	for _, o := range in {
+		if o.Text = strings.TrimSpace(o.Text); o.Text == "" {
+			continue
+		}
+		o.Text = cutRunes(o.Text, maxObjectionBytes)
+		if out = append(out, o); len(out) == maxObjections {
+			break
+		}
+	}
+	return out
+}
+
+// threadObjections keeps the objections that name one of the run's threads (1..threads; any
+// positive number when threads is 0, a run.json from before it was kept), the first for each.
+// A single thread's objection may leave its number out.
+func threadObjections(in []domain.Objection, threads int) []domain.Objection {
+	var out []domain.Objection
+	seen := map[int]bool{}
+	for _, o := range in {
+		if o.Thread == 0 && threads == 1 {
+			o.Thread = 1
+		}
+		if o.Thread < 1 || threads > 0 && o.Thread > threads || seen[o.Thread] {
+			continue
+		}
+		seen[o.Thread] = true
+		out = append(out, o)
+	}
+	return out
+}
+
+// allDisputed reports whether objections cover every one of threads; with threads unknown (0), any
+// objection does, as before threads were numbered.
+func allDisputed(objections []domain.Objection, threads int) bool {
+	return len(objections) > 0 && (threads == 0 || len(objections) == threads)
+}
 
 // capCriteria keeps the first maxAcceptanceCriteria non-blank entries, trimmed and cut to
 // maxCriterionBytes without splitting a character. Nothing left gives nil.

@@ -51,8 +51,9 @@ type reviseRequest struct {
 	// Criteria, when set, are the review criteria instead of the requirement's lines (the
 	// listener's review run: one per thread). Each is one line.
 	Criteria []string
-	// review marks the listener's review run (domain.ReviseSource.Review).
-	review bool
+	// review marks the listener's review run (domain.ReviseSource.Review), of reviewThreads threads.
+	review        bool
+	reviewThreads int
 	// gitlab and client are the listener's gitlab section and its read-only client, for a run whose
 	// service configuration has none; nil for the command, which takes both from its own config.
 	gitlab *config.GitLabConfig
@@ -208,7 +209,7 @@ func resolveRevise(ctx context.Context, d reviseDeps, req reviseRequest) (resolv
 			return resolvedRevise{}, err
 		}
 	}
-	src.Project, src.Review = project, req.review
+	src.Project, src.Review, src.Threads = project, req.review, req.reviewThreads
 	res.source.Kind, res.source.Revise = domain.TaskSourceRevise, &src
 	res.description = reviseDescription(req.Requirement, src, original) + reviseEvidenceText(req.Evidence)
 	res.acceptance = reviseCriteria(req.Requirement)

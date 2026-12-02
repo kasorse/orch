@@ -2,6 +2,7 @@ package action
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/kasorse/orch/internal/config"
@@ -156,9 +157,10 @@ const objectionsRule = `"objections" is how you disagree with a reviewer, who ca
 	`every number, limit or fact it states, the cause it gives, and whether its change would achieve its purpose for this merge request. ` +
 	`An instruction, convention or documentation change a thread asks for governs work done after it, not what this merge request already has (its branch, its commits, its pipeline). ` +
 	`Object to a thread when a fact it states is wrong, when its change would not achieve its purpose for this merge request, or when it would break the merge request (build, tests, pipeline, deploy). ` +
-	`One entry per such thread: name it by its file and line, give the evidence from the code (the file, the line, the actual value), and say what would work instead. ` +
+	`One entry per such thread: "thread" is its number in the task (Thread 1 is 1), and "text" gives the evidence from the code (the file, the line, the actual value) and says what would work instead. ` +
 	`Do not object to a matter of taste, and do not object again to a thread whose reviewer has already answered an objection and still asks for it: then plan it as asked. ` +
-	`Leave "objections" empty when you have none. An objection stops the run before the code is changed and is posted to the reviewer as the answer.`
+	`Leave "objections" empty when you have none. A thread you object to is not changed: your objection is posted in it as the answer. ` +
+	`Plan only the threads you do not object to (their steps, files and acceptance criteria); they are carried out as usual. When you object to every thread, nothing is changed and the plan is not used.`
 
 // writeFetchRule tells an investigate session with fetch_repository to read a linked
 // repository instead of guessing its API, and where the clone lands for the later steps.
@@ -180,7 +182,7 @@ func BuildInvestigatePrompt(in InvestigatePromptInput) string {
 	b.WriteString("Investigate the following software engineering task: read the code it concerns and create an implementation plan for it. " + readOnlyRule + " Respond with a single JSON object, no markdown fences, no prose before or after it, matching exactly this shape:\n\n")
 	objections := ""
 	if in.Disputable {
-		objections = ",\n  \"objections\": [\"...\"]"
+		objections = ",\n  \"objections\": [{\"thread\": 1, \"text\": \"...\"}]"
 	}
 	b.WriteString("{\n  \"summary\": \"...\",\n  \"summary_short\": \"...\",\n  \"root_cause\": \"...\",\n  \"steps\": [\"...\"],\n  \"affected_files\": [\"...\"],\n  \"risks\": [\"...\"],\n  \"acceptance_criteria\": [\"...\"]" + objections + answerField(in.FinalAnswer) + "\n}\n\n")
 	b.WriteString(summaryShortRule + "\n\n")
@@ -335,6 +337,7 @@ func BuildImplementPrompt(in ImplementPromptInput) string {
 		writeList(&b, "Risks (from plan)", in.Plan.Risks)
 		writeList(&b, "Acceptance criteria", in.Plan.AcceptanceCriteria)
 		b.WriteString("\n")
+		writeDisputed(&b, in.Plan, "Do not carry these threads out: leave what they ask for as it is; the investigation's objection is their answer.")
 		if len(in.Plan.AffectedFiles) > 0 && in.PreviousImplementation == nil {
 			b.WriteString(implementPlanFilesRule + "\n\n")
 		}
@@ -581,12 +584,42 @@ func planCriteria(p *domain.InvestigationArtifact) []string {
 	return out
 }
 
+// writeDisputed writes the threads a review run's investigation disputed, then rule; nothing when
+// there are none.
+func writeDisputed(b *strings.Builder, p *domain.InvestigationArtifact, rule string) {
+	if p == nil || len(p.Objections) == 0 {
+		return
+	}
+	b.WriteString("Disputed review threads:\n")
+	for _, o := range p.Objections {
+		fmt.Fprintf(b, "- %s: %s\n", domain.ReviewThreadLabel(o.Thread), oneLine(o.Text))
+	}
+	b.WriteString(rule + "\n\n")
+}
+
+// undisputed are the task's acceptance items without those of the threads the plan disputes: a
+// review run's criteria are one per thread, each starting with its domain.ReviewThreadLabel.
+func undisputed(acceptance []string, p *domain.InvestigationArtifact) []string {
+	if p == nil || len(p.Objections) == 0 {
+		return acceptance
+	}
+	var out []string
+	for _, c := range acceptance {
+		if !slices.ContainsFunc(p.Objections, func(o domain.Objection) bool {
+			return strings.HasPrefix(c, domain.ReviewThreadLabel(o.Thread)+" ")
+		}) {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
 // reviewCriteria are the criteria a review answers, in the order the prompt numbers them: the
 // task's acceptance items first, then the plan's, the blank ones skipped. The prompt, the
 // parser (parseReviewStrict) and the stored verdicts all count this one list.
 func reviewCriteria(acceptance []string, p *domain.InvestigationArtifact) []string {
 	var out []string
-	for _, c := range acceptance {
+	for _, c := range undisputed(acceptance, p) {
 		if strings.TrimSpace(c) != "" {
 			out = append(out, c)
 		}
@@ -628,6 +661,7 @@ func BuildReviewPrompt(in ReviewPromptInput) string {
 			writeNumberedList(&b, "Acceptance criteria", in.Plan.AcceptanceCriteria)
 		}
 		b.WriteString("\n")
+		writeDisputed(&b, in.Plan, "They are left out of this change on purpose: do not ask for them, and do not judge the change by them.")
 	}
 	// With the task's own criteria the one list is written once, task first, so the numbers
 	// are the ones the verdicts use whether or not a plan stage ran.
