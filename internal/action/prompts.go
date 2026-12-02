@@ -156,6 +156,9 @@ type InvestigatePromptInput struct {
 const objectionsRule = `"objections" is how you disagree with a reviewer, who can be wrong. Before you plan a thread, check what it relies on against the code: ` +
 	`every number, limit or fact it states, the cause it gives, and whether its change would achieve its purpose for this merge request. ` +
 	`An instruction, convention or documentation change a thread asks for governs work done after it, not what this merge request already has (its branch, its commits, its pipeline). ` +
+	`When a thread asks to remove or undo what this merge request added, first find what that code is for (its comments, the check or failure it handles) and test the thread's alternative on this merge request's own case: ` +
+	`a limit the thread gives against the limit the code enforces, a rule the thread relies on against the values this merge request has. ` +
+	`A rule the merge request already keeps and still has the problem with does not prevent the problem. ` +
 	`Object to a thread when a fact it states is wrong, when its change would not achieve its purpose for this merge request, or when it would break the merge request (build, tests, pipeline, deploy). ` +
 	`One entry per such thread: "thread" is its number in the task (Thread 1 is 1), and "text" gives the evidence from the code (the file, the line, the actual value) and says what would work instead. ` +
 	`Do not object to a matter of taste, and do not object again to a thread whose reviewer has already answered an objection and still asks for it: then plan it as asked. ` +
