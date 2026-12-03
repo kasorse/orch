@@ -24,7 +24,7 @@ func TestJiraConfig_ValidateChecksVariables(t *testing.T) {
 	opts.jira = &jiraOptions{baseURL: "http://127.0.0.1:1"}
 	configPath := writeConfig(t, t.TempDir(), opts)
 
-	_, _, err := runOrchestrator(t, repoDir, configPath, "validate")
+	stdout, _, err := runOrchestrator(t, repoDir, configPath, "validate")
 
 	var depErr *apperr.DependencyError
 	if !errors.As(err, &depErr) {
@@ -37,8 +37,8 @@ func TestJiraConfig_ValidateChecksVariables(t *testing.T) {
 		"jira.email_env names JIRA_EMAIL, which is not set",
 		"jira.token_env names JIRA_API_TOKEN, which is not set",
 	} {
-		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error lacks %q:\n%v", want, err)
+		if !strings.Contains(stdout, want) {
+			t.Errorf("stdout lacks %q:\n%s", want, stdout)
 		}
 	}
 

@@ -61,6 +61,8 @@ from the target by Go, the read-only GitLab client `internal/gitlab`, the update
 merge request's branch or a new merge request for a merged one, the review over the whole merge
 request, `Update <date>` appended to the ticket's description after the push): MVP.md §54 (with
 §30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`;
+onboarding - `orchestrator doctor` (`validate` its synonym): every check of the fail-fast chain
+reported at once: MVP.md §55, with its design record in `specs/onboarding/`;
 the review loop (`listener.review`: the listener answers the review threads of a merge request it
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
 record in `specs/review-loop/`.
@@ -219,6 +221,9 @@ and review), without it, as the last read-only step, it writes the answer.
   outside it only `security.allow_unverified_cli: true` lets a run go on, recorded and
   warned). A missing executable for an action used later
   (e.g. Codex for `review`) must fail `orchestrator run` before anything is called.
+  `orchestrator doctor` (`validate` is its synonym, MVP.md §55.1) walks the same steps
+  (`configChecks`, `internal/app/chain.go`) without stopping at the first failure; every other
+  command stops there: keep one list for both.
   `config.Load` parses a version-2 file strictly (unknown keys are an error); a key the
   validator rejects with its own message (a literal secret) must be declared in the schema.
 - **Least authority, fixed in Go, fail closed** (MVP.md §38, `specs/permissions/`). Every

@@ -261,7 +261,7 @@ func loadStoryService(ctx context.Context, s serviceCandidate, home string, home
 		if err := config.ValidateAuthorities(loaded, registry); err != nil {
 			return fail(err)
 		}
-		if _, err := checkProviderCLIs(ctx, loaded, registry, reporter); err != nil {
+		if _, err := checkProviderCLIs(ctx, loaded, registry, reporter.ProviderCLIUnverified); err != nil {
 			return fail(err)
 		}
 		cfg = loaded

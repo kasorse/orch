@@ -774,13 +774,33 @@ orchestrator decisions calibrate [--runs <dir>] [--min-runs N] [--size-target S/
 - `help`, `--help`, `-h` — prints the commands, the run modes and every flag with what it does,
   and runs nothing (`-h` anywhere on the line, even after a command).
 - `version` — prints the build version.
-- `validate` — loads and validates the config, including checking that every referenced
-  provider CLI is actually resolvable on `PATH`, that the Jev API key is set and, when the
-  config has a `jira` section, that its credential variables are set, and reports the
-  result without running anything. With a real (not mock) Jev it also asks Jev whether it
-  serves `decision.model` (`✓ jev serves jev-1.13.0`). Run this first when setting up a new
-  config. Unknown keys in a version-2 config (a typo such as `timout`) are an error, listed
-  with their line numbers.
+- `doctor` (or `validate`, the same command) — checks the config, the host and the
+  credentials the way a run would before its first call, and reports every check at once
+  instead of stopping at the first failure: the config itself (unknown keys in a version-2
+  config, a typo such as `timout`, are listed with their line numbers), the executables on
+  `PATH`, the Jev API key and, when the config has a `jira` section, its credential variables,
+  the claude credential mode, the test sandbox, each route's authority, the provider CLIs'
+  versions, the delivery remote, and with a real (not mock) Jev whether it serves
+  `decision.model`. It runs nothing. Each line is `ok`, `warn`, `fail` or `skip` (a check that
+  needs one that failed); the exit code is the first failure's. Run this first when setting up
+  a new config:
+
+  ```text
+  ok    config         orchestrator.yaml, org config: none
+  fail  dependencies   configuration validation failed:
+
+                       provider "codex" is configured for action "review",
+                       but executable "codex" was not found in PATH.
+
+                       Install the Codex CLI or update the configuration.
+  ok    auth           claude auth: CLI login
+  ok    sandbox        bwrap can create the test sandbox
+  ok    authorities    every route's provider enforces its authority
+  skip  provider CLIs  needs: dependencies
+  ok    delivery       a worktree run can commit and push to origin
+
+  1 of 7 checks failed, 0 warned
+  ```
 - `run "<task>"` — decides the workflow (printing the decision: context depth, complexity,
   who decided, the workflow) and executes it step by step against the repository in the
   current working directory, printing progress as it goes.
@@ -893,7 +913,8 @@ Config loading, structural validation, dependency validation (executables on `PA
 Jev API key) and the authority check (every route's provider can enforce its authority) always
 run to completion, in that order, *before* any AI provider is invoked or any request is sent
 to Jev — a missing executable for an action used later in the workflow (e.g. `codex` for
-`review`) fails `run` immediately. `orchestrator validate` runs the same chain. With a real
+`review`) fails `run` immediately. `orchestrator doctor` (or `validate`) runs the same chain, but reports
+every check instead of stopping at the first failure. With a real
 Jev, `run` then asks Jev whether it serves `decision.model` before anything else; with
 `on_failure: ask`, an unreachable Jev is only a warning there.
 

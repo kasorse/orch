@@ -653,7 +653,8 @@ remedy: route review to a provider that supports it: claude (actions.review.prov
 
 Gemini currently supports no authority (its flags are unverified, §38), so routes to it fail
 here even when its executable is installed. Codex routes requiring `none` or `web` fail for
-the same check. `orchestrator validate` runs the same chain.
+the same check. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
+without stopping at the first failure (§55.1).
 
 ### Claude credential resolution
 
@@ -690,8 +691,8 @@ retries as the decision rounds). `decision.model` passes when it is listed or is
 version (`^jev-\d+\.\d+\.\d+$`, which Jev accepts but does not list); otherwise the run
 stops with a `ConfigError` (exit 2) naming the models Jev serves. `run` asks before the
 repository is opened and before any Jira request, translation or decision round, so a
-failure creates no run; `run --stage` and `resume` never ask, and `validate` asks and
-prints `✓ jev serves <model>`.
+failure creates no run; `run --stage` and `resume` never ask, and `doctor` asks and
+prints `jev serves <model>`.
 
 A rejected key (401/403) and a cancellation always stop. Any other failure to check - Jev
 unreachable, overloaded, or answering in an unexpected shape - stops the run with
@@ -7481,4 +7482,43 @@ than `gitlab.base_url`, GitHub; a key guessed from a merge request title; the Ji
 (`dev-status`); several merge requests in one `revise` (one per service of a ticket: one call each).
 The live check (a real ticket on Jira Cloud and a real merge request on gitlab.com) is the
 operator's gate, recorded in `specs/revise/README.md`.
+
+---
+
+# 55. Onboarding
+
+Design record: `specs/onboarding/`.
+
+## 55.1 `orchestrator doctor`
+
+`orchestrator doctor` checks everything a run would check before its first call, and reports
+every check at once; `orchestrator validate` is the same command, kept for `story run` (which
+checks each service with it and reads only the exit code), CI and scripts. It runs nothing: no
+model call, no decision round, no run directory.
+
+The checks are the steps of the fail-fast chain (§7), then two of the doctor's own, in this order:
+
+| check | what | needs |
+|---|---|---|
+| `config` | `config.LoadLayered` (the org layer included) and `config.Validate`; then the credential variables are registered to scrub and the API clients are built | — |
+| `dependencies` | `config.ValidateDependencies`: executables, the Jev key, the sandbox's `bwrap` and binds, the budget, Jira and GitLab variables (whenever their section is present) | config |
+| `auth` | the claude credential mode (§46), and codex's when it is configured | config |
+| `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
+| `authorities` | `config.ValidateAuthorities` (§38) | config |
+| `provider CLIs` | each routed CLI's `--version` against its verified range (§41.4), or the API transport's model check (§52) | dependencies, auth |
+| `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote | config |
+| `jev model` | with a real Jev, `GET /v1/models` (§7); with `on_failure: ask` an unreachable Jev is a warning | config |
+
+One line per check: `ok`, `warn`, `fail` or `skip`, the check's name, and its text; a failure's
+text is the error's own message, unchanged, its further lines indented. A check whose
+prerequisite failed (or was skipped) is `skip` and names the failure at its root. A check that
+does not apply (no real Jev, no routed CLI) prints nothing. The last line counts the failures and
+warnings. The exit code is the first failure's (2 for every config and dependency error); a
+warning never changes it; the error the command returns says only how many checks failed, since
+each was printed already.
+
+There is one chain: `loadAndValidateConfig` walks the steps (`configChecks`, `internal/app/
+chain.go`) stopping at the first failure, and the doctor walks the same list without stopping
+(`walkChecks`). The order and the points where credentials are scrubbed cannot drift between the
+two; a test asserts that the run's walk calls nothing after the first failure.
 

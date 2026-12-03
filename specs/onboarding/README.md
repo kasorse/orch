@@ -1,11 +1,11 @@
 # Onboarding: `doctor`, `init` and the user documentation
 
-Status: **specified** (0 of 4 tasks done; the owner's decisions D1–D9 of 2026-12-03 are in
+Status: **in progress** (1 of 4 tasks done, OB01 2026-12-03; the owner's decisions D1–D9 of 2026-12-03 are in
 SPEC.md §0). TODO.md: P2, P1, P5 (R11).
 
 | done | task | title | depends on |
 |---|---|---|---|
-| [ ] | OB01 | `doctor`: one chain, two modes; `validate` a synonym; the ok/warn/fail/skip lines | — |
+| [x] | OB01 | `doctor`: one chain, two modes; `validate` a synonym; the ok/warn/fail/skip lines | — |
 | [ ] | OB02 | `doctor`: git, `.orchestrator/` ignored, `--network` (Jira, GitLab) | OB01 |
 | [ ] | OB03 | `init`: detect the stack, write a config that passes `Validate` | — |
 | [ ] | OB04 | README as a quickstart, `docs/`, `docs/security.md` | OB01, OB02, OB03 |

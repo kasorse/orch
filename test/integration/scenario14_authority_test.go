@@ -34,7 +34,7 @@ func TestScenario14_UnenforceableAuthority(t *testing.T) {
 			if command == "run" {
 				args = append(args, "fix Add()")
 			}
-			_, _, err := runOrchestrator(t, repoDir, configPath, args...)
+			stdout, _, err := runOrchestrator(t, repoDir, configPath, args...)
 
 			var authErr *apperr.AuthorityError
 			if !errors.As(err, &authErr) {
@@ -43,7 +43,12 @@ func TestScenario14_UnenforceableAuthority(t *testing.T) {
 			if got := exitcode.FromError(err); got != exitcode.ConfigOrDependency {
 				t.Errorf("exit code = %d, want %d", got, exitcode.ConfigOrDependency)
 			}
-			if !strings.Contains(err.Error(), `provider "gemini" cannot enforce the "read" authority required by "review"`) {
+			// The doctor prints every failure and returns their count (MVP.md §55.1).
+			msg := err.Error()
+			if command == "validate" {
+				msg = stdout
+			}
+			if !strings.Contains(msg, `provider "gemini" cannot enforce the "read" authority required by "review"`) {
 				t.Errorf("unexpected message:\n%v", err)
 			}
 			if got := invocations(t, invocationsLog); len(got) != 0 {

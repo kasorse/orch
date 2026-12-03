@@ -55,15 +55,20 @@ func TestScenario24_UnverifiedCLIRefused(t *testing.T) {
 			if command == "run" {
 				args = append(args, "fix Add()")
 			}
-			_, _, err := runOrchestrator(t, repoDir, jevConfig(t, j), args...)
+			stdout, _, err := runOrchestrator(t, repoDir, jevConfig(t, j), args...)
 
 			var depErr *apperr.DependencyError
 			if !errors.As(err, &depErr) || exitcode.FromError(err) != exitcode.ConfigOrDependency {
 				t.Fatalf("expected a DependencyError (exit 2), got %T: %v", err, err)
 			}
 			for _, want := range []string{"claude 2.2.0", ">=2.1.283 <2.2.0", "security.allow_unverified_cli: true"} {
-				if !strings.Contains(err.Error(), want) {
-					t.Errorf("message lacks %q:\n%v", want, err)
+				// The doctor prints every failure and returns their count (MVP.md §55.1).
+				msg := err.Error()
+				if command == "validate" {
+					msg = stdout
+				}
+				if !strings.Contains(msg, want) {
+					t.Errorf("message lacks %q:\n%v", want, msg)
 				}
 			}
 			if got := invocations(t, invocationsLog); len(got) != 0 {

@@ -279,21 +279,6 @@ func (r *ConsoleReporter) CodexAuth(line string, notices []string) {
 	}
 }
 
-// OrgConfig reports the org file the configuration was merged with, or "none" for an empty
-// path (validate only).
-func (r *ConsoleReporter) OrgConfig(path string) {
-	text := "org config: " + path
-	if path == "" {
-		text = "org config: none"
-	}
-	if r.Pretty {
-		st := r.st()
-		fmt.Fprintln(r.Out, st.green("✓")+" "+st.gray(text))
-		return
-	}
-	fmt.Fprintf(r.Out, "✓ %s\n", text)
-}
-
 // ProviderCLIUnverified warns, in every run's header, that a provider CLI outside its
 // verified version range runs because security.allow_unverified_cli is set.
 func (r *ConsoleReporter) ProviderCLIUnverified(id, version, verifiedRange string) {
@@ -305,47 +290,52 @@ func (r *ConsoleReporter) ProviderCLIUnverified(id, version, verifiedRange strin
 	fmt.Fprintf(r.Out, "Warning: %s\n", msg)
 }
 
-// ProviderCLIVersion reports a provider CLI's version and range (validate only).
-func (r *ConsoleReporter) ProviderCLIVersion(id, version, verifiedRange string, verified bool) {
-	text := fmt.Sprintf("%s %s (verified range %s)", id, version, verifiedRange)
-	if !verified {
-		text = fmt.Sprintf("%s %s (outside the verified range %s, allowed by security.allow_unverified_cli)", id, version, verifiedRange)
-	}
+// The status of one doctor check (MVP.md §55.1).
+const (
+	CheckOK   = "ok"
+	CheckWarn = "warn"
+	CheckFail = "fail"
+	CheckSkip = "skip"
+)
+
+// checkIndent is where the text of a doctor line starts: a status and a name column.
+const checkIndent = 6 + 15
+
+// Check prints one doctor check: the status, the check's name and its text, whose further
+// lines (an error's own, a warning) are indented under the first.
+func (r *ConsoleReporter) Check(status, name, text string) {
+	lines := strings.Split(strings.TrimRight(text, "\n"), "\n")
+	head := fmt.Sprintf("%-6s", status)
 	if r.Pretty {
 		st := r.st()
-		mark := st.green("✓")
-		if !verified {
-			mark = st.red("⚠")
+		switch status {
+		case CheckOK:
+			head = st.green(head)
+		case CheckWarn:
+			head = st.yellow(head)
+		case CheckFail:
+			head = st.red(st.bold(head))
+		default:
+			head = st.gray(head)
 		}
-		fmt.Fprintln(r.Out, mark+" "+st.gray(text))
-		return
 	}
-	mark := "✓"
-	if !verified {
-		mark = "⚠"
+	fmt.Fprintf(r.Out, "%s%-15s%s\n", head, name, lines[0])
+	for _, l := range lines[1:] {
+		if l == "" {
+			fmt.Fprintln(r.Out)
+			continue
+		}
+		fmt.Fprintf(r.Out, "%s%s\n", strings.Repeat(" ", checkIndent), l)
 	}
-	fmt.Fprintf(r.Out, "%s %s\n", mark, text)
 }
 
-// ConfigSection reports a checked configuration section, e.g. "gitlab: https://gitlab.corp".
-func (r *ConsoleReporter) ConfigSection(text string) {
-	if r.Pretty {
-		st := r.st()
-		fmt.Fprintln(r.Out, st.green("✓")+" "+st.gray(text))
-		return
+// ChecksDone prints the doctor's last line: how many of the checks failed and warned.
+func (r *ConsoleReporter) ChecksDone(total, failed, warned int) {
+	text := fmt.Sprintf("all %d checks passed", total)
+	if failed > 0 || warned > 0 {
+		text = fmt.Sprintf("%d of %d checks failed, %d warned", failed, total, warned)
 	}
-	fmt.Fprintf(r.Out, "✓ %s\n", text)
-}
-
-// JevModelServed reports that Jev serves the configured decision model (validate only;
-// a run stays silent when the check passes).
-func (r *ConsoleReporter) JevModelServed(model string) {
-	if r.Pretty {
-		st := r.st()
-		fmt.Fprintln(r.Out, st.green("✓")+" "+st.gray("jev serves "+model))
-		return
-	}
-	fmt.Fprintf(r.Out, "✓ jev serves %s\n", model)
+	fmt.Fprintln(r.Out, "\n"+text)
 }
 
 // JevModelUnchecked warns that the decision model could not be checked; the run goes on
