@@ -87,7 +87,7 @@ const defaultConfigPath = "orchestrator.yaml"
 const runsBaseDir = ".orchestrator/runs"
 
 const usage = `usage: orchestrator [--config path] [--mode plan|manual|accept-edits|auto] [--claude-auth auto|api|login] [--codex-auth auto|api|login] [--output json] [--verbose] ` +
-	`<version|doctor|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
+	`<version|doctor [--network]|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
 	"\n(orchestrator --help lists the commands, the run modes and every flag)"
 
 // Run parses args and dispatches to the requested subcommand. It never calls
@@ -163,6 +163,9 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	if cli.storyNoPush && !doctorCmd {
 		return &apperr.ConfigError{Msg: "--story-no-push is only valid with doctor (validate)"}
 	}
+	if cli.network && !doctorCmd {
+		return &apperr.ConfigError{Msg: "--network is only valid with doctor (validate)"}
+	}
 	if cli.allowRedTests && rest[0] != "run" && rest[0] != "revise" {
 		return &apperr.ConfigError{Msg: "--allow-red-tests is only valid with run and revise"}
 	}
@@ -186,7 +189,7 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 		fmt.Fprintf(stdout, "orchestrator version %s\n", Version)
 		return nil
 	case "doctor", "validate":
-		return runDoctor(ctx, cli.configPath, cli.claudeAuth, cli.codexAuth, !cli.storyNoPush, stdout)
+		return runDoctor(ctx, cli.configPath, cli.claudeAuth, cli.codexAuth, !cli.storyNoPush, cli.network, stdout)
 	case "run":
 		// With --jira the ticket is the task, and any text is the operator's notes on it.
 		if cli.jiraRef == "" && cli.storyTaskFile == "" && len(rest) < 2 {
@@ -491,6 +494,8 @@ type cliArgs struct {
 	// storyNoPush is the hidden validate --story-no-push: story run checks a service of a story
 	// with story.push: false, which needs no remote (specs/delivery-push §3).
 	storyNoPush bool
+	// network is doctor --network: reach Jira and GitLab with the configured credentials.
+	network bool
 	// stages are the --stage values, parsed, in the order given (specs/stage-select/SPEC.md
 	// §4); empty means the decision layer chooses.
 	stages []domain.Stage
@@ -705,6 +710,8 @@ func parseArgs(args []string) (cliArgs, error) {
 			cli.allowRedTests = true
 		case arg == "--story-no-push":
 			cli.storyNoPush = true
+		case arg == "--network":
+			cli.network = true
 		case arg == "--inplace" || arg == "--worktree":
 			mode := strings.TrimPrefix(arg, "--")
 			if cli.isolation != "" && cli.isolation != mode {

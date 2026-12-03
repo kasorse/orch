@@ -195,6 +195,21 @@ func TestRun_ClaudeAuthOnlyWithRunResumeValidate(t *testing.T) {
 	}
 }
 
+// --network belongs to doctor (validate) alone (MVP.md §55.1).
+func TestRun_NetworkOnlyWithDoctor(t *testing.T) {
+	for _, command := range [][]string{{"version"}, {"run", "x"}, {"jira", "listen"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			var out bytes.Buffer
+			args := append([]string{"--config", "/nonexistent.yaml", "--network"}, command...)
+			err := Run(context.Background(), args, strings.NewReader(""), &out, &out)
+			var cerr *apperr.ConfigError
+			if !errors.As(err, &cerr) || err.Error() != "--network is only valid with doctor (validate)" {
+				t.Fatalf("got %v, want the --network usage error", err)
+			}
+		})
+	}
+}
+
 func TestRun_RunUsage(t *testing.T) {
 	var out bytes.Buffer
 	err := Run(context.Background(), []string{"run"}, strings.NewReader(""), &out, &out)

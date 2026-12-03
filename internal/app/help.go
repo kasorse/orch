@@ -23,8 +23,9 @@ Commands:
   story run <spec-dir>         run the tasks of a story spec, each its own run
   story status <spec-dir>      show the state of a story's tasks
   jira listen                  poll Jira for tickets labelled ai-run and run them one at a time
-  doctor                       check the config, the host, the provider CLIs and the credentials,
-                               every check at once; runs nothing (validate is the same command)
+  doctor [--network]           check the config, the host, the provider CLIs and the credentials,
+                               every check at once; runs nothing (validate is the same command);
+                               --network also signs in to Jira and GitLab
   runs report                  what the runs cost and how they ended
   runs clean                   remove old run worktrees, or the run directories this version cannot read
   decisions report             compare the two complexity questions over past decisions

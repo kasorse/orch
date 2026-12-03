@@ -24,6 +24,11 @@ func TestWalkChecks(t *testing.T) {
 		step("c", false, "b"),
 		step("d", true, "a"),
 		step("e", false, "c"),
+		// A step that does not apply is hidden, not skipped, even when what it needs failed.
+		{name: "f", needs: []string{"b"}, applies: func(*chain) bool { return false }, run: func(context.Context, *chain) (checkOutcome, error) {
+			ran = append(ran, "f")
+			return checkOutcome{}, nil
+		}},
 	}
 
 	// A run's chain stops at the first failure and calls nothing after it (MVP.md §7).
@@ -42,6 +47,9 @@ func TestWalkChecks(t *testing.T) {
 	for _, r := range results {
 		if r.skippedBy != "" {
 			skipped = append(skipped, r.name+"<"+r.skippedBy)
+		}
+		if r.name == "f" && (!r.outcome.hidden || r.skippedBy != "") {
+			t.Errorf("f does not apply: want hidden, got %+v", r)
 		}
 	}
 	if !slices.Equal(skipped, []string{"c<b", "e<b"}) {

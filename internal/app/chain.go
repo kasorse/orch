@@ -37,11 +37,13 @@ type chain struct {
 }
 
 // check is one named step. needs names the earlier steps without which it means nothing: the
-// doctor skips it when one of them failed or was skipped.
+// doctor skips it when one of them failed or was skipped. applies, when set, is asked first: a
+// step that does not apply to this config prints nothing, not even a skip.
 type check struct {
-	name  string
-	needs []string
-	run   func(ctx context.Context, c *chain) (checkOutcome, error)
+	name    string
+	needs   []string
+	applies func(c *chain) bool
+	run     func(ctx context.Context, c *chain) (checkOutcome, error)
 }
 
 // checkOutcome is what a step that passed tells the doctor: the text of its line (more lines
@@ -70,6 +72,10 @@ func walkChecks(ctx context.Context, c *chain, checks []check, stopAtFirst bool)
 	var results []checkResult
 	var first error
 	for _, ch := range checks {
+		if ch.applies != nil && !ch.applies(c) {
+			results = append(results, checkResult{name: ch.name, outcome: checkOutcome{hidden: true}})
+			continue
+		}
 		if root := rootFailure(ch.needs, down); root != "" {
 			down[ch.name] = root
 			results = append(results, checkResult{name: ch.name, skippedBy: root})

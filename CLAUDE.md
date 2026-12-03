@@ -549,10 +549,10 @@ API/IDE plugin, no GitHub integration and for GitLab only git's clone, fetch and
 a merge request, and for `orchestrator revise`, the listener's Epic catalog and the pipeline of a merge request the
 listener opened (`listener.pipeline`, MVP.md §51.15: no job retry) and the threads of such a merge request with the
 one write of a note in them (`listener.review`, MVP.md §51.16: no resolve, no approval, no merge) only a read-only API
-client (GET, a read-only token, MVP.md §54.3, §51.13) and the fast-forward push to an open merge request's branch (a write token only for the
+client (GET, a read-only token, MVP.md §54.3, §51.13; `doctor --network` reads that token's own record, MVP.md §55.1) and the fast-forward push to an open merge request's branch (a write token only for the
 listener's git credential helper, MVP.md §50.13),
 no Jira beyond reading one issue, creating the child issues of an approved story, the comment and
-transition after a merge request and, for `jira listen` only, a JQL search (with the issues' links),
+transition after a merge request, `/myself` for `doctor --network` and, for `jira listen` only, a JQL search (with the issues' links),
 comments, `/myself`, comments and transitions without a merge request, and with `listener.story` an
 Epic's children and their "is blocked by" links (no other links, no worklogs), the listener as a library only
 as `Listen` and `Embedded` (MVP.md §53: no `Source` interface for Slack or another origin of tasks, one

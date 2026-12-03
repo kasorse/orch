@@ -2672,15 +2672,16 @@ REST API
 IDE plugin
 GitHub integration; GitLab beyond clone, fetch and the push of the run's branch, which opens
   one merge request (§50.6), and, for `orchestrator revise` and the listener's Epic catalog only,
-  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13), with
+  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13; `doctor
+  --network` reads that token's own record, §55.1), with
   `listener.review` the notes the listener writes in the threads of a merge request it opened
   (§51.16; nothing else is written through the API: no resolve, no approval, no merge) and, for revise,
   the fast-forward push to an open merge request's
   branch (§54); a token otherwise only for the git credential helper of the listener (§51.6,
   §50.13); Jira beyond reading one issue for `run --jira` (§39), the child
   issues of an approved story (§48.7), a comment and a transition after a merge request
-  (§39.12), and, for `jira listen` only (§51), a JQL search (with the issues' links), reading
-  comments and `/myself`, comments and transitions without a merge request, and with
+  (§39.12), `/myself` for `doctor --network` (§55.1), and, for `jira listen` only (§51), a JQL
+  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, and with
   `listener.story` an Epic's children and their "is blocked by" links (§51.13; no other links,
   no worklogs)
 the listener as a library beyond `Listen` and `Embedded` (§53): no `Source` interface for Slack
@@ -7496,23 +7497,31 @@ every check at once; `orchestrator validate` is the same command, kept for `stor
 checks each service with it and reads only the exit code), CI and scripts. It runs nothing: no
 model call, no decision round, no run directory.
 
-The checks are the steps of the fail-fast chain (§7), then two of the doctor's own, in this order:
+The checks are the steps of the fail-fast chain (§7) between the doctor's own, in this order:
 
 | check | what | needs |
 |---|---|---|
+| `git` | `git --version`, then whether the working directory is inside a repository: without git it fails, outside a repository (or one git refuses, such as another user's) it warns with git's own message | — |
 | `config` | `config.LoadLayered` (the org layer included) and `config.Validate`; then the credential variables are registered to scrub and the API clients are built | — |
 | `dependencies` | `config.ValidateDependencies`: executables, the Jev key, the sandbox's `bwrap` and binds, the budget, Jira and GitLab variables (whenever their section is present) | config |
 | `auth` | the claude credential mode (§46), and codex's when it is configured | config |
 | `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
 | `authorities` | `config.ValidateAuthorities` (§38) | config |
 | `provider CLIs` | each routed CLI's `--version` against its verified range (§41.4), or the API transport's model check (§52) | dependencies, auth |
-| `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote | config |
+| `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote; outside a repository the remote is not checked, and the line says so | config |
 | `jev model` | with a real Jev, `GET /v1/models` (§7); with `on_failure: ask` an unreachable Jev is a warning | config |
+| `runs ignored` | `git check-ignore -q .orchestrator/runs/` (the slash: before the first run the directory does not exist, and a directory-only pattern must still match): a warning when git does not ignore it (a run's logs and prompts could be committed); `init` does not edit `.gitignore` | git |
+| `jira` | `--network` and a `jira:` section: `GET /myself` with the configured credentials (§51); a refusal names the variables, never a value | dependencies |
+| `gitlab` | `--network` and `gitlab.api_token_env`: the token's own record, active, not revoked and read-only, as `revise` and the listener require (§54.3) | dependencies |
+
+Without `--network` the doctor reaches no server but Jev; `jira` and `gitlab` are then not
+checks at all. `--network` is refused with any other command.
 
 One line per check: `ok`, `warn`, `fail` or `skip`, the check's name, and its text; a failure's
 text is the error's own message, unchanged, its further lines indented. A check whose
 prerequisite failed (or was skipped) is `skip` and names the failure at its root. A check that
-does not apply (no real Jev, no routed CLI) prints nothing. The last line counts the failures and
+does not apply (decided before its prerequisites, so it is never a `skip`) (no real Jev, no routed CLI, no repository for `runs ignored`, no section for
+`jira` or `gitlab`) prints nothing. The last line counts the failures and
 warnings. The exit code is the first failure's (2 for every config and dependency error); a
 warning never changes it; the error the command returns says only how many checks failed, since
 each was printed already.

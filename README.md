@@ -776,16 +776,19 @@ orchestrator decisions calibrate [--runs <dir>] [--min-runs N] [--size-target S/
 - `version` — prints the build version.
 - `doctor` (or `validate`, the same command) — checks the config, the host and the
   credentials the way a run would before its first call, and reports every check at once
-  instead of stopping at the first failure: the config itself (unknown keys in a version-2
+  instead of stopping at the first failure: git and the repository, the config itself (unknown keys in a version-2
   config, a typo such as `timout`, are listed with their line numbers), the executables on
   `PATH`, the Jev API key and, when the config has a `jira` section, its credential variables,
   the claude credential mode, the test sandbox, each route's authority, the provider CLIs'
   versions, the delivery remote, and with a real (not mock) Jev whether it serves
-  `decision.model`. It runs nothing. Each line is `ok`, `warn`, `fail` or `skip` (a check that
-  needs one that failed); the exit code is the first failure's. Run this first when setting up
-  a new config:
+  `decision.model`, and whether git ignores `.orchestrator/` (a warning if not). It runs
+  nothing. `doctor --network` also signs in to Jira (`GET /myself`) and checks GitLab's
+  `gitlab.api_token_env` (active, read-only); without the flag neither is reached. Each line is
+  `ok`, `warn`, `fail` or `skip` (a check that needs one that failed); the exit code is the
+  first failure's. Run this first when setting up a new config:
 
   ```text
+  ok    git            git 2.43.0, repository /home/me/svc
   ok    config         orchestrator.yaml, org config: none
   fail  dependencies   configuration validation failed:
 
@@ -798,8 +801,9 @@ orchestrator decisions calibrate [--runs <dir>] [--min-runs N] [--size-target S/
   ok    authorities    every route's provider enforces its authority
   skip  provider CLIs  needs: dependencies
   ok    delivery       a worktree run can commit and push to origin
+  ok    runs ignored   .orchestrator/runs/ is ignored
 
-  1 of 7 checks failed, 0 warned
+  1 of 9 checks failed, 0 warned
   ```
 - `run "<task>"` — decides the workflow (printing the decision: context depth, complexity,
   who decided, the workflow) and executes it step by step against the repository in the
