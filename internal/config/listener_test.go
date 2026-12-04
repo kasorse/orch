@@ -562,6 +562,19 @@ func TestListenerReview_Defaults(t *testing.T) {
 	}
 }
 
+func TestListener_Progress(t *testing.T) {
+	for doc, want := range map[string]bool{"{}": false, "{progress: false}": false, "{progress: true}": true} {
+		var l ListenerConfig
+		if err := yaml.Unmarshal([]byte(doc), &l); err != nil || l.Progress != want {
+			t.Errorf("%s: progress = %v (%v), want %v", doc, l.Progress, err, want)
+		}
+	}
+	var l ListenerConfig
+	if err := yaml.Unmarshal([]byte("{progress: often}"), &l); err == nil {
+		t.Error("a progress that is not a bool is accepted")
+	}
+}
+
 func TestListener_Signature(t *testing.T) {
 	for doc, unsigned := range map[string]bool{"{}": false, "{signature: true}": false, "{signature: false}": true} {
 		var l ListenerConfig

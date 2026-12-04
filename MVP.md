@@ -2681,7 +2681,9 @@ GitHub integration; GitLab beyond clone, fetch and the push of the run's branch,
   §50.13); Jira beyond reading one issue for `run --jira` (§39), the child
   issues of an approved story (§48.7), a comment and a transition after a merge request
   (§39.12), `/myself` for `doctor --network` (§55.1), and, for `jira listen` only (§51), a JQL
-  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, and with
+  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, with
+  `listener.progress` the edit of the progress comment the listener itself created (§51.17; no
+  other comment is edited, none is deleted), and with
   `listener.story` an Epic's children and their "is blocked by" links (§51.13; no other links,
   no worklogs)
 the listener as a library beyond `Listen` and `Embedded` (§53): no `Source` interface for Slack
@@ -6382,6 +6384,7 @@ service's own configuration (§51.6).
 listener:
   max_parallel: 2                 # 1..8, default 1: runs at once, at most one per service (§51.14)
   retention: 720h                 # optional, at least 24h: what a finished ticket left is removed after it (§51.9)
+  progress: true                  # default false: one comment on the ticket kept up to date while its run goes (§51.17)
   pipeline:                       # optional: wait for the merge request's pipeline and fix a red one (§51.15)
     max_fixes: 2                  # 0..5, default 2: fix runs per merge request; 0 only waits and reports
     timeout: 2h                   # 10m..24h, default 2h: the wait for one pipeline
@@ -6569,7 +6572,8 @@ the answers. A run that cannot be read is logged and a new run starts.
 atomically, with `.orchestrator/listener/lock` flocked (a second listener in the same directory
 refuses at once). Per key: `attempts`, `service`, `phase` (`claiming|claimed|running|finished`),
 `run_id`, `run_dir` (derived from the service and the id, checked on load, never trusted as a
-path), `outcome`, `writes {comment, transition}`, `next_try_at`. Strict validation on load; a
+path), `outcome`, `writes {comment, transition}`, `progress {comment, intent}` (§51.17),
+`next_try_at`. Strict validation on load; a
 corrupt file stops the listener (exit 2). At start, for every key not `finished`: `claiming` →
 the status is read, in `start` it counts as `claimed`, else the entry is dropped; `claimed`
 without a run → transition `retry`, no attempt; `running` → a non-terminal `run.json` is resumed
@@ -7036,6 +7040,60 @@ the review goes to Jira.
 **Not covered.** Comments outside a thread; a reviewer's "request changes" as the trigger;
 resolving threads; an allow list of reviewers (the role is the rule); a per-thread run; reading
 the review of a merge request the listener did not open; the console.
+
+## 51.17 The progress comment (specs/listener-ticket §1)
+
+With `listener.progress: true` (default `false`: nothing here applies and no request is added) a
+ticket's run keeps one comment on its ticket up to date, so a person watching a ticket in progress
+sees where the run is. Only the ticket's run and its resume report; a pipeline's fix runs (§51.15)
+and the review runs (§51.16) do not. The outcome comment (§51.8) stays a separate comment, written
+as before. **Built so far**: the key, the request, the texts and the state (specs/listener-ticket
+LT01); the listener does not write the comment until LT02 wires them.
+
+**The text**, Go's wiki markup, nothing a model wrote in it (the run ID, the service, the action,
+counts and the branch name the run already checked), every value escaped:
+
+```
+[orchestrator] In progress: run <run-id> in payments, attempt 1 of 3.
+Step 3 of 5: implement (fix 1 after test). Branch: fix/PAY-31.
+Updated 2026-12-04 10:31 UTC.
+```
+
+The first line starts with the marker; with `listener.signature: false` it does not, and the
+comment's id joins the entry's `comments`, as every unsigned comment's (§51.8). The step is the
+action's place in the workflow and the workflow's length. A fix is the implement that follows a
+failed test or review, numbered as the run counts them (`fix_iterations`). The branch appears once
+the worktree exists. When the run ends the comment is edited once more to one line,
+`[orchestrator] Run <run-id> ended: <the outcome's word>; see the comment below.`, and the outcome
+comment follows. A run the listener's stop interrupted leaves the last step's text, and its resume
+edits it again.
+
+**When it is written.** It is created when the ticket's run is about to start (phase `running`,
+the task file written) and when an earlier run of the ticket is resumed; it is edited at each
+step's start and at the end. An entry that already has a progress comment in this cycle edits that
+one: one comment per cycle, across attempts and restarts. An edit that would not change the text is
+not sent.
+
+**The rules of the writes.** The creation follows the listener's (§39.12): `progress.intent` is
+saved before the POST, the id takes its place after the 201, and an intent without an id (the POST
+may have reached Jira) is never posted again in the cycle, which then has no progress comment. An
+edit is `PUT /rest/api/2/issue/{key}/comment/{id}` (`jira.Client.EditComment`), only for an id the
+listener created and recorded in the entry, with the same client, credentials, redaction and
+timeouts as a comment; it is answered 200 with that comment, and sending it again changes nothing,
+so it has no intent. A failed create or edit is a log line and never changes the run or its
+outcome; a 401 stops the listener as for every Jira call.
+
+**Steps.** The run knows nothing of Jira: it reports to a function the listener puts in its
+context, with the run ID, the step's index and the workflow's length, the action, the fix count and
+the branch. The function only stores the latest value and wakes the ticket's writer; one goroutine
+per ticket in progress sends the edits, the newest value only, one request at a time. A slow or
+failing Jira never delays a step.
+
+**State.** `state.json: progress {comment, intent}` per ticket, absent until written: an older
+state loads unchanged, and a new cycle starts without it.
+
+**Not covered.** The progress of fix and review runs; a link to the branch; deleting the comment.
+An edit may notify the ticket's watchers, at most once per step (`limits.max_steps`).
 
 ---
 

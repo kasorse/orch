@@ -144,6 +144,12 @@ comment alone does not count, it is not read by the resumed run), or when the ti
 `ai-restart` (`listener.labels.restart`), which the listener then removes: its account needs the
 permission to edit the issue.
 
+`listener.progress: true` is for one more comment, posted when the ticket's run starts and edited
+at each step (the step, the attempt, the branch; nothing a model wrote), so a ticket in progress
+says where its run is (MVP.md §51.17, design record `specs/listener-ticket/`). The outcome comment
+stays a separate one. The key is off by default, and the account needs the permission to edit its
+own comments. The key is accepted already, but the listener does not write the comment yet.
+
 With `listener.blockers`, a ticket with an "is blocked by" link (`blockers.link_type`) to one not
 in `done_statuses` waits, unclaimed, and is picked by a later poll once its blockers are done
 (MVP.md §51.3). With `listener.max_parallel` above 1, each run's progress goes to

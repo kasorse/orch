@@ -59,6 +59,44 @@ func TestStateKeepsAPlanAndLoadsAnOldState(t *testing.T) {
 	}
 }
 
+// The progress comment round-trips, a state written before it loads and is written back without
+// it, and a new cycle starts without it.
+func TestStateProgress(t *testing.T) {
+	for _, p := range []ProgressWrite{{Intent: true}, {Comment: "10042"}} {
+		s := validState()
+		e := s.Tickets["PAY-12"]
+		e.Progress = p
+		s.Tickets["PAY-12"] = e
+		data, err := s.Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := ParseState(data)
+		if err != nil || got.Tickets["PAY-12"].Progress != p {
+			t.Errorf("round trip of %+v = %+v, %v\n%s", p, got.Tickets["PAY-12"].Progress, err, data)
+		}
+	}
+
+	old := `{"v":1,"tickets":{"PAY-1":{"phase":"finished","attempts":1,"outcome":"done"}}}`
+	s, err := ParseState([]byte(old))
+	if err != nil || s.Tickets["PAY-1"].Progress != (ProgressWrite{}) {
+		t.Fatalf("an old state = %+v, %v", s.Tickets["PAY-1"], err)
+	}
+	if data, err := s.Marshal(); err != nil || strings.Contains(string(data), "progress") {
+		t.Errorf("an old state written back = %s, %v", data, err)
+	}
+
+	e := s.Tickets["PAY-1"]
+	e.Progress = ProgressWrite{Comment: "7"}
+	s.Tickets["PAY-1"] = e
+	if err := s.Begin("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	if p := s.Tickets["PAY-1"].Progress; p != (ProgressWrite{}) {
+		t.Errorf("a new cycle keeps %+v", p)
+	}
+}
+
 func TestParseStateRefuses(t *testing.T) {
 	tests := []struct {
 		name, json, want string
@@ -76,6 +114,9 @@ func TestParseStateRefuses(t *testing.T) {
 		{"run id without dir", `{"v":1,"tickets":{"PAY-1":{"phase":"running","attempts":0,"service":"billing","run_id":"` + testRunID + `"}}}`, "go together"},
 		{"bad write state", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"writes":{"comment":{"state":"sent"}}}}}`, "intent or done"},
 		{"next_try_at without retry", `{"v":1,"tickets":{"PAY-1":{"phase":"finished","attempts":0,"outcome":"failed","next_try_at":"2026-10-29T11:00:00Z"}}}`, "retry only"},
+		{"progress id that is not a number", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"progress":{"comment":"1/../2"}}}}`, "not a number"},
+		{"progress id with an intent", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"progress":{"comment":"1","intent":true}}}}`, "no intent"},
+		{"a plan with progress", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"kind":"plan","progress":{"intent":true}}}}`, "no progress comment"},
 		{"unknown kind", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"kind":"story"}}}`, "kind"},
 		{"plan_dir without kind", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"plan_dir":"plans/PAY-1.1"}}}`, "kind plan only"},
 		{"plan_dir of another ticket", `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"kind":"plan","plan_dir":"plans/PAY-2.1"}}}`, "plan_dir"},

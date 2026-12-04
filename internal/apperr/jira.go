@@ -32,6 +32,9 @@ const (
 	JiraOpTransitions = "transitions"
 	JiraOpComment     = "comment"
 	JiraOpTransition  = "transition"
+	// JiraOpEditComment is the listener's edit of its own progress comment
+	// (specs/listener-ticket/SPEC.md §1.4).
+	JiraOpEditComment = "edit_comment"
 	// JiraOpLabel is the listener's removal of the restart label (specs/jira-listener/SPEC.md §3.3).
 	JiraOpLabel = "label"
 	// JiraOpLinks reads an issue's web links, JiraOpDescription reads or writes its description
@@ -109,7 +112,7 @@ func (e *JiraError) headline() string {
 		if h, ok := e.createHeadline(key); ok {
 			return h
 		}
-	case JiraOpStatus, JiraOpTransitions, JiraOpComment, JiraOpTransition, JiraOpLabel, JiraOpLinks, JiraOpDescription, JiraOpLink:
+	case JiraOpStatus, JiraOpTransitions, JiraOpComment, JiraOpEditComment, JiraOpTransition, JiraOpLabel, JiraOpLinks, JiraOpDescription, JiraOpLink:
 		if h, ok := e.writeHeadline(key); ok {
 			return h
 		}
@@ -159,6 +162,7 @@ func (e *JiraError) writeHeadline(key string) (string, bool) {
 		JiraOpStatus:      "reading the status of " + key,
 		JiraOpTransitions: "reading the transitions of " + key,
 		JiraOpComment:     "commenting on " + key,
+		JiraOpEditComment: "editing a comment of " + key,
 		JiraOpTransition:  "moving " + key,
 		JiraOpLabel:       "removing a label of " + key,
 		JiraOpLinks:       "reading the web links of " + key,
@@ -193,6 +197,8 @@ func (e *JiraError) opVerb() string {
 	switch e.Op {
 	case JiraOpComment:
 		return "comment on"
+	case JiraOpEditComment:
+		return "edit a comment on"
 	case JiraOpTransition:
 		return "move"
 	case JiraOpLabel, JiraOpDescription:
