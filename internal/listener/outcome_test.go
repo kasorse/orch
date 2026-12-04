@@ -14,6 +14,8 @@ func TestDecideIsTheTableOfSpec8(t *testing.T) {
 	}{
 		{"delivered", RunOutcome{ExitCode: 0, MRCreated: true}, Decision{Comment: CommentMergeRequest, Transition: ResultDone, Counted: true}},
 		{"exit 0 without a merge request", RunOutcome{ExitCode: 0}, Decision{Comment: CommentFailure, Transition: ResultFailed, Counted: true}},
+		{"answered", RunOutcome{ExitCode: 0, Answered: true}, Decision{Comment: CommentAnswer, Transition: ResultDone, Counted: true}},
+		{"a failed run is not answered", RunOutcome{ExitCode: 4, FailureReason: "boom", Answered: true}, Decision{Comment: CommentFailure, Transition: ResultFailed, Counted: true}},
 		{"needs input", RunOutcome{ExitCode: 4, FailureReason: domain.FailureTaskNeedsInput}, Decision{Comment: CommentNeedsInput, Transition: ResultBlocked, Counted: true}},
 		{"red tests", RunOutcome{ExitCode: 4, FailureReason: "maximum fix iterations exceeded"}, Decision{Comment: CommentFailure, Transition: ResultFailed, Counted: true}},
 		{"exit 6", RunOutcome{ExitCode: 6}, Decision{Comment: CommentFailure, Transition: ResultFailed, Counted: true}},

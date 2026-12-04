@@ -72,6 +72,22 @@ type listenJira struct {
 	afterTransition func(key, status string)
 	// created and links are the bodies of the issues and the issue links the listener created, in order.
 	created, links []string
+	// commentStatus, when set, is called with the body of every comment posted, with the lock held:
+	// a status it returns is the answer, and the comment is not made.
+	commentStatus func(body string) int
+}
+
+// writes are the POSTs and PUTs received, in order.
+func (j *listenJira) writes() []jiraRequest {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	var out []jiraRequest
+	for _, r := range j.reqs {
+		if r.Method != "" {
+			out = append(out, r)
+		}
+	}
+	return out
 }
 
 // listenTransitions is what each status offers: the ids are the fake's own. The queue offers the
@@ -335,12 +351,39 @@ func (j *listenJira) handle(w http.ResponseWriter, r *http.Request) {
 		if after != nil {
 			after(key)
 		}
+	case strings.HasPrefix(sub, "comment/") && r.Method == http.MethodPut:
+		// The edit of a comment (the progress comment, specs/listener-ticket): only the listener's own.
+		id := strings.TrimPrefix(sub, "comment/")
+		var in struct {
+			Body string `json:"body"`
+		}
+		_ = json.Unmarshal([]byte(req.Body), &in)
+		j.mu.Lock()
+		found := false
+		for i, c := range is.comments {
+			if c.id == id && c.author == listenBot {
+				is.comments[i].body, found = in.Body, true
+			}
+		}
+		j.mu.Unlock()
+		if !found {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		writeJSON(map[string]any{"id": id, "body": in.Body})
 	case sub == "comment" && r.Method == http.MethodPost:
 		var in struct {
 			Body string `json:"body"`
 		}
 		_ = json.Unmarshal([]byte(req.Body), &in)
 		j.mu.Lock()
+		if j.commentStatus != nil {
+			if status := j.commentStatus(in.Body); status != 0 {
+				j.mu.Unlock()
+				w.WriteHeader(status)
+				return
+			}
+		}
 		j.nextID++
 		id := strconv.Itoa(j.nextID)
 		is.comments = append(is.comments, listenComment{id: id, author: listenBot, body: in.Body,
@@ -492,6 +535,10 @@ type listenOptions struct {
 	review bool
 	// unsigned sets listener.signature: false.
 	unsigned bool
+	// progress sets listener.progress: true (specs/listener-ticket).
+	progress bool
+	// labelStages is listener.labels.stages, one "label: [stages]" entry each (specs/listener-ticket §2).
+	labelStages []string
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -536,6 +583,15 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	}
 	if o.unsigned {
 		blockers += "\n  signature: false"
+	}
+	if o.progress {
+		blockers += "\n  progress: true"
+	}
+	if len(o.labelStages) > 0 {
+		blockers += "\n  labels:\n    stages:"
+		for _, entry := range o.labelStages {
+			blockers += "\n      " + entry
+		}
 	}
 	groups, apiToken := "group", ""
 	if o.review {
@@ -668,7 +724,11 @@ type listenerStateItem struct {
 	Outcome    string   `json:"outcome"`
 	Comments   []string `json:"comments"`
 	NextTryAt  string   `json:"next_try_at"`
-	Writes     struct {
+	Progress   struct {
+		Comment string `json:"comment"`
+		Intent  bool   `json:"intent"`
+	} `json:"progress"`
+	Writes struct {
 		Comment    struct{ State, ID string } `json:"comment"`
 		Transition struct{ State string }     `json:"transition"`
 	} `json:"writes"`

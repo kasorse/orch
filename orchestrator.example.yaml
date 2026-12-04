@@ -381,6 +381,8 @@ security:
 #   max_attempts: 3                # 1..10 finished runs per ticket
 #   signature: true                # false: the Jira comments have no [orchestrator] first line and
 #                                  # read as the token's account's own
+#   progress: false                # true: one comment on the ticket, edited at each step of its run and
+#                                  # at its end (MVP.md §51.17); the account must be able to edit it
 #   clone_timeout: 10m             # 1m..1h
 #   retention: 720h                # optional, at least 24h; without it nothing is ever removed. Once a day the
 #                                  # listener forgets tickets finished longer ago (state, task files, logs) and
@@ -405,6 +407,11 @@ security:
 #     restart: ai-restart          # a re-queued ticket with it starts a new run; the listener removes it
 #     ref_prefix: "ref:"           # on an Epic, ref:backend/catalog is a reference repository, only read
 #                                  # (ref:catalog with a single gitlab.allowed_groups group)
+#     stages:                      # optional, at most 16 labels (MVP.md §51.18): a ticket with the label runs
+#       ai-explain: [investigation]          # these stages, as run --stage does, without a decision; a set
+#       ai-quick: [development, testing]     # has development or only research/investigation; two labels
+#                                            # with different sets block the ticket. Without
+#                                            # development the answer is commented and the ticket done
 #   transitions:                   # a transition's name or its target status, as jira.write.transition
 #     start: In Progress           # the claim; the workflow must allow it from the statuses above
 #     blocked: Blocked

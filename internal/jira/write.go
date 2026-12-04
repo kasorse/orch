@@ -51,6 +51,34 @@ func (c *Client) Comment(ctx context.Context, key, wiki string) (string, error) 
 	return exchange(ctx, c, apperr.JiraOpComment, key, http.MethodPost, c.issueURL(key)+"/comment", body, http.StatusCreated, commentID)
 }
 
+// EditComment replaces the body of comment id of key with wiki, already wiki markup: PUT
+// .../comment/{id}, answered 200 with that comment. id is one Comment returned; one that is not a
+// number is refused before anything is sent. A failure is a *apperr.JiraError (Op "edit_comment").
+// Sending the same body again changes nothing, but only a "not now" answer is retried here, as
+// everywhere.
+func (c *Client) EditComment(ctx context.Context, key, id, wiki string) error {
+	if !idPattern.MatchString(id) {
+		jerr := c.fail(key, apperr.JiraInvalidResponse, 0, "", "", fmt.Errorf("comment id %q is not a number", truncate(id, 40)))
+		jerr.Op, jerr.NotSent = apperr.JiraOpEditComment, true
+		return jerr
+	}
+	body, err := json.Marshal(map[string]string{"body": wiki})
+	if err != nil {
+		jerr := c.fail(key, apperr.JiraInvalidResponse, 0, "", "", fmt.Errorf("build request: %w", err))
+		jerr.Op, jerr.NotSent = apperr.JiraOpEditComment, true
+		return jerr
+	}
+	_, err = exchange(ctx, c, apperr.JiraOpEditComment, key, http.MethodPut, c.issueURL(key)+"/comment/"+id, body, http.StatusOK,
+		func(raw []byte) (struct{}, string) {
+			got, detail := commentID(raw)
+			if detail == "" && got != id {
+				detail = fmt.Sprintf("the answer is comment %s, not %s", got, id)
+			}
+			return struct{}{}, detail
+		})
+	return err
+}
+
 // Transitions lists the moves key can make now: GET .../transitions.
 func (c *Client) Transitions(ctx context.Context, key string) ([]Transition, error) {
 	return exchange(ctx, c, apperr.JiraOpTransitions, key, http.MethodGet, c.issueURL(key)+"/transitions", nil, http.StatusOK, parseTransitions)

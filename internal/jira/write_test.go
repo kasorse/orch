@@ -176,6 +176,95 @@ func TestComment_CancelledBeforeSending(t *testing.T) {
 	}
 }
 
+func TestEditComment_Request(t *testing.T) {
+	var log bodyLog
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		b, _ := io.ReadAll(r.Body)
+		log.add(b)
+		fmt.Fprint(w, `{"id":"10042","self":"https://example.atlassian.net/rest/api/2/issue/PAY-12/comment/10042","body":"x"}`)
+	})
+	c, _ := testClient(testOptions(srv.URL+"/jira/"), basicCreds())
+
+	if err := c.EditComment(context.Background(), "PAY-12", "10042", "Step 2 of 5"); err != nil {
+		t.Fatal(err)
+	}
+	reqs := srv.requests()
+	if len(reqs) != 1 {
+		t.Fatalf("%d requests, want 1", len(reqs))
+	}
+	req := reqs[0]
+	if req.Method != http.MethodPut || req.URL.Path != "/jira/rest/api/2/issue/PAY-12/comment/10042" || req.URL.RawQuery != "" {
+		t.Errorf("request = %s %s?%s", req.Method, req.URL.Path, req.URL.RawQuery)
+	}
+	if got := req.Header.Get("Authorization"); got != "Basic "+testBasic {
+		t.Errorf("Authorization = %q", got)
+	}
+	if got, want := string(log.all()[0]), `{"body":"Step 2 of 5"}`; got != want {
+		t.Errorf("body = %s, want %s", got, want)
+	}
+}
+
+func TestEditComment_BadIDIsNotSent(t *testing.T) {
+	srv := newServer(t, answer(http.StatusOK, `{"id":"1"}`))
+	c, _ := testClient(testOptions(srv.URL), basicCreds())
+	for _, id := range []string{"", "abc", "1/../2", "1?x=y", strings.Repeat("1", 21)} {
+		err := c.EditComment(context.Background(), "PAY-12", id, "x")
+		if jerr := asJiraError(t, err); jerr.Op != apperr.JiraOpEditComment || MayExist(err) {
+			t.Errorf("id %q: error = %+v, MayExist = %v; want a refusal before sending", id, jerr, MayExist(err))
+		}
+	}
+	if len(srv.requests()) != 0 {
+		t.Errorf("%d requests, want none", len(srv.requests()))
+	}
+}
+
+func TestEditComment_Failures(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		body   string
+		kind   apperr.JiraFailureKind
+	}{
+		{"credentials", 401, "", apperr.JiraAuth},
+		{"no permission", 403, "", apperr.JiraNotFound},
+		{"no comment", 404, "", apperr.JiraNotFound},
+		{"rejected", 400, `{"errorMessages":["no"]}`, apperr.JiraRejected},
+		{"server error", 500, "", apperr.JiraUnavailable},
+		{"a 201", 201, `{"id":"7"}`, apperr.JiraInvalidResponse},
+		{"not JSON", 200, `<html>`, apperr.JiraInvalidResponse},
+		{"another comment", 200, `{"id":"8"}`, apperr.JiraInvalidResponse},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newServer(t, answer(tc.status, tc.body))
+			c, _ := testClient(testOptions(srv.URL), basicCreds())
+			err := c.EditComment(context.Background(), "PAY-12", "7", "x")
+			jerr := asJiraError(t, err)
+			if jerr.Kind != tc.kind || jerr.Op != apperr.JiraOpEditComment {
+				t.Errorf("error = %+v, want %s", jerr, tc.kind)
+			}
+			if len(srv.requests()) != 1 {
+				t.Errorf("%d requests, want 1", len(srv.requests()))
+			}
+		})
+	}
+}
+
+// A 401 names the variables the credentials come from, never what is in them.
+func TestEditComment_AuthNamesTheVariables(t *testing.T) {
+	srv := newServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {
+		w.WriteHeader(http.StatusUnauthorized)
+		fmt.Fprintf(w, `{"echo":%q,"token":%q}`, r.Header.Get("Authorization"), testToken)
+	})
+	c, _ := testClient(testOptions(srv.URL), basicCreds())
+	err := c.EditComment(context.Background(), "PAY-12", "7", "x")
+	jerr := asJiraError(t, err)
+	if jerr.Kind != apperr.JiraAuth || jerr.Detail != c.credentialNames() || jerr.Detail == "" || !strings.Contains(err.Error(), jerr.Detail) {
+		t.Errorf("error = %v, want the credential variables named", err)
+	}
+	assertNoSecret(t, err.Error())
+}
+
 func TestRemoveLabel(t *testing.T) {
 	var log bodyLog
 	srv := newServer(t, func(w http.ResponseWriter, r *http.Request, _ int) {

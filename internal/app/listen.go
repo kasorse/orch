@@ -1197,6 +1197,12 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 		r.logf("%s: resuming its earlier run %s", key, run.ID)
 		return r.resume(key, res.Dir, configPath, run.ID)
 	}
+	// A label of listener.labels.stages picks the stages, as run --stage does; labels that disagree
+	// run nothing (specs/listener-ticket/SPEC.md §2.2). A resume above keeps its persisted decision.
+	stages, err := listener.Stages(ticket.Labels, r.lc.Labels.StageSets())
+	if err != nil {
+		return r.endBefore(key, listener.ResultBlocked, err.Error())
+	}
 	comments, err := r.jira.Comments(r.ctx, key)
 	if err != nil {
 		return r.jiraProblem(key, err)
@@ -1207,7 +1213,7 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 			fmt.Sprintf("The ticket and its discussion are longer than %d bytes; shorten it.", r.cfg.Jira.MaxBytes))
 	}
 	attempt := r.entryOf(key).Attempts + 1
-	task, err := r.writeTask(ticket, text, attempt)
+	task, err := r.writeTask(ticket, text, attempt, stages)
 	if err != nil {
 		return r.endInfra(key, err)
 	}
@@ -1231,8 +1237,8 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	out, logPath, closeLog := r.runLog(key, attempt)
 	defer closeLog()
 	r.logf("%s running in %s%s", key, service, logSuffix(logPath))
-	return r.execute(key, res.Dir, func(ctx context.Context) error {
-		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, nil, false, "", domain.ModeAuto,
+	return r.execute(key, res.Dir, true, func(ctx context.Context) error {
+		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, task.Stages, false, "", domain.ModeAuto,
 			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 	})
 }
@@ -1273,11 +1279,11 @@ func (r *listenRunner) configFor(serviceDir string) (string, error) {
 
 // writeTask records the task of the run (SPEC §7.2) as tasks/<KEY>.<attempt>.json, the record and
 // the input a restart reads back, and returns it as the value the run takes (specs/embed/SPEC.md
-// §2.1).
-func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int) (listenerTask, error) {
+// §2.1). stages is what a label of listener.labels.stages chose, nil for a decided run.
+func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stages []domain.Stage) (listenerTask, error) {
 	in := listenerTask{
 		V: listenerTaskVersion, Key: t.Key, URL: taskURL(t.URL), FetchedAt: t.FetchedAt.UTC(),
-		Description: text, ScrubEnv: r.scrub,
+		Description: text, ScrubEnv: r.scrub, Stages: stages,
 	}
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -1395,6 +1401,8 @@ type outcome struct {
 	line runResult
 	// body, when set, is the comment's body as the caller made it (the end of a pipeline watch).
 	body []string
+	// answer is the redacted answer of a run without development (runAnswer), "" for any other.
+	answer string
 }
 
 // listenRunHook, when set, is called with the ticket's key inside the contained call of a run, just
@@ -1421,14 +1429,25 @@ func SetListenRunHook(hook func(key string)) (restore func()) {
 // derived from the listener's, so a stop reaches the step in flight (specs/embed/SPEC.md §2.5), and
 // a recorder, from which the result is built exactly as the JSON line of `run --output json` is
 // (§2.2). A panic in the call is contained here (§2.2): it is the run's, never the listener's.
-func (r *listenRunner) execute(key, dir string, call func(ctx context.Context) error) error {
+//
+// progress is true for the ticket's own run and its resume, never for a fix or review run: with
+// listener.progress the context then carries the function its steps report to, and the ticket's
+// writer keeps the progress comment until the call returns (specs/listener-ticket/SPEC.md §1.3).
+func (r *listenRunner) execute(key, dir string, progress bool, call func(ctx context.Context) error) error {
 	ctx, rec := withResultRecorder(r.ctx)
+	var pw *progressWriter
+	if progress {
+		if pw = r.startProgress(key); pw != nil {
+			ctx = withProgress(ctx, pw.report)
+		}
+	}
 	err := r.contained(key, func() error {
 		if h := listenRunHook.Load(); h != nil {
 			(*h)(key)
 		}
 		return call(ctx)
 	})
+	pw.stop()
 	return r.afterRun(key, dir, buildResult(rec, err))
 }
 
@@ -1479,10 +1498,19 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 	if reason == "" && run != nil {
 		reason = run.FailureReason
 	}
+	mrCreated := run != nil && run.MR != nil && run.MR.State == domain.MRCreated
+	answer := ""
+	if code == listener.ExitOK && !mrCreated {
+		answer = r.runAnswer(key, dir, run)
+	}
 	d := listener.Decide(listener.RunOutcome{
 		ExitCode: code, FailureKind: line.FailureKind, FailureReason: reason,
-		MRCreated: run != nil && run.MR != nil && run.MR.State == domain.MRCreated,
+		MRCreated: mrCreated, Answered: answer != "",
 	})
+	if d.Transition != listener.ResultNone {
+		// The progress comment says the run ended before the outcome's comment follows it.
+		r.endProgress(key, firstNonEmpty(line.RunID, e.RunID), d.Transition)
+	}
 	if d.Comment == listener.CommentMergeRequest && r.lc.Pipeline != nil && r.pipelines != nil {
 		// Not done yet: the merge request's pipeline is waited for (specs/pipeline-loop/SPEC.md §4).
 		if project, iid, ok := gitlab.ParseMergeRequestURL(r.gitlabBase, run.MR.URL); ok {
@@ -1519,7 +1547,7 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 	if code != listener.ExitOK {
 		r.logf("%s: the run ended with exit %d", key, code)
 	}
-	return r.write(key, d, &outcome{run: run, line: line})
+	return r.write(key, d, &outcome{run: run, line: line, answer: answer})
 }
 
 // write is the end of a cycle (SPEC §8): the comment and the transition for the outcome recorded in
@@ -1551,11 +1579,11 @@ func (r *listenRunner) write(key string, d listener.Decision, oc *outcome) error
 	}
 
 	if d.Comment != listener.CommentNone && e.Writes.Comment.State == "" && !r.jiraAuth.Load() {
-		body, runID := r.commentBody(key, e, d, oc)
+		var after []string
 		if moved != "" && target != "" {
-			body = append(body, "", listener.Moved(jira.Escape, moved, target))
+			after = []string{"", listener.Moved(jira.Escape, moved, target)}
 		}
-		text := r.compose(body, runID)
+		text := r.commentText(key, e, d, oc, after)
 		if err := r.update(key, func(e *listener.Entry) { e.Writes.Comment = listener.Write{State: listener.WriteIntent} }); err != nil {
 			return err
 		}
@@ -1664,6 +1692,16 @@ func (r *listenRunner) transitionName(res listener.Result) string {
 		return t.Retry
 	}
 	return ""
+}
+
+// commentText is the comment of an outcome as it is posted, with the lines of after at its end: an
+// answer's has a form and a bound of its own (listener.Answer), every other one is composed.
+func (r *listenRunner) commentText(key string, e listener.Entry, d listener.Decision, oc *outcome, after []string) string {
+	if d.Comment == listener.CommentAnswer && oc != nil {
+		return listener.Answer(jira.Escape, oc.line.RunID, workflowStages(oc.run), oc.answer, !r.lc.Unsigned, after...)
+	}
+	body, runID := r.commentBody(key, e, d, oc)
+	return r.compose(append(body, after...), runID)
 }
 
 // commentBody is the body of the comment for an outcome, and the run id its last line names.
@@ -1954,17 +1992,21 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 		return err
 	}
 	mrCreated := run.MR != nil && run.MR.State == domain.MRCreated
-	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrCreated)
+	answer := ""
+	if !mrCreated {
+		answer = r.runAnswer(key, dir, run)
+	}
+	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrCreated || answer != "")
 	line := runResult{RunID: run.ID, Status: string(run.Status), ExitCode: code, FailureReason: run.FailureReason, FailureKind: kind}
 
 	if e.Outcome != "" && !reviewed(e) {
 		// The outcome was decided before the listener stopped: only the writes not yet made. A
 		// credential that stopped it then does not stop this listener again.
-		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrCreated})
+		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrCreated, Answered: answer != ""})
 		if e.Outcome == listener.ResultRetry {
 			d = listener.Infrastructure()
 		}
-		return r.write(key, d, &outcome{run: run, line: line})
+		return r.write(key, d, &outcome{run: run, line: line, answer: answer})
 	}
 	// A run that did not end, or that the listener's stop cut off (a call it interrupted left a
 	// cut step as a failure), goes on; one that reached a verdict of its own is written.
@@ -1981,14 +2023,17 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	return r.resume(key, dir, configPath, run.ID)
 }
 
-// resume continues the run id of the ticket key in the service directory dir.
+// resume continues the run id of the ticket key in the service directory dir. The ticket's own run
+// keeps its progress comment; a fix or review run cut off and resumed here does not.
 func (r *listenRunner) resume(key, dir, configPath, id string) error {
-	out, logPath, closeLog := r.runLog(key, r.entryOf(key).Attempts+1)
+	e := r.entryOf(key)
+	out, logPath, closeLog := r.runLog(key, e.Attempts+1)
 	defer closeLog()
 	if logPath != "" {
 		r.logf("%s: its output goes to %s", key, logPath)
 	}
-	return r.execute(key, dir, func(ctx context.Context) error {
+	own := e.Pipeline == nil && !reviewed(e)
+	return r.execute(key, dir, own, func(ctx context.Context) error {
 		return resumeRun(ctx, dir, configPath, id, domain.ModeAuto, r.claudeAuth, r.codexAuth, false,
 			strings.NewReader(""), plainWriter{out}, out)
 	})

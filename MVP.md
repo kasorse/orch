@@ -2681,7 +2681,9 @@ GitHub integration; GitLab beyond clone, fetch and the push of the run's branch,
   §50.13); Jira beyond reading one issue for `run --jira` (§39), the child
   issues of an approved story (§48.7), a comment and a transition after a merge request
   (§39.12), `/myself` for `doctor --network` (§55.1), and, for `jira listen` only (§51), a JQL
-  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, and with
+  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, with
+  `listener.progress` the edit of the progress comment the listener itself created (§51.17; no
+  other comment is edited, none is deleted), and with
   `listener.story` an Epic's children and their "is blocked by" links (§51.13; no other links,
   no worklogs)
 the listener as a library beyond `Listen` and `Embedded` (§53): no `Source` interface for Slack
@@ -6382,6 +6384,7 @@ service's own configuration (§51.6).
 listener:
   max_parallel: 2                 # 1..8, default 1: runs at once, at most one per service (§51.14)
   retention: 720h                 # optional, at least 24h: what a finished ticket left is removed after it (§51.9)
+  progress: true                  # default false: one comment on the ticket kept up to date while its run goes (§51.17)
   pipeline:                       # optional: wait for the merge request's pipeline and fix a red one (§51.15)
     max_fixes: 2                  # 0..5, default 2: fix runs per merge request; 0 only waits and reports
     timeout: 2h                   # 10m..24h, default 2h: the wait for one pipeline
@@ -6391,6 +6394,9 @@ listener:
     max_rounds: 3                 # 1..10, default 3: review runs per merge request
   labels:
     ref_prefix: "ref:"            # default "ref:": ref:<group>/<path> on an Epic is a reference repository
+    stages:                       # optional, at most 16: a label that picks the ticket's stages, as run --stage (§51.18)
+      ai-explain: [investigation]
+      ai-quick: [development, testing]
   blockers:                       # optional: a ticket blocked by an unfinished one waits (§51.3)
     link_type: Blocks             # the link type's name; its inward side is "is blocked by"
     done_statuses: [Done]         # a blocker in one of these is finished (case-insensitive)
@@ -6523,7 +6529,8 @@ stack goes to stderr, the state is saved, and the listener goes on.
 The run's result (the exit code and the fields of the JSON line, §51.7), then `run.json` loaded
 with the persistence validators.
 Every comment starts `[orchestrator]`, is Go's wiki markup with model text escaped (§39.12,
-§50.4), is bounded to 8 KiB and ends with `Run <run-id>`. With `listener.signature: false`
+§50.4), is bounded to 8 KiB and ends with `Run <run-id>` (the progress comment, §51.17, and the
+answer, §51.18, have forms of their own). With `listener.signature: false`
 (default `true`) the `[orchestrator]` line is left out, so a comment reads as its account's own;
 the listener then tells its comments by their ids, kept per ticket in `state.json: comments` (the
 newest 64, from cycle to cycle). A comment that may have been posted has no id and is read as a
@@ -6533,6 +6540,8 @@ recognised by it. The notes in a merge request (§51.16) never had the line.
 | run | comment | transition | attempt counted |
 |---|---|---|---|
 | 0, `mr.state: created` | merge request link, commit header, review, tests, cost | `done` | yes |
+| 0, no merge request, an answer (a workflow without `implement`) | the answer, in a form of its own (§51.18) | `done` | yes |
+| 0, no merge request, no answer | why there is no merge request | `failed` | yes |
 | 4, `task needs input` | the open points of `task.clarification`, numbered; then the points settled by an assumption, numbered, each "<question> Assumed: <answer>", to confirm or correct; "answer in a comment and move the ticket back to <status>" | `blocked` | yes |
 | 4, any other reason | the failure reason and the last test or check that failed | `failed` | yes |
 | 6 | the verdict and its issues, or why there is no merge request | `failed` | yes |
@@ -6569,7 +6578,8 @@ the answers. A run that cannot be read is logged and a new run starts.
 atomically, with `.orchestrator/listener/lock` flocked (a second listener in the same directory
 refuses at once). Per key: `attempts`, `service`, `phase` (`claiming|claimed|running|finished`),
 `run_id`, `run_dir` (derived from the service and the id, checked on load, never trusted as a
-path), `outcome`, `writes {comment, transition}`, `next_try_at`. Strict validation on load; a
+path), `outcome`, `writes {comment, transition}`, `progress {comment, intent}` (§51.17),
+`next_try_at`. Strict validation on load; a
 corrupt file stops the listener (exit 2). At start, for every key not `finished`: `claiming` →
 the status is read, in `start` it counts as `claimed`, else the entry is dropped; `claimed`
 without a run → transition `retry`, no attempt; `running` → a non-terminal `run.json` is resumed
@@ -6642,7 +6652,8 @@ run, a clone that git says was refused for authentication.
   keeps (registry, executor, store, reporter, session) is built per call. Every file a run opens
   is closed and every process it starts is waited for when `runTask` returns.
 * **Comments**: Go's template; the only model text is the clarify points and review issues,
-  escaped, bounded and secret-scanned (a finding → "(withheld: looked like a secret)").
+  escaped, bounded and secret-scanned (a finding → "(withheld: looked like a secret)"), and the
+  answer of a run without development, escaped, bounded and redacted (§51.18).
 * Ticket and comment text is task text (§38.5): no authority comes from it.
 
 ## 51.12 Not covered
@@ -7036,6 +7047,131 @@ the review goes to Jira.
 **Not covered.** Comments outside a thread; a reviewer's "request changes" as the trigger;
 resolving threads; an allow list of reviewers (the role is the rule); a per-thread run; reading
 the review of a merge request the listener did not open; the console.
+
+## 51.17 The progress comment (specs/listener-ticket §1)
+
+With `listener.progress: true` (default `false`: nothing here applies and no request is added) a
+ticket's run keeps one comment on its ticket up to date, so a person watching a ticket in progress
+sees where the run is. Only the ticket's run and its resume report; a pipeline's fix runs (§51.15)
+and the review runs (§51.16) do not. The outcome comment (§51.8) stays a separate comment, written
+as before (specs/listener-ticket LT01: the key, the request, the texts and the state; LT02: the
+writer, `internal/app/listen_progress.go`).
+
+**The text**, Go's wiki markup, nothing a model wrote in it (the run ID, the service, the action,
+counts and the branch name the run already checked), every value escaped:
+
+```
+[orchestrator] In progress: run <run-id> in payments, attempt 1 of 3.
+Step 3 of 5: implement (fix 1 after test). Branch: fix/PAY-31.
+Updated 2026-12-04 10:31 UTC.
+```
+
+The first line starts with the marker; with `listener.signature: false` it does not, and the
+comment's id joins the entry's `comments`, as every unsigned comment's (§51.8). The step is the
+action's place in the workflow and the workflow's length. A fix is the implement that follows a
+failed test or review, numbered as the run counts them (`fix_iterations`). The branch appears once
+the worktree exists. When the run ends the comment is edited once more to one line,
+`[orchestrator] Run <run-id> ended: <the outcome's word>; see the comment below.`, and the outcome
+comment follows. A run the listener's stop interrupted leaves the last step's text, and its resume
+edits it again.
+
+**When it is written.** Its writer starts when the ticket's run is about to start (phase
+`running`, the task file written) and when an earlier run of the ticket is resumed (in the same
+cycle after a restart, or by a new cycle that continues a stopped run); the comment is created with
+the text of the first step the run reports, so a run that ends before any step (a refused decision,
+a task that needs input) has none. It is edited at each step's start and, once the run returned,
+at the end, before the outcome comment; a run the listener's stop cut off gets no end edit. An
+entry that already has a progress comment in this cycle edits that one: one comment per cycle,
+across attempts and restarts. An edit that would not change the text is not sent.
+
+**The rules of the writes.** The creation follows the listener's (§39.12): `progress.intent` is
+saved before the POST, the id takes its place after the 201, and an intent without an id (the POST
+may have reached Jira) is never posted again in the cycle, which then has no progress comment. An
+edit is `PUT /rest/api/2/issue/{key}/comment/{id}` (`jira.Client.EditComment`), only for an id the
+listener created and recorded in the entry, with the same client, credentials, redaction and
+timeouts as a comment; it is answered 200 with that comment, and sending it again changes nothing,
+so it has no intent. A failed create or edit is a log line and never changes the run or its
+outcome; a 401 stops the listener as for every Jira call.
+
+**Steps.** The run knows nothing of Jira: `runObserver.StepStarted` reports to a function the
+listener puts in its context (`withProgress`, as `withResultRecorder`), with the run ID, the step's
+index and the workflow's length, the action, the fix count and the branch. The function only stores
+the latest value and wakes the ticket's writer; one goroutine per ticket in progress sends the
+edits, the newest value only, one request at a time, and is stopped when the run returns (a value
+not sent by then is dropped, unless nothing was sent yet). A slow or failing Jira never delays a
+step. A fix run (§51.15) and a review run (§51.16), and their resumes, get no function.
+
+**State.** `state.json: progress {comment, intent}` per ticket, absent until written: an older
+state loads unchanged, and a new cycle starts without it.
+
+**Not covered.** The progress of fix and review runs; a link to the branch; deleting the comment.
+An edit may notify the ticket's watchers, at most once per step (`limits.max_steps`).
+
+## 51.18 A label that picks the stages (specs/listener-ticket §2)
+
+`listener.labels.stages` maps a Jira label to a stage set, so a team can say "only explain" or "fix
+it without an investigation" without writing it in the text (specs/listener-ticket LT03):
+
+```yaml
+listener:
+  labels:
+    stages:
+      ai-explain: [investigation]
+      ai-research: [research, investigation]
+      ai-quick: [development, testing]
+```
+
+**Config.** Validated with the rest of the config (`config.Validate`): a label is non-empty, at most
+255 bytes, without whitespace, is not `listener.query.label` or `listener.labels.restart`, and does
+not start with `service_prefix`, `project_prefix` or `ref_prefix`; the stage names are read as
+`--stage` reads them (`domain.ParseStageFlag`, aliases allowed, `analysis`/`planning` refused by
+name); a set is non-empty and either contains `development` or is a subset of {research,
+investigation}: `testing` or `review` without development is refused (a fresh checkout has nothing to
+test or review). At most 16 labels. Without the key nothing changes.
+
+**The run.** In a new attempt, after the ticket is fetched (`process`), `listener.Stages(labels,
+table)` (pure) gives the set of the ticket's labels that are in the table, in the workflow's order:
+none is the decided run as before; one is that label's set; several with the same set is that set;
+several with different sets is a refusal before the run (`endBefore`, `blocked`, no attempt
+counted), with the comment naming every such label and its set (`the labels choose different
+stages: ai-explain (investigation), ai-quick (development, testing); …`). The set is recorded in the
+task file (`tasks/<KEY>.<attempt>.json: stages`, absent for a decided run, so an older file loads
+unchanged; validated strictly as persisted stage names) and passed to `runTask` as its `stages`: the
+run is exactly `run --stage` (§40), a manual decision (`decision.json: source: manual`), the clarity
+question and the clarify step as for a decided run, no decision provider call and no `GET
+/v1/models`. A resume reads the persisted decision, as always, and reads no label; a new attempt
+reads the labels again.
+
+**A set without development** is a question: the run ends with the last read-only step's answer and
+no merge request (§8), and the answer is the ticket's outcome (specs/listener-ticket §2.3, LT04):
+`listener.Decide` gives exit 0, no merge request and `RunOutcome.Answered` the `answer` comment and
+`done`, the attempt counted. The same holds for any ticket's run whose workflow has no `implement`,
+a decided one too. A run without `implement` that left no answer is `failed`, as a run without a
+merge request.
+
+The answer is the one the run prints at its end (`action.Dispatcher.FinalAnswer`), read from the
+artifacts of the completed run on disk, so a listener that restarts before the outcome is written
+writes the same. The comment (`listener.Answer`, pure) is not composed as the others are:
+
+```
+[orchestrator] Answer (run <run-id>, stages: investigation):
+<the answer>
+```
+
+The stages are the workflow's. With `listener.signature: false` the first line has no marker. The
+answer is the model's text: `secretscan.Redact` over the whole of it, then `jira.Escape` line by
+line. The comment is at most 24 KiB: a longer answer is cut at a character boundary, never inside an
+escape, and followed by `(cut here; the whole answer is in run <run-id>)`. The line about a ticket
+moved during the run (§51.8) comes after it, inside the bound. There is no merge request, so
+`listener.pipeline` and `listener.review` have nothing to watch: the ticket is finished. A ticket
+moved back to the queue gets a new run, whose task carries the answer in the discussion (it counts
+toward `jira.max_bytes`).
+
+The answer reaches the ticket's readers, who may not read the repository: the deny list keeps secret
+files out of the step and `secretscan.Redact` the patterns it knows; a secret quoted in prose outside
+them is not caught (§41.8).
+
+**Not covered.** Review criteria from a label; a label that changes the mode or the models.
 
 ---
 

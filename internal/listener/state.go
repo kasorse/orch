@@ -134,6 +134,15 @@ type Writes struct {
 	Watching   Write `json:"watching,omitzero"`
 }
 
+// ProgressWrite is the record of the creation of a progress comment. Intent is saved before the
+// request; Comment, the id, takes its place once Jira answered. An Intent that stays is a comment
+// that may exist: it is never posted again in the cycle. The edits of the comment are safe to
+// repeat and leave no record.
+type ProgressWrite struct {
+	Comment string `json:"comment,omitempty"`
+	Intent  bool   `json:"intent,omitempty"`
+}
+
 // MaxPipelineFixes is the most fix runs one merge request gets (listener.pipeline.max_fixes).
 const MaxPipelineFixes = 5
 
@@ -216,8 +225,11 @@ type Entry struct {
 	// Comments are the ids of the comments the listener wrote on the ticket without its marker
 	// (listener.signature: false), the newest last, kept from cycle to cycle: how it tells them from
 	// a person's written with the same account. At most MaxOwnComments.
-	Comments  []string  `json:"comments,omitempty"`
-	NextTryAt time.Time `json:"next_try_at,omitzero"`
+	Comments []string `json:"comments,omitempty"`
+	// Progress is the cycle's progress comment (listener.progress, specs/listener-ticket/SPEC.md
+	// §1.2). A new cycle starts without it, and so does every entry an older state holds.
+	Progress  ProgressWrite `json:"progress,omitzero"`
+	NextTryAt time.Time     `json:"next_try_at,omitzero"`
 	// FinishedAt is when the retention pass first saw the cycle finished, not when it ended: the
 	// entry is forgotten listener.retention after it. A new cycle starts without it.
 	FinishedAt time.Time `json:"finished_at,omitzero"`
@@ -506,6 +518,12 @@ func (e Entry) validate() error {
 			}
 		}
 	}
+	if err := e.Progress.validate(); err != nil {
+		return fmt.Errorf("progress: %w", err)
+	}
+	if e.Progress != (ProgressWrite{}) && e.Kind == KindPlan {
+		return errors.New("a plan has no progress comment")
+	}
 	if err := e.Writes.Watching.validate(true); err != nil {
 		return fmt.Errorf("writes.watching: %w", err)
 	}
@@ -527,6 +545,16 @@ func noteThreads(notes []NoteWrite) []string {
 		}
 	}
 	return out
+}
+
+func (p ProgressWrite) validate() error {
+	switch {
+	case p.Comment != "" && p.Intent:
+		return errors.New("a comment with an id has no intent")
+	case len(p.Comment) > 20 || strings.Trim(p.Comment, "0123456789") != "":
+		return fmt.Errorf("comment %q is not a number", p.Comment)
+	}
+	return nil
 }
 
 func (w Write) validate(comment bool) error {
