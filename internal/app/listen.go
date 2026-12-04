@@ -1231,7 +1231,7 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	out, logPath, closeLog := r.runLog(key, attempt)
 	defer closeLog()
 	r.logf("%s running in %s%s", key, service, logSuffix(logPath))
-	return r.execute(key, res.Dir, func(ctx context.Context) error {
+	return r.execute(key, res.Dir, true, func(ctx context.Context) error {
 		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, nil, false, "", domain.ModeAuto,
 			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 	})
@@ -1421,14 +1421,25 @@ func SetListenRunHook(hook func(key string)) (restore func()) {
 // derived from the listener's, so a stop reaches the step in flight (specs/embed/SPEC.md §2.5), and
 // a recorder, from which the result is built exactly as the JSON line of `run --output json` is
 // (§2.2). A panic in the call is contained here (§2.2): it is the run's, never the listener's.
-func (r *listenRunner) execute(key, dir string, call func(ctx context.Context) error) error {
+//
+// progress is true for the ticket's own run and its resume, never for a fix or review run: with
+// listener.progress the context then carries the function its steps report to, and the ticket's
+// writer keeps the progress comment until the call returns (specs/listener-ticket/SPEC.md §1.3).
+func (r *listenRunner) execute(key, dir string, progress bool, call func(ctx context.Context) error) error {
 	ctx, rec := withResultRecorder(r.ctx)
+	var pw *progressWriter
+	if progress {
+		if pw = r.startProgress(key); pw != nil {
+			ctx = withProgress(ctx, pw.report)
+		}
+	}
 	err := r.contained(key, func() error {
 		if h := listenRunHook.Load(); h != nil {
 			(*h)(key)
 		}
 		return call(ctx)
 	})
+	pw.stop()
 	return r.afterRun(key, dir, buildResult(rec, err))
 }
 
@@ -1483,6 +1494,10 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 		ExitCode: code, FailureKind: line.FailureKind, FailureReason: reason,
 		MRCreated: run != nil && run.MR != nil && run.MR.State == domain.MRCreated,
 	})
+	if d.Transition != listener.ResultNone {
+		// The progress comment says the run ended before the outcome's comment follows it.
+		r.endProgress(key, firstNonEmpty(line.RunID, e.RunID), d.Transition)
+	}
 	if d.Comment == listener.CommentMergeRequest && r.lc.Pipeline != nil && r.pipelines != nil {
 		// Not done yet: the merge request's pipeline is waited for (specs/pipeline-loop/SPEC.md §4).
 		if project, iid, ok := gitlab.ParseMergeRequestURL(r.gitlabBase, run.MR.URL); ok {
@@ -1981,14 +1996,17 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	return r.resume(key, dir, configPath, run.ID)
 }
 
-// resume continues the run id of the ticket key in the service directory dir.
+// resume continues the run id of the ticket key in the service directory dir. The ticket's own run
+// keeps its progress comment; a fix or review run cut off and resumed here does not.
 func (r *listenRunner) resume(key, dir, configPath, id string) error {
-	out, logPath, closeLog := r.runLog(key, r.entryOf(key).Attempts+1)
+	e := r.entryOf(key)
+	out, logPath, closeLog := r.runLog(key, e.Attempts+1)
 	defer closeLog()
 	if logPath != "" {
 		r.logf("%s: its output goes to %s", key, logPath)
 	}
-	return r.execute(key, dir, func(ctx context.Context) error {
+	own := e.Pipeline == nil && !reviewed(e)
+	return r.execute(key, dir, own, func(ctx context.Context) error {
 		return resumeRun(ctx, dir, configPath, id, domain.ModeAuto, r.claudeAuth, r.codexAuth, false,
 			strings.NewReader(""), plainWriter{out}, out)
 	})

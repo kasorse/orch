@@ -323,7 +323,7 @@ func (r *listenRunner) startRound(key string, threads []domain.Discussion) error
 		if logPath != "" {
 			r.logf("%s: its output goes to %s", key, logPath)
 		}
-		return r.execute(key, dir, func(ctx context.Context) error {
+		return r.execute(key, dir, false, func(ctx context.Context) error {
 			return runTask(ctx, dir, configPath, "", "", "", nil, &req, nil, false, "", domain.ModeAuto,
 				r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 		})

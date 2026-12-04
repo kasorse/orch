@@ -534,12 +534,13 @@ fallback: stacked on the same-repository task it
   saved first and never repeated, model- and run-written text quoted line by line so that no line
   is a quick action; it never resolves, approves or merges, and writes nothing of the review to
   Jira. A review run is not an attempt; `listener.review.max_rounds` bounds it. With
-  `listener.progress` (MVP.md §51.17, `specs/listener-ticket/`; the key, `jira.Client.EditComment`,
-  the texts and `state.json: progress` are built, the writing is LT02's) a ticket's run and its
-  resume keep one comment per cycle: Go's text, nothing a model wrote; its creation has an intent
-  saved first and is never repeated; its edits (`PUT .../comment/{id}`, only of the id the listener
-  recorded) are safe to repeat; a failed write is a log line that changes neither the run nor the
-  outcome; the run learns nothing of Jira.
+  `listener.progress` (MVP.md §51.17, `specs/listener-ticket/`, `internal/app/listen_progress.go`) a
+  ticket's run and its resume keep one comment per cycle: Go's text, nothing a model wrote; its
+  creation has an intent saved first and is never repeated; its edits (`PUT .../comment/{id}`, only
+  of the id the listener recorded) are safe to repeat; a failed write is a log line that changes
+  neither the run nor the outcome. The run learns nothing of Jira: `runObserver.StepStarted` calls
+  the function `withProgress` put in its context, which only stores the newest value for the
+  ticket's writer goroutine, so a step never waits on Jira; fix and review runs get none.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered

@@ -147,8 +147,10 @@ permission to edit the issue.
 `listener.progress: true` is for one more comment, posted when the ticket's run starts and edited
 at each step (the step, the attempt, the branch; nothing a model wrote), so a ticket in progress
 says where its run is (MVP.md §51.17, design record `specs/listener-ticket/`). The outcome comment
-stays a separate one. The key is off by default, and the account needs the permission to edit its
-own comments. The key is accepted already, but the listener does not write the comment yet.
+stays a separate one, after the progress comment's last edit (`Run <id> ended: <outcome>; see the
+comment below.`); a restart that resumes the run edits the same comment. The key is off by default,
+and the account needs the permission to edit its own comments. A failed write of it is a log line:
+the run and its outcome go on as without it.
 
 With `listener.blockers`, a ticket with an "is blocked by" link (`blockers.link_type`) to one not
 in `done_statuses` waits, unclaimed, and is picked by a later poll once its blockers are done

@@ -381,8 +381,8 @@ security:
 #   max_attempts: 3                # 1..10 finished runs per ticket
 #   signature: true                # false: the Jira comments have no [orchestrator] first line and
 #                                  # read as the token's account's own
-#   progress: false                # true: one comment on the ticket, edited at each step of its run (MVP.md
-#                                  # §51.17); accepted already, the comment is not written yet
+#   progress: false                # true: one comment on the ticket, edited at each step of its run and
+#                                  # at its end (MVP.md §51.17); the account must be able to edit it
 #   clone_timeout: 10m             # 1m..1h
 #   retention: 720h                # optional, at least 24h; without it nothing is ever removed. Once a day the
 #                                  # listener forgets tickets finished longer ago (state, task files, logs) and

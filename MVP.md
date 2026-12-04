@@ -7047,8 +7047,8 @@ With `listener.progress: true` (default `false`: nothing here applies and no req
 ticket's run keeps one comment on its ticket up to date, so a person watching a ticket in progress
 sees where the run is. Only the ticket's run and its resume report; a pipeline's fix runs (§51.15)
 and the review runs (§51.16) do not. The outcome comment (§51.8) stays a separate comment, written
-as before. **Built so far**: the key, the request, the texts and the state (specs/listener-ticket
-LT01); the listener does not write the comment until LT02 wires them.
+as before (specs/listener-ticket LT01: the key, the request, the texts and the state; LT02: the
+writer, `internal/app/listen_progress.go`).
 
 **The text**, Go's wiki markup, nothing a model wrote in it (the run ID, the service, the action,
 counts and the branch name the run already checked), every value escaped:
@@ -7068,11 +7068,14 @@ the worktree exists. When the run ends the comment is edited once more to one li
 comment follows. A run the listener's stop interrupted leaves the last step's text, and its resume
 edits it again.
 
-**When it is written.** It is created when the ticket's run is about to start (phase `running`,
-the task file written) and when an earlier run of the ticket is resumed; it is edited at each
-step's start and at the end. An entry that already has a progress comment in this cycle edits that
-one: one comment per cycle, across attempts and restarts. An edit that would not change the text is
-not sent.
+**When it is written.** Its writer starts when the ticket's run is about to start (phase
+`running`, the task file written) and when an earlier run of the ticket is resumed (in the same
+cycle after a restart, or by a new cycle that continues a stopped run); the comment is created with
+the text of the first step the run reports, so a run that ends before any step (a refused decision,
+a task that needs input) has none. It is edited at each step's start and, once the run returned,
+at the end, before the outcome comment; a run the listener's stop cut off gets no end edit. An
+entry that already has a progress comment in this cycle edits that one: one comment per cycle,
+across attempts and restarts. An edit that would not change the text is not sent.
 
 **The rules of the writes.** The creation follows the listener's (§39.12): `progress.intent` is
 saved before the POST, the id takes its place after the 201, and an intent without an id (the POST
@@ -7083,11 +7086,13 @@ timeouts as a comment; it is answered 200 with that comment, and sending it agai
 so it has no intent. A failed create or edit is a log line and never changes the run or its
 outcome; a 401 stops the listener as for every Jira call.
 
-**Steps.** The run knows nothing of Jira: it reports to a function the listener puts in its
-context, with the run ID, the step's index and the workflow's length, the action, the fix count and
-the branch. The function only stores the latest value and wakes the ticket's writer; one goroutine
-per ticket in progress sends the edits, the newest value only, one request at a time. A slow or
-failing Jira never delays a step.
+**Steps.** The run knows nothing of Jira: `runObserver.StepStarted` reports to a function the
+listener puts in its context (`withProgress`, as `withResultRecorder`), with the run ID, the step's
+index and the workflow's length, the action, the fix count and the branch. The function only stores
+the latest value and wakes the ticket's writer; one goroutine per ticket in progress sends the
+edits, the newest value only, one request at a time, and is stopped when the run returns (a value
+not sent by then is dropped, unless nothing was sent yet). A slow or failing Jira never delays a
+step. A fix run (§51.15) and a review run (§51.16), and their resumes, get no function.
 
 **State.** `state.json: progress {comment, intent}` per ticket, absent until written: an older
 state loads unchanged, and a new cycle starts without it.
