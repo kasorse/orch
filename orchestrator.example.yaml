@@ -410,7 +410,8 @@ security:
 #     stages:                      # optional, at most 16 labels (MVP.md §51.18): a ticket with the label runs
 #       ai-explain: [investigation]          # these stages, as run --stage does, without a decision; a set
 #       ai-quick: [development, testing]     # has development or only research/investigation; two labels
-#                                            # with different sets block the ticket
+#                                            # with different sets block the ticket. Without
+#                                            # development the answer is commented and the ticket done
 #   transitions:                   # a transition's name or its target status, as jira.write.transition
 #     start: In Progress           # the claim; the workflow must allow it from the statuses above
 #     blocked: Blocked

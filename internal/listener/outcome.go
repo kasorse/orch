@@ -37,6 +37,8 @@ const (
 	CommentError CommentKind = "error"
 	// CommentPlan is the comment of an Epic's plan (specs/listener-story/SPEC.md §9): what it created.
 	CommentPlan CommentKind = "plan"
+	// CommentAnswer is the answer of a run without development (specs/listener-ticket/SPEC.md §2.3).
+	CommentAnswer CommentKind = "answer"
 )
 
 // RunOutcome is what the listener knows of a finished child: its exit code, the one JSON line it
@@ -49,6 +51,8 @@ type RunOutcome struct {
 	FailureReason string
 	// MRCreated is run.mr.state == created.
 	MRCreated bool
+	// Answered says a run whose workflow has no implement left an answer to give the ticket.
+	Answered bool
 }
 
 // Decision is what the table of SPEC §8 makes of a RunOutcome.
@@ -73,6 +77,10 @@ func Decide(o RunOutcome) Decision {
 	case ExitOK:
 		if o.MRCreated {
 			return Decision{Comment: CommentMergeRequest, Transition: ResultDone, Counted: true}
+		}
+		if o.Answered {
+			// A question: the answer is what the run delivers.
+			return Decision{Comment: CommentAnswer, Transition: ResultDone, Counted: true}
 		}
 		// Delivered nothing a reviewer can open: the service's config does not push, or the line lied.
 		return Decision{Comment: CommentFailure, Transition: ResultFailed, Counted: true}
@@ -131,10 +139,12 @@ func Planned() Decision {
 // reading its line would have had, from run.json: used when the listener restarts and finds the run
 // finished. A failed run's reason is the error that ended it as rendered, which names a provider
 // failure and its kind, so a provider failure still goes to retry and a credential still stops.
-func ExitFromRun(status domain.RunStatus, failureReason string, mrCreated bool) (int, string) {
+// delivered says a completed run left what its ticket asked for: its merge request, or, without
+// development, its answer.
+func ExitFromRun(status domain.RunStatus, failureReason string, delivered bool) (int, string) {
 	switch status {
 	case domain.RunCompleted:
-		if mrCreated {
+		if delivered {
 			return ExitOK, ""
 		}
 		return ExitNeeds, ""

@@ -6529,7 +6529,8 @@ stack goes to stderr, the state is saved, and the listener goes on.
 The run's result (the exit code and the fields of the JSON line, §51.7), then `run.json` loaded
 with the persistence validators.
 Every comment starts `[orchestrator]`, is Go's wiki markup with model text escaped (§39.12,
-§50.4), is bounded to 8 KiB and ends with `Run <run-id>`. With `listener.signature: false`
+§50.4), is bounded to 8 KiB and ends with `Run <run-id>` (the progress comment, §51.17, and the
+answer, §51.18, have forms of their own). With `listener.signature: false`
 (default `true`) the `[orchestrator]` line is left out, so a comment reads as its account's own;
 the listener then tells its comments by their ids, kept per ticket in `state.json: comments` (the
 newest 64, from cycle to cycle). A comment that may have been posted has no id and is read as a
@@ -6539,6 +6540,8 @@ recognised by it. The notes in a merge request (§51.16) never had the line.
 | run | comment | transition | attempt counted |
 |---|---|---|---|
 | 0, `mr.state: created` | merge request link, commit header, review, tests, cost | `done` | yes |
+| 0, no merge request, an answer (a workflow without `implement`) | the answer, in a form of its own (§51.18) | `done` | yes |
+| 0, no merge request, no answer | why there is no merge request | `failed` | yes |
 | 4, `task needs input` | the open points of `task.clarification`, numbered; then the points settled by an assumption, numbered, each "<question> Assumed: <answer>", to confirm or correct; "answer in a comment and move the ticket back to <status>" | `blocked` | yes |
 | 4, any other reason | the failure reason and the last test or check that failed | `failed` | yes |
 | 6 | the verdict and its issues, or why there is no merge request | `failed` | yes |
@@ -6649,7 +6652,8 @@ run, a clone that git says was refused for authentication.
   keeps (registry, executor, store, reporter, session) is built per call. Every file a run opens
   is closed and every process it starts is waited for when `runTask` returns.
 * **Comments**: Go's template; the only model text is the clarify points and review issues,
-  escaped, bounded and secret-scanned (a finding → "(withheld: looked like a secret)").
+  escaped, bounded and secret-scanned (a finding → "(withheld: looked like a secret)"), and the
+  answer of a run without development, escaped, bounded and redacted (§51.18).
 * Ticket and comment text is task text (§38.5): no authority comes from it.
 
 ## 51.12 Not covered
@@ -7139,9 +7143,33 @@ question and the clarify step as for a decided run, no decision provider call an
 reads the labels again.
 
 **A set without development** is a question: the run ends with the last read-only step's answer and
-no merge request (§8). The answer as the ticket's comment and `done` is specs/listener-ticket LT04
-(§2.3); until it, such a run's outcome is the one `listener.Decide` gives a run without a merge
-request (`failed`).
+no merge request (§8), and the answer is the ticket's outcome (specs/listener-ticket §2.3, LT04):
+`listener.Decide` gives exit 0, no merge request and `RunOutcome.Answered` the `answer` comment and
+`done`, the attempt counted. The same holds for any ticket's run whose workflow has no `implement`,
+a decided one too. A run without `implement` that left no answer is `failed`, as a run without a
+merge request.
+
+The answer is the one the run prints at its end (`action.Dispatcher.FinalAnswer`), read from the
+artifacts of the completed run on disk, so a listener that restarts before the outcome is written
+writes the same. The comment (`listener.Answer`, pure) is not composed as the others are:
+
+```
+[orchestrator] Answer (run <run-id>, stages: investigation):
+<the answer>
+```
+
+The stages are the workflow's. With `listener.signature: false` the first line has no marker. The
+answer is the model's text: `secretscan.Redact` over the whole of it, then `jira.Escape` line by
+line. The comment is at most 24 KiB: a longer answer is cut at a character boundary, never inside an
+escape, and followed by `(cut here; the whole answer is in run <run-id>)`. The line about a ticket
+moved during the run (§51.8) comes after it, inside the bound. There is no merge request, so
+`listener.pipeline` and `listener.review` have nothing to watch: the ticket is finished. A ticket
+moved back to the queue gets a new run, whose task carries the answer in the discussion (it counts
+toward `jira.max_bytes`).
+
+The answer reaches the ticket's readers, who may not read the repository: the deny list keeps secret
+files out of the step and `secretscan.Redact` the patterns it knows; a secret quoted in prose outside
+them is not caught (§41.8).
 
 **Not covered.** Review criteria from a label; a label that changes the mode or the models.
 

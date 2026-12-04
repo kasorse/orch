@@ -1401,6 +1401,8 @@ type outcome struct {
 	line runResult
 	// body, when set, is the comment's body as the caller made it (the end of a pipeline watch).
 	body []string
+	// answer is the redacted answer of a run without development (runAnswer), "" for any other.
+	answer string
 }
 
 // listenRunHook, when set, is called with the ticket's key inside the contained call of a run, just
@@ -1496,9 +1498,14 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 	if reason == "" && run != nil {
 		reason = run.FailureReason
 	}
+	mrCreated := run != nil && run.MR != nil && run.MR.State == domain.MRCreated
+	answer := ""
+	if code == listener.ExitOK && !mrCreated {
+		answer = r.runAnswer(key, dir, run)
+	}
 	d := listener.Decide(listener.RunOutcome{
 		ExitCode: code, FailureKind: line.FailureKind, FailureReason: reason,
-		MRCreated: run != nil && run.MR != nil && run.MR.State == domain.MRCreated,
+		MRCreated: mrCreated, Answered: answer != "",
 	})
 	if d.Transition != listener.ResultNone {
 		// The progress comment says the run ended before the outcome's comment follows it.
@@ -1540,7 +1547,7 @@ func (r *listenRunner) afterRun(key, dir string, res runResult) error {
 	if code != listener.ExitOK {
 		r.logf("%s: the run ended with exit %d", key, code)
 	}
-	return r.write(key, d, &outcome{run: run, line: line})
+	return r.write(key, d, &outcome{run: run, line: line, answer: answer})
 }
 
 // write is the end of a cycle (SPEC §8): the comment and the transition for the outcome recorded in
@@ -1572,11 +1579,11 @@ func (r *listenRunner) write(key string, d listener.Decision, oc *outcome) error
 	}
 
 	if d.Comment != listener.CommentNone && e.Writes.Comment.State == "" && !r.jiraAuth.Load() {
-		body, runID := r.commentBody(key, e, d, oc)
+		var after []string
 		if moved != "" && target != "" {
-			body = append(body, "", listener.Moved(jira.Escape, moved, target))
+			after = []string{"", listener.Moved(jira.Escape, moved, target)}
 		}
-		text := r.compose(body, runID)
+		text := r.commentText(key, e, d, oc, after)
 		if err := r.update(key, func(e *listener.Entry) { e.Writes.Comment = listener.Write{State: listener.WriteIntent} }); err != nil {
 			return err
 		}
@@ -1685,6 +1692,16 @@ func (r *listenRunner) transitionName(res listener.Result) string {
 		return t.Retry
 	}
 	return ""
+}
+
+// commentText is the comment of an outcome as it is posted, with the lines of after at its end: an
+// answer's has a form and a bound of its own (listener.Answer), every other one is composed.
+func (r *listenRunner) commentText(key string, e listener.Entry, d listener.Decision, oc *outcome, after []string) string {
+	if d.Comment == listener.CommentAnswer && oc != nil {
+		return listener.Answer(jira.Escape, oc.line.RunID, workflowStages(oc.run), oc.answer, !r.lc.Unsigned, after...)
+	}
+	body, runID := r.commentBody(key, e, d, oc)
+	return r.compose(append(body, after...), runID)
 }
 
 // commentBody is the body of the comment for an outcome, and the run id its last line names.
@@ -1975,17 +1992,21 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 		return err
 	}
 	mrCreated := run.MR != nil && run.MR.State == domain.MRCreated
-	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrCreated)
+	answer := ""
+	if !mrCreated {
+		answer = r.runAnswer(key, dir, run)
+	}
+	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrCreated || answer != "")
 	line := runResult{RunID: run.ID, Status: string(run.Status), ExitCode: code, FailureReason: run.FailureReason, FailureKind: kind}
 
 	if e.Outcome != "" && !reviewed(e) {
 		// The outcome was decided before the listener stopped: only the writes not yet made. A
 		// credential that stopped it then does not stop this listener again.
-		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrCreated})
+		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrCreated, Answered: answer != ""})
 		if e.Outcome == listener.ResultRetry {
 			d = listener.Infrastructure()
 		}
-		return r.write(key, d, &outcome{run: run, line: line})
+		return r.write(key, d, &outcome{run: run, line: line, answer: answer})
 	}
 	// A run that did not end, or that the listener's stop cut off (a call it interrupted left a
 	// cut step as a failure), goes on; one that reached a verdict of its own is written.

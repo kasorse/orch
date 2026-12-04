@@ -155,10 +155,19 @@ the run and its outcome go on as without it.
 `listener.labels.stages` lets a label pick the stages, as `run --stage` does (MVP.md §51.18): with
 `ai-quick: [development, testing]`, a ticket labelled `ai-quick` is implemented and tested without
 an investigation, and no decision provider is asked. A set either has `development` or is only
-`research`/`investigation` (a question; its answer as the ticket's comment is still to come, so for
-now such a run ends `failed` for want of a merge request); `testing` or `review` without development
-is a config error. Two such labels with different sets on one ticket block it, with a comment naming
-both. A ticket without such a label is decided as before; a resumed run keeps its stages.
+`research`/`investigation` (a question); `testing` or `review` without development is a config
+error. Two such labels with different sets on one ticket block it, with a comment naming both. A
+ticket without such a label is decided as before; a resumed run keeps its stages.
+
+**A question is answered on the ticket.** A run without development, whether a label or the decision
+chose its stages, opens no merge request: its answer is posted as a comment (`[orchestrator] Answer
+(run <id>, stages: investigation):`, then the answer) and the ticket moves to `done`; there is no
+pipeline or review to wait for. The answer is a model's text: what looks like a secret is redacted,
+wiki markup is escaped, and beyond 24 KiB it is cut with a line naming the run, which has it whole.
+Everyone who reads the ticket reads it, also those without access to the repository, and a secret
+quoted in prose that matches no known pattern is not caught. A run that leaves no answer ends
+`failed`. A ticket moved back to the queue starts a new run that reads the answer with the rest of
+the discussion, within `jira.max_bytes`.
 
 With `listener.blockers`, a ticket with an "is blocked by" link (`blockers.link_type`) to one not
 in `done_statuses` waits, unclaimed, and is picked by a later poll once its blockers are done

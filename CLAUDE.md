@@ -545,7 +545,10 @@ fallback: stacked on the same-repository task it
   `listener.labels.stages` (MVP.md §51.18) a new attempt's labels choose the stages by Go's table
   (`listener.Stages`, pure; labels that disagree end the ticket `blocked` before any run), recorded
   as the task file's `stages` and passed to `runTask` as `run --stage`'s: a manual decision, never
-  a model's; a resume keeps its persisted decision.
+  a model's; a resume keeps its persisted decision. A completed run without `implement` that left an
+  answer ends its ticket `done` with the answer as the comment (`internal/app/listen_answer.go`,
+  read from the run's artifacts, `secretscan.Redact`, then `listener.Answer`: escaped line by line,
+  at most 24 KiB); there is no merge request, so nothing is watched or reviewed.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
