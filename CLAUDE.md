@@ -409,7 +409,7 @@ and review), without it, as the last read-only step, it writes the answer.
   shows it on `orchestrator/<id>`; the operator's tree plays no part. The run directory is
   `flock`ed by the one `run`/`resume` that owns it.
   Until the operator approves, a resume changes nothing on disk. `run` and `resume` share
-  one tail after the decision (`executeWorkflow` in `internal/app/app.go`); keep it that
+  one tail after the decision (`executeWorkflow` in `internal/app/tail.go`); keep it that
   way. A resume refuses a run started before `specs/clarify` (a workflow with `analyze` or
   `plan`, a decision with `analysis` or `planning`) and a run stopped `task needs input`
   (nothing to resume); it reads `task.clarification` back for the stages and asks nothing again.
