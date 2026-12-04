@@ -1907,7 +1907,7 @@ func executeWorkflow(ctx context.Context, s *session, opts tailOptions) error {
 
 	s.reporter.MaxFixIterations = cfg.Limits.MaxFixIterations
 
-	observer := &runObserver{reporter: s.reporter, store: store}
+	observer := &runObserver{reporter: s.reporter, store: store, progress: progressOf(ctx)}
 	if s.reporter.Pretty {
 		observer.repo = s.repo
 	}
@@ -2352,10 +2352,16 @@ type runObserver struct {
 	repo *repository.Repository
 	// finished is set when the engine reached a terminal status, for executeWorkflow to print.
 	finished bool
+	// progress, when the context of a listener's run carried one (withProgress), is told each
+	// step's start. It only stores the value: the run never waits on Jira.
+	progress progressFunc
 }
 
 func (o *runObserver) StepStarted(run *domain.Run, index int, action domain.ActionType) {
 	o.reporter.StepStarted(run, index, action)
+	if o.progress != nil {
+		o.progress(stepProgress(run, action))
+	}
 }
 
 func (o *runObserver) StepFinished(run *domain.Run, index int, exec domain.StepExecution, outcome workflow.StepOutcome) {

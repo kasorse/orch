@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -48,6 +49,9 @@ type listenerTask struct {
 	FetchedAt   time.Time `json:"fetched_at"`
 	Description string    `json:"description"`
 	ScrubEnv    []string  `json:"scrub_env"`
+	// Stages is the set a label of listener.labels.stages chose (specs/listener-ticket/SPEC.md §2.2),
+	// in the workflow's order: the run is a run --stage of them. Absent when the decision chooses.
+	Stages []domain.Stage `json:"stages,omitempty"`
 }
 
 // RunListenerTask makes the call the listener makes for one ticket, without the listener around it:
@@ -60,7 +64,7 @@ func RunListenerTask(ctx context.Context, dir, configPath, taskFile string, stdo
 	ctx, rec := withResultRecorder(ctx)
 	task, err := readListenerTask(taskFile)
 	if err == nil {
-		err = runTask(ctx, dir, configPath, "", "", "", &task, nil, nil, false, "", domain.ModeAuto, "", "", false,
+		err = runTask(ctx, dir, configPath, "", "", "", &task, nil, task.Stages, false, "", domain.ModeAuto, "", "", false,
 			strings.NewReader(""), plainWriter{stderr}, stderr)
 	}
 	writeResult(stdout, rec, err)
@@ -135,6 +139,17 @@ func parseListenerTask(data []byte) (listenerTask, error) {
 	for i, name := range in.ScrubEnv {
 		if !scrubEnvNameRE.MatchString(name) {
 			return listenerTask{}, fmt.Errorf("the listener task: scrub_env[%d] %q is not a variable name (^[A-Z_][A-Z0-9_]*$)", i, name)
+		}
+	}
+	if in.Stages != nil && len(in.Stages) == 0 {
+		return listenerTask{}, errors.New("the listener task: stages is empty (leave it out for a decided run)")
+	}
+	for i, st := range in.Stages {
+		if _, err := domain.ParseStage(string(st)); err != nil {
+			return listenerTask{}, fmt.Errorf("the listener task: stages[%d]: %v", i, err)
+		}
+		if slices.Contains(in.Stages[:i], st) {
+			return listenerTask{}, fmt.Errorf("the listener task: stages[%d] %q is there twice", i, st)
 		}
 	}
 	return in, nil

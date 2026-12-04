@@ -144,6 +144,31 @@ comment alone does not count, it is not read by the resumed run), or when the ti
 `ai-restart` (`listener.labels.restart`), which the listener then removes: its account needs the
 permission to edit the issue.
 
+`listener.progress: true` is for one more comment, posted when the ticket's run starts and edited
+at each step (the step, the attempt, the branch; nothing a model wrote), so a ticket in progress
+says where its run is (MVP.md §51.17, design record `specs/listener-ticket/`). The outcome comment
+stays a separate one, after the progress comment's last edit (`Run <id> ended: <outcome>; see the
+comment below.`); a restart that resumes the run edits the same comment. The key is off by default,
+and the account needs the permission to edit its own comments. A failed write of it is a log line:
+the run and its outcome go on as without it.
+
+`listener.labels.stages` lets a label pick the stages, as `run --stage` does (MVP.md §51.18): with
+`ai-quick: [development, testing]`, a ticket labelled `ai-quick` is implemented and tested without
+an investigation, and no decision provider is asked. A set either has `development` or is only
+`research`/`investigation` (a question); `testing` or `review` without development is a config
+error. Two such labels with different sets on one ticket block it, with a comment naming both. A
+ticket without such a label is decided as before; a resumed run keeps its stages.
+
+**A question is answered on the ticket.** A run without development, whether a label or the decision
+chose its stages, opens no merge request: its answer is posted as a comment (`[orchestrator] Answer
+(run <id>, stages: investigation):`, then the answer) and the ticket moves to `done`; there is no
+pipeline or review to wait for. The answer is a model's text: what looks like a secret is redacted,
+wiki markup is escaped, and beyond 24 KiB it is cut with a line naming the run, which has it whole.
+Everyone who reads the ticket reads it, also those without access to the repository, and a secret
+quoted in prose that matches no known pattern is not caught. A run that leaves no answer ends
+`failed`. A ticket moved back to the queue starts a new run that reads the answer with the rest of
+the discussion, within `jira.max_bytes`.
+
 With `listener.blockers`, a ticket with an "is blocked by" link (`blockers.link_type`) to one not
 in `done_statuses` waits, unclaimed, and is picked by a later poll once its blockers are done
 (MVP.md §51.3). With `listener.max_parallel` above 1, each run's progress goes to

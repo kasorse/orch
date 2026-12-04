@@ -252,7 +252,7 @@ func (r *listenRunner) startFix(key string, pipelineID int, jobs []domain.Pipeli
 		if logPath != "" {
 			r.logf("%s: its output goes to %s", key, logPath)
 		}
-		return r.execute(key, dir, func(ctx context.Context) error {
+		return r.execute(key, dir, false, func(ctx context.Context) error {
 			return runTask(ctx, dir, configPath, "", "", "", nil, &req, nil, false, "", domain.ModeAuto,
 				r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 		})

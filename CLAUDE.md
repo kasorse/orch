@@ -67,7 +67,10 @@ repository's stack, never overwriting one; the user documentation (a one-page `R
 reference in `docs/`, links checked by `test/docs`): MVP.md §55, with its design record in `specs/onboarding/`;
 the review loop (`listener.review`: the listener answers the review threads of a merge request it
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
-record in `specs/review-loop/`.
+record in `specs/review-loop/`;
+the listener's progress comment (`listener.progress`: one comment on the ticket, edited while its
+run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
+MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`.
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -531,7 +534,21 @@ fallback: stacked on the same-repository task it
   threads. The listener answers in the merge request with notes Go wrote, each with its intent
   saved first and never repeated, model- and run-written text quoted line by line so that no line
   is a quick action; it never resolves, approves or merges, and writes nothing of the review to
-  Jira. A review run is not an attempt; `listener.review.max_rounds` bounds it.
+  Jira. A review run is not an attempt; `listener.review.max_rounds` bounds it. With
+  `listener.progress` (MVP.md §51.17, `specs/listener-ticket/`, `internal/app/listen_progress.go`) a
+  ticket's run and its resume keep one comment per cycle: Go's text, nothing a model wrote; its
+  creation has an intent saved first and is never repeated; its edits (`PUT .../comment/{id}`, only
+  of the id the listener recorded) are safe to repeat; a failed write is a log line that changes
+  neither the run nor the outcome. The run learns nothing of Jira: `runObserver.StepStarted` calls
+  the function `withProgress` put in its context, which only stores the newest value for the
+  ticket's writer goroutine, so a step never waits on Jira; fix and review runs get none. With
+  `listener.labels.stages` (MVP.md §51.18) a new attempt's labels choose the stages by Go's table
+  (`listener.Stages`, pure; labels that disagree end the ticket `blocked` before any run), recorded
+  as the task file's `stages` and passed to `runTask` as `run --stage`'s: a manual decision, never
+  a model's; a resume keeps its persisted decision. A completed run without `implement` that left an
+  answer ends its ticket `done` with the answer as the comment (`internal/app/listen_answer.go`,
+  read from the run's artifacts, `secretscan.Redact`, then `listener.Answer`: escaped line by line,
+  at most 24 KiB); there is no merge request, so nothing is watched or reviewed.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -555,7 +572,8 @@ client (GET, a read-only token, MVP.md §54.3, §51.13; `doctor --network` reads
 listener's git credential helper, MVP.md §50.13),
 no Jira beyond reading one issue, creating the child issues of an approved story, the comment and
 transition after a merge request, `/myself` for `doctor --network` and, for `jira listen` only, a JQL search (with the issues' links),
-comments, `/myself`, comments and transitions without a merge request, and with `listener.story` an
+comments, `/myself`, comments and transitions without a merge request, with `listener.progress` the
+edit of the progress comment the listener itself created (MVP.md §51.17), and with `listener.story` an
 Epic's children and their "is blocked by" links (no other links, no worklogs), the listener as a library only
 as `Listen` and `Embedded` (MVP.md §53: no `Source` interface for Slack or another origin of tasks, one
 `Listen` per process and per working directory, no `transport` floor in the org layer, no published
@@ -685,8 +703,9 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `next_try_at`),
-`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input: the
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`),
+`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
+`stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when

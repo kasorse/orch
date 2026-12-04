@@ -10,9 +10,12 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
+
+	"github.com/kasorse/orch/internal/domain"
 )
 
 // Defaults for keys absent from the listener and gitlab sections (SPEC.md §2).
@@ -97,7 +100,10 @@ type ListenerConfig struct {
 	MaxAttempts int
 	// Unsigned is listener.signature: false: the listener's Jira comments do not start with the
 	// "[orchestrator]" line, and its own comments are told by their ids in the state instead.
-	Unsigned     bool
+	Unsigned bool
+	// Progress is listener.progress: a ticket's run keeps one comment on the ticket up to date
+	// while it goes (specs/listener-ticket/SPEC.md §1). False, the key absent, writes none.
+	Progress     bool
 	CloneTimeout time.Duration
 	Query        ListenerQuery
 	Labels       ListenerLabels
@@ -259,6 +265,107 @@ type ListenerLabels struct {
 	Restart       string `yaml:"restart"`
 	// RefPrefix marks a reference repository on an Epic: <ref_prefix><group>/<path>.
 	RefPrefix string `yaml:"ref_prefix"`
+	// Stages is listener.labels.stages: a label that picks the ticket's stages, as run --stage does
+	// (specs/listener-ticket/SPEC.md §2), with the names as written; StageSets parses them. Nil, the
+	// key absent, leaves every ticket to the decision.
+	Stages map[string][]string `yaml:"stages"`
+}
+
+// maxListenerStageLabels bounds listener.labels.stages.
+const maxListenerStageLabels = 16
+
+// maxJiraLabel is the longest label Jira accepts.
+const maxJiraLabel = 255
+
+// StageSets is listener.labels.stages parsed as --stage parses its names (aliases allowed), each
+// set in the workflow's order; a name that does not parse is left out, which Validate refuses.
+func (l ListenerLabels) StageSets() map[string][]domain.Stage {
+	if len(l.Stages) == 0 {
+		return nil
+	}
+	out := make(map[string][]domain.Stage, len(l.Stages))
+	for label, names := range l.Stages {
+		var set []domain.Stage
+		for _, n := range names {
+			if st, err := domain.ParseStageFlag(n); err == nil && !slices.Contains(set, st) {
+				set = append(set, st)
+			}
+		}
+		var ordered []domain.Stage
+		for _, st := range domain.StageOrder() {
+			if slices.Contains(set, st) {
+				ordered = append(ordered, st)
+			}
+		}
+		out[label] = ordered
+	}
+	return out
+}
+
+// validateListenerStages checks listener.labels.stages (specs/listener-ticket/SPEC.md §2.1): a label
+// Jira allows and no other listener label names; stage names as --stage reads them; a set that is
+// non-empty and either has development or is a question (research, investigation only).
+func validateListenerStages(l ListenerConfig) []string {
+	if l.Labels.Stages == nil {
+		return nil
+	}
+	var problems []string
+	if len(l.Labels.Stages) > maxListenerStageLabels {
+		problems = append(problems, fmt.Sprintf("listener.labels.stages holds at most %d labels, got %d", maxListenerStageLabels, len(l.Labels.Stages)))
+	}
+	labels := make([]string, 0, len(l.Labels.Stages))
+	for label := range l.Labels.Stages {
+		labels = append(labels, label)
+	}
+	slices.Sort(labels)
+	for _, label := range labels {
+		key := fmt.Sprintf("listener.labels.stages %q", label)
+		switch {
+		case label == "" || len(label) > maxJiraLabel || strings.ContainsFunc(label, func(r rune) bool { return unicode.IsSpace(r) || !unicode.IsPrint(r) }):
+			problems = append(problems, fmt.Sprintf("%s must be a Jira label: non-empty, at most %d bytes, without whitespace", key, maxJiraLabel))
+			continue
+		case label == l.Query.Label:
+			problems = append(problems, key+" is listener.query.label, which queues every ticket")
+			continue
+		case label == l.Labels.Restart:
+			problems = append(problems, key+" is listener.labels.restart")
+			continue
+		}
+		prefixed := false
+		for _, p := range []struct{ key, value string }{
+			{"service_prefix", l.Labels.ServicePrefix}, {"project_prefix", l.Labels.ProjectPrefix}, {"ref_prefix", l.Labels.RefPrefix},
+		} {
+			if p.value != "" && strings.HasPrefix(label, p.value) {
+				problems = append(problems, fmt.Sprintf("%s starts with listener.labels.%s %q", key, p.key, p.value))
+				prefixed = true
+				break
+			}
+		}
+		if prefixed {
+			continue
+		}
+		names := l.Labels.Stages[label]
+		if len(names) == 0 {
+			problems = append(problems, key+" names no stage")
+			continue
+		}
+		set := map[domain.Stage]bool{}
+		bad := false
+		for _, n := range names {
+			st, err := domain.ParseStageFlag(n)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: %v", key, err))
+				bad = true
+				continue
+			}
+			set[st] = true
+		}
+		if !bad && !set[domain.StageDevelopment] && (set[domain.StageTesting] || set[domain.StageReview]) {
+			problems = append(problems, key+" has testing or review without development: a fresh checkout has nothing to test or review; "+
+				"a set without development is a question of research and investigation")
+		}
+	}
+	return problems
 }
 
 // ListenerTransitions is listener.transitions: each a transition's name or its target status, as
@@ -281,6 +388,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		ConfigsDir    string  `yaml:"configs_dir"`
 		MaxAttempts   *int    `yaml:"max_attempts"`
 		Signature     *bool   `yaml:"signature"`
+		Progress      bool    `yaml:"progress"`
 		CloneTimeout  string  `yaml:"clone_timeout"`
 		Retention     string  `yaml:"retention"`
 		Query         struct {
@@ -290,10 +398,11 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 			Reporters []string `yaml:"reporters"`
 		} `yaml:"query"`
 		Labels struct {
-			ServicePrefix *string `yaml:"service_prefix"`
-			ProjectPrefix *string `yaml:"project_prefix"`
-			Restart       *string `yaml:"restart"`
-			RefPrefix     *string `yaml:"ref_prefix"`
+			ServicePrefix *string             `yaml:"service_prefix"`
+			ProjectPrefix *string             `yaml:"project_prefix"`
+			Restart       *string             `yaml:"restart"`
+			RefPrefix     *string             `yaml:"ref_prefix"`
+			Stages        map[string][]string `yaml:"stages"`
 		} `yaml:"labels"`
 		Transitions ListenerTransitions `yaml:"transitions"`
 		MaxParallel *int                `yaml:"max_parallel"`
@@ -314,6 +423,9 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 	if raw.Labels.RefPrefix != nil {
 		l.Labels.RefPrefix = *raw.Labels.RefPrefix
 	}
+	if raw.Labels.Stages != nil {
+		l.Labels.Stages = raw.Labels.Stages
+	}
 	l.MaxParallel = defaultListenerMaxParallel
 	if raw.MaxParallel != nil {
 		l.MaxParallel = *raw.MaxParallel
@@ -329,6 +441,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 	l.Blockers, l.Story, l.Pipeline, l.Review = raw.Blockers, raw.Story, raw.Pipeline, raw.Review
 	l.ConfigsDir = raw.ConfigsDir
 	l.Unsigned = raw.Signature != nil && !*raw.Signature
+	l.Progress = raw.Progress
 	return nil
 }
 
@@ -435,6 +548,7 @@ func validateListener(l ListenerConfig) []string {
 	if l.Labels.RefPrefix != "" && (l.Labels.RefPrefix == l.Labels.ServicePrefix || l.Labels.RefPrefix == l.Labels.ProjectPrefix) {
 		problems = append(problems, "listener.labels.ref_prefix must differ from listener.labels.service_prefix and listener.labels.project_prefix")
 	}
+	problems = append(problems, validateListenerStages(l)...)
 
 	if l.MaxParallel < minListenerMaxParallel || l.MaxParallel > maxListenerMaxParallel {
 		problems = append(problems, fmt.Sprintf("listener.max_parallel must be between %d and %d, got %d",
