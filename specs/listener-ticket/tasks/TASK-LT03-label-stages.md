@@ -1,7 +1,7 @@
 ---
 id: LT03
 repo: orch
-depends_on: []
+depends_on: [LT02]
 jira: none
 ---
 # LT03 — `listener.labels.stages`
