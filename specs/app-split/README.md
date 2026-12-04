@@ -1,13 +1,13 @@
 # Splitting the largest files of `internal/app`
 
-Status: **in progress** (2 of 3 tasks done; the owner's decision of 2026-12-04 is in SPEC.md §0).
+Status: **done** (3 of 3 tasks done; the owner's decision of 2026-12-04 is in SPEC.md §0).
 TODO.md: R12.
 
 | done | task | title | depends on |
 |---|---|---|---|
 | [x] | AS01 | `app.go` → `args.go`, `providers.go`, `reports.go`, `tail.go` | — |
 | [x] | AS02 | `listen.go` → `listen_outcome.go`, `listen_recover.go` | AS01 |
-| [ ] | AS03 | `story_run.go` → `story_dispatch.go`, `story_finish.go` | AS02 |
+| [x] | AS03 | `story_run.go` → `story_dispatch.go`, `story_finish.go` | AS02 |
 
 ## Ground rules
 
