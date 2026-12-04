@@ -1,6 +1,8 @@
 ---
 id: AS01
+repo: orch
 depends_on: []
+jira: none
 ---
 # AS01 — `app.go` → args.go, providers.go, reports.go, tail.go
 
@@ -8,7 +10,7 @@ depends_on: []
 
 ## Goal
 
-SPEC §2's row for `app.go`, by SPEC §1's rules.
+Read `specs/app-split/SPEC.md` first. This task: SPEC §2's row for `app.go`, by SPEC §1's rules.
 
 ## Acceptance
 
