@@ -86,6 +86,10 @@ func TestParseListenerTask(t *testing.T) {
 		{"empty scrub name", func(m map[string]any) { m["scrub_env"] = []string{""} }, "scrub_env[0]"},
 		{"too many scrub names", func(m map[string]any) { m["scrub_env"] = names }, "17 names, more than 16"},
 		{"key not a string", func(m map[string]any) { m["key"] = 12 }, "key has the wrong type (a JSON number)"},
+		{"stages empty", func(m map[string]any) { m["stages"] = []string{} }, "stages is empty"},
+		{"stage unknown", func(m map[string]any) { m["stages"] = []string{"investigation", "deploy"} }, "stages[1]"},
+		{"stage alias", func(m map[string]any) { m["stages"] = []string{"implement"} }, "stages[0]"},
+		{"stage twice", func(m map[string]any) { m["stages"] = []string{"research", "research"} }, `stages[1] "research" is there twice`},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -103,6 +107,36 @@ func TestParseListenerTask(t *testing.T) {
 	}
 	if _, err := parseListenerTask(append(listenerTaskJSON(t, nil), []byte(" {}")...)); err == nil {
 		t.Error("data after the JSON object was accepted")
+	}
+}
+
+// The stages a label chose survive the file (specs/listener-ticket/SPEC.md §2.2); a decided run's
+// file has no stages key, so an older file and a new decided one are the same.
+func TestListenerTask_StagesRoundTrip(t *testing.T) {
+	in := listenerTask{
+		V: listenerTaskVersion, Key: "PAY-12", URL: "https://jira.example.com/browse/PAY-12",
+		FetchedAt: time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC), Description: "the ticket",
+		Stages: []domain.Stage{domain.StageResearch, domain.StageInvestigation},
+	}
+	data, err := json.Marshal(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), `"stages":["research","investigation"]`) {
+		t.Errorf("file = %s", data)
+	}
+	got, err := parseListenerTask(data)
+	if err != nil || len(got.Stages) != 2 || got.Stages[0] != domain.StageResearch || got.Stages[1] != domain.StageInvestigation {
+		t.Fatalf("read back = %+v, %v", got.Stages, err)
+	}
+
+	in.Stages = nil
+	data, _ = json.Marshal(in)
+	if strings.Contains(string(data), "stages") {
+		t.Errorf("a decided run's file has stages: %s", data)
+	}
+	if got, err := parseListenerTask(data); err != nil || got.Stages != nil {
+		t.Errorf("decided run read back = %v, %v", got.Stages, err)
 	}
 }
 

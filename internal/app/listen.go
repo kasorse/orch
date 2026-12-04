@@ -1197,6 +1197,12 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 		r.logf("%s: resuming its earlier run %s", key, run.ID)
 		return r.resume(key, res.Dir, configPath, run.ID)
 	}
+	// A label of listener.labels.stages picks the stages, as run --stage does; labels that disagree
+	// run nothing (specs/listener-ticket/SPEC.md §2.2). A resume above keeps its persisted decision.
+	stages, err := listener.Stages(ticket.Labels, r.lc.Labels.StageSets())
+	if err != nil {
+		return r.endBefore(key, listener.ResultBlocked, err.Error())
+	}
 	comments, err := r.jira.Comments(r.ctx, key)
 	if err != nil {
 		return r.jiraProblem(key, err)
@@ -1207,7 +1213,7 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 			fmt.Sprintf("The ticket and its discussion are longer than %d bytes; shorten it.", r.cfg.Jira.MaxBytes))
 	}
 	attempt := r.entryOf(key).Attempts + 1
-	task, err := r.writeTask(ticket, text, attempt)
+	task, err := r.writeTask(ticket, text, attempt, stages)
 	if err != nil {
 		return r.endInfra(key, err)
 	}
@@ -1232,7 +1238,7 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	defer closeLog()
 	r.logf("%s running in %s%s", key, service, logSuffix(logPath))
 	return r.execute(key, res.Dir, true, func(ctx context.Context) error {
-		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, nil, false, "", domain.ModeAuto,
+		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, task.Stages, false, "", domain.ModeAuto,
 			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 	})
 }
@@ -1273,11 +1279,11 @@ func (r *listenRunner) configFor(serviceDir string) (string, error) {
 
 // writeTask records the task of the run (SPEC §7.2) as tasks/<KEY>.<attempt>.json, the record and
 // the input a restart reads back, and returns it as the value the run takes (specs/embed/SPEC.md
-// §2.1).
-func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int) (listenerTask, error) {
+// §2.1). stages is what a label of listener.labels.stages chose, nil for a decided run.
+func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stages []domain.Stage) (listenerTask, error) {
 	in := listenerTask{
 		V: listenerTaskVersion, Key: t.Key, URL: taskURL(t.URL), FetchedAt: t.FetchedAt.UTC(),
-		Description: text, ScrubEnv: r.scrub,
+		Description: text, ScrubEnv: r.scrub, Stages: stages,
 	}
 	data, err := json.Marshal(in)
 	if err != nil {

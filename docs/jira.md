@@ -152,6 +152,14 @@ comment below.`); a restart that resumes the run edits the same comment. The key
 and the account needs the permission to edit its own comments. A failed write of it is a log line:
 the run and its outcome go on as without it.
 
+`listener.labels.stages` lets a label pick the stages, as `run --stage` does (MVP.md §51.18): with
+`ai-quick: [development, testing]`, a ticket labelled `ai-quick` is implemented and tested without
+an investigation, and no decision provider is asked. A set either has `development` or is only
+`research`/`investigation` (a question; its answer as the ticket's comment is still to come, so for
+now such a run ends `failed` for want of a merge request); `testing` or `review` without development
+is a config error. Two such labels with different sets on one ticket block it, with a comment naming
+both. A ticket without such a label is decided as before; a resumed run keeps its stages.
+
 With `listener.blockers`, a ticket with an "is blocked by" link (`blockers.link_type`) to one not
 in `done_statuses` waits, unclaimed, and is picked by a later poll once its blockers are done
 (MVP.md §51.3). With `listener.max_parallel` above 1, each run's progress goes to

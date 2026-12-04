@@ -6394,6 +6394,9 @@ listener:
     max_rounds: 3                 # 1..10, default 3: review runs per merge request
   labels:
     ref_prefix: "ref:"            # default "ref:": ref:<group>/<path> on an Epic is a reference repository
+    stages:                       # optional, at most 16: a label that picks the ticket's stages, as run --stage (§51.18)
+      ai-explain: [investigation]
+      ai-quick: [development, testing]
   blockers:                       # optional: a ticket blocked by an unfinished one waits (§51.3)
     link_type: Blocks             # the link type's name; its inward side is "is blocked by"
     done_statuses: [Done]         # a blocker in one of these is finished (case-insensitive)
@@ -7099,6 +7102,48 @@ state loads unchanged, and a new cycle starts without it.
 
 **Not covered.** The progress of fix and review runs; a link to the branch; deleting the comment.
 An edit may notify the ticket's watchers, at most once per step (`limits.max_steps`).
+
+## 51.18 A label that picks the stages (specs/listener-ticket §2)
+
+`listener.labels.stages` maps a Jira label to a stage set, so a team can say "only explain" or "fix
+it without an investigation" without writing it in the text (specs/listener-ticket LT03):
+
+```yaml
+listener:
+  labels:
+    stages:
+      ai-explain: [investigation]
+      ai-research: [research, investigation]
+      ai-quick: [development, testing]
+```
+
+**Config.** Validated with the rest of the config (`config.Validate`): a label is non-empty, at most
+255 bytes, without whitespace, is not `listener.query.label` or `listener.labels.restart`, and does
+not start with `service_prefix`, `project_prefix` or `ref_prefix`; the stage names are read as
+`--stage` reads them (`domain.ParseStageFlag`, aliases allowed, `analysis`/`planning` refused by
+name); a set is non-empty and either contains `development` or is a subset of {research,
+investigation}: `testing` or `review` without development is refused (a fresh checkout has nothing to
+test or review). At most 16 labels. Without the key nothing changes.
+
+**The run.** In a new attempt, after the ticket is fetched (`process`), `listener.Stages(labels,
+table)` (pure) gives the set of the ticket's labels that are in the table, in the workflow's order:
+none is the decided run as before; one is that label's set; several with the same set is that set;
+several with different sets is a refusal before the run (`endBefore`, `blocked`, no attempt
+counted), with the comment naming every such label and its set (`the labels choose different
+stages: ai-explain (investigation), ai-quick (development, testing); …`). The set is recorded in the
+task file (`tasks/<KEY>.<attempt>.json: stages`, absent for a decided run, so an older file loads
+unchanged; validated strictly as persisted stage names) and passed to `runTask` as its `stages`: the
+run is exactly `run --stage` (§40), a manual decision (`decision.json: source: manual`), the clarity
+question and the clarify step as for a decided run, no decision provider call and no `GET
+/v1/models`. A resume reads the persisted decision, as always, and reads no label; a new attempt
+reads the labels again.
+
+**A set without development** is a question: the run ends with the last read-only step's answer and
+no merge request (§8). The answer as the ticket's comment and `done` is specs/listener-ticket LT04
+(§2.3); until it, such a run's outcome is the one `listener.Decide` gives a run without a merge
+request (`failed`).
+
+**Not covered.** Review criteria from a label; a label that changes the mode or the models.
 
 ---
 

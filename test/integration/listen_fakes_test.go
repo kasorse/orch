@@ -537,6 +537,8 @@ type listenOptions struct {
 	unsigned bool
 	// progress sets listener.progress: true (specs/listener-ticket).
 	progress bool
+	// labelStages is listener.labels.stages, one "label: [stages]" entry each (specs/listener-ticket §2).
+	labelStages []string
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -584,6 +586,12 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	}
 	if o.progress {
 		blockers += "\n  progress: true"
+	}
+	if len(o.labelStages) > 0 {
+		blockers += "\n  labels:\n    stages:"
+		for _, entry := range o.labelStages {
+			blockers += "\n      " + entry
+		}
 	}
 	groups, apiToken := "group", ""
 	if o.review {

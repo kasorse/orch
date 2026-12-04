@@ -69,7 +69,8 @@ the review loop (`listener.review`: the listener answers the review threads of a
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
 record in `specs/review-loop/`;
 the listener's progress comment (`listener.progress`: one comment on the ticket, edited while its
-run goes): MVP.md §51.17, with its design record in `specs/listener-ticket/`.
+run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
+MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`.
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -540,7 +541,11 @@ fallback: stacked on the same-repository task it
   of the id the listener recorded) are safe to repeat; a failed write is a log line that changes
   neither the run nor the outcome. The run learns nothing of Jira: `runObserver.StepStarted` calls
   the function `withProgress` put in its context, which only stores the newest value for the
-  ticket's writer goroutine, so a step never waits on Jira; fix and review runs get none.
+  ticket's writer goroutine, so a step never waits on Jira; fix and review runs get none. With
+  `listener.labels.stages` (MVP.md §51.18) a new attempt's labels choose the stages by Go's table
+  (`listener.Stages`, pure; labels that disagree end the ticket `blocked` before any run), recorded
+  as the task file's `stages` and passed to `runTask` as `run --stage`'s: a manual decision, never
+  a model's; a resume keeps its persisted decision.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -696,7 +701,8 @@ re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
 holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`),
-`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input: the
+`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
+`stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when

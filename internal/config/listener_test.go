@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/kasorse/orch/internal/domain"
 	"gopkg.in/yaml.v3"
 )
 
@@ -572,6 +573,74 @@ func TestListener_Progress(t *testing.T) {
 	var l ListenerConfig
 	if err := yaml.Unmarshal([]byte("{progress: often}"), &l); err == nil {
 		t.Error("a progress that is not a bool is accepted")
+	}
+}
+
+func TestListener_LabelStages(t *testing.T) {
+	var l ListenerConfig
+	if err := yaml.Unmarshal([]byte("{}"), &l); err != nil || l.Labels.Stages != nil || l.Labels.StageSets() != nil {
+		t.Fatalf("absent: %v, %v", l.Labels.Stages, err)
+	}
+	doc := "labels:\n  stages:\n    ai-explain: [investigation]\n    ai-research: [investigate, research]\n    ai-quick: [Implement, test, development]\n"
+	if err := yaml.Unmarshal([]byte(doc), &l); err != nil {
+		t.Fatal(err)
+	}
+	if l.Labels.ServicePrefix != "service:" || l.Labels.RefPrefix != "ref:" {
+		t.Errorf("the other labels lost their defaults: %+v", l.Labels)
+	}
+	sets := l.Labels.StageSets()
+	for label, want := range map[string][]domain.Stage{
+		"ai-explain":  {domain.StageInvestigation},
+		"ai-research": {domain.StageResearch, domain.StageInvestigation},
+		"ai-quick":    {domain.StageDevelopment, domain.StageTesting},
+	} {
+		if !slices.Equal(sets[label], want) {
+			t.Errorf("%s = %v, want %v", label, sets[label], want)
+		}
+	}
+
+	stages := func(table map[string][]string) func(*ListenerConfig) {
+		return func(l *ListenerConfig) { l.Labels.Stages = table }
+	}
+	tooMany := map[string][]string{}
+	for i := range 17 {
+		tooMany["ai-"+strings.Repeat("x", i+1)] = []string{"investigation"}
+	}
+	for _, tt := range []struct {
+		name   string
+		mutate func(*ListenerConfig)
+		want   string
+	}{
+		{"valid", stages(map[string][]string{"ai-explain": {"investigation"}, "ai-full": {"research", "development", "testing", "review"}}), ""},
+		{"empty table", stages(map[string][]string{}), ""},
+		{"space", stages(map[string][]string{"ai explain": {"investigation"}}), "must be a Jira label"},
+		{"empty label", stages(map[string][]string{"": {"investigation"}}), "must be a Jira label"},
+		{"query label", stages(map[string][]string{"ai-run": {"investigation"}}), "is listener.query.label"},
+		{"restart label", stages(map[string][]string{"ai-restart": {"investigation"}}), "is listener.labels.restart"},
+		{"service prefix", stages(map[string][]string{"service:x": {"investigation"}}), "starts with listener.labels.service_prefix"},
+		{"project prefix", stages(map[string][]string{"gitlab:x": {"investigation"}}), "starts with listener.labels.project_prefix"},
+		{"ref prefix", stages(map[string][]string{"ref:x": {"investigation"}}), "starts with listener.labels.ref_prefix"},
+		{"no stage", stages(map[string][]string{"ai-x": {}}), "names no stage"},
+		{"unknown stage", stages(map[string][]string{"ai-x": {"deploy"}}), `unknown stage "deploy"`},
+		{"removed stage", stages(map[string][]string{"ai-x": {"planning"}}), `stage "planning" was removed`},
+		{"review alone", stages(map[string][]string{"ai-x": {"review"}}), "testing or review without development"},
+		{"testing with investigation", stages(map[string][]string{"ai-x": {"investigation", "test"}}), "testing or review without development"},
+		{"too many", stages(tooMany), "at most 16 labels, got 17"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			l := validListener()
+			tt.mutate(&l)
+			problems := validateListener(l)
+			if tt.want == "" {
+				if len(problems) != 0 {
+					t.Fatalf("expected valid, got %q", problems)
+				}
+				return
+			}
+			if len(problems) != 1 || !strings.Contains(problems[0], tt.want) {
+				t.Fatalf("problems = %q, want exactly one containing %q", problems, tt.want)
+			}
+		})
 	}
 }
 
