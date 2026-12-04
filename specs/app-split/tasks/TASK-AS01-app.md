@@ -43,3 +43,10 @@ Gates: `scripts/check-changed.sh` (build, vet, the tests of `internal/app`, gofm
 implement session; the full `scripts/check.sh` is the run's test step. `git diff --stat` was not
 run there; the line counts above stand in for it. `TODO.md` is not in the run's worktree, so its
 R12 entry is left to the operator.
+
+### The run (story, 2026-12-04)
+
+Run `a4e9389b-4f9e-48a0-a83c-a6ff0f5cb9c2` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/app-split/AS01` on `spec/app-split` @ 7191806, commit 2fd4092.
+Cost $2.10. Implementation summary: Split app.go into args, providers, reports and tail files.
+Conflicts with spec/app-split: none.

@@ -42,3 +42,10 @@ Gates: `scripts/check-changed.sh` and the `gofmt` check passed in the implement 
 `scripts/check.sh` is the run's test step. `git diff --stat` was not run there; the line counts
 above stand in for it. `graphify update .` was not run. `TODO.md` is not in the run's worktree, so
 its R12 entry is left to the operator.
+
+### The run (story, 2026-12-04)
+
+Run `353c7c65-abfb-4ae5-b54b-09bbc856ba27` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/app-split/AS02` on `story/app-split/AS01` @ 2fd4092, commit 7f5a9a7.
+Cost $1.31. Implementation summary: Split listen.go into outcome and recovery files.
+Conflicts with spec/app-split: none.
