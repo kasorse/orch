@@ -188,10 +188,38 @@ func TestRun_ClaudeAuthOnlyWithRunResumeValidate(t *testing.T) {
 			args := append([]string{"--config", "/nonexistent.yaml", "--claude-auth", "api"}, command...)
 			err := Run(context.Background(), args, strings.NewReader(""), &out, &out)
 			var cerr *apperr.ConfigError
-			if !errors.As(err, &cerr) || err.Error() != "--claude-auth is only valid with run, resume, review, revise, validate, story run and jira listen" {
+			if !errors.As(err, &cerr) || err.Error() != "--claude-auth is only valid with run, resume, review, revise, doctor (validate), story run and jira listen" {
 				t.Fatalf("got %v, want the --claude-auth usage error", err)
 			}
 		})
+	}
+}
+
+// --network belongs to doctor (validate) alone (MVP.md §55.1).
+func TestRun_NetworkOnlyWithDoctor(t *testing.T) {
+	for _, command := range [][]string{{"version"}, {"run", "x"}, {"jira", "listen"}} {
+		t.Run(strings.Join(command, " "), func(t *testing.T) {
+			var out bytes.Buffer
+			args := append([]string{"--config", "/nonexistent.yaml", "--network"}, command...)
+			err := Run(context.Background(), args, strings.NewReader(""), &out, &out)
+			var cerr *apperr.ConfigError
+			if !errors.As(err, &cerr) || err.Error() != "--network is only valid with doctor (validate)" {
+				t.Fatalf("got %v, want the --network usage error", err)
+			}
+		})
+	}
+}
+
+// --test-command and --stdout belong to init alone (MVP.md §55.2).
+func TestRun_InitFlagsOnlyWithInit(t *testing.T) {
+	for _, flags := range [][]string{{"--stdout"}, {"--test-command", "make test"}} {
+		var out bytes.Buffer
+		args := append(append([]string{"--config", "/nonexistent.yaml"}, flags...), "doctor")
+		err := Run(context.Background(), args, strings.NewReader(""), &out, &out)
+		var cerr *apperr.ConfigError
+		if !errors.As(err, &cerr) || err.Error() != "--test-command and --stdout are only valid with init" {
+			t.Fatalf("%v: got %v, want the init usage error", flags, err)
+		}
 	}
 }
 

@@ -87,7 +87,7 @@ const defaultConfigPath = "orchestrator.yaml"
 const runsBaseDir = ".orchestrator/runs"
 
 const usage = `usage: orchestrator [--config path] [--mode plan|manual|accept-edits|auto] [--claude-auth auto|api|login] [--codex-auth auto|api|login] [--output json] [--verbose] ` +
-	`<version|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
+	`<version|init [--test-command "<cmd>"] [--stdout]|doctor [--network]|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
 	"\n(orchestrator --help lists the commands, the run modes and every flag)"
 
 // Run parses args and dispatches to the requested subcommand. It never calls
@@ -134,6 +134,7 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	}
 	storyPlanCmd := storySub == "plan"
 	storyRunCmd := storySub == "run"
+	doctorCmd := rest[0] == "doctor" || rest[0] == "validate"
 	if cli.jiraRef != "" && rest[0] != "run" && rest[0] != "review" && !storyPlanCmd {
 		return &apperr.ConfigError{Msg: "--jira is only valid with run and story plan"}
 	}
@@ -159,8 +160,14 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	if len(cli.stages) > 0 && rest[0] != "run" {
 		return &apperr.ConfigError{Msg: "--stage is only valid with run"}
 	}
-	if cli.storyNoPush && rest[0] != "validate" {
-		return &apperr.ConfigError{Msg: "--story-no-push is only valid with validate"}
+	if cli.storyNoPush && !doctorCmd {
+		return &apperr.ConfigError{Msg: "--story-no-push is only valid with doctor (validate)"}
+	}
+	if cli.network && !doctorCmd {
+		return &apperr.ConfigError{Msg: "--network is only valid with doctor (validate)"}
+	}
+	if (cli.testCommand != "" || cli.toStdout) && rest[0] != "init" {
+		return &apperr.ConfigError{Msg: "--test-command and --stdout are only valid with init"}
 	}
 	if cli.allowRedTests && rest[0] != "run" && rest[0] != "revise" {
 		return &apperr.ConfigError{Msg: "--allow-red-tests is only valid with run and revise"}
@@ -168,11 +175,11 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	if cli.isolation != "" && rest[0] != "run" {
 		return &apperr.ConfigError{Msg: "--" + cli.isolation + " is only valid with run"}
 	}
-	if cli.claudeAuth != "" && rest[0] != "run" && rest[0] != "resume" && rest[0] != "review" && rest[0] != "revise" && rest[0] != "validate" && rest[0] != "jira" && !storyRunCmd {
-		return &apperr.ConfigError{Msg: "--claude-auth is only valid with run, resume, review, revise, validate, story run and jira listen"}
+	if cli.claudeAuth != "" && rest[0] != "run" && rest[0] != "resume" && rest[0] != "review" && rest[0] != "revise" && !doctorCmd && rest[0] != "jira" && !storyRunCmd {
+		return &apperr.ConfigError{Msg: "--claude-auth is only valid with run, resume, review, revise, doctor (validate), story run and jira listen"}
 	}
-	if cli.codexAuth != "" && rest[0] != "run" && rest[0] != "resume" && rest[0] != "review" && rest[0] != "revise" && rest[0] != "validate" && rest[0] != "jira" && !storyRunCmd {
-		return &apperr.ConfigError{Msg: "--codex-auth is only valid with run, resume, review, revise, validate, story run and jira listen"}
+	if cli.codexAuth != "" && rest[0] != "run" && rest[0] != "resume" && rest[0] != "review" && rest[0] != "revise" && !doctorCmd && rest[0] != "jira" && !storyRunCmd {
+		return &apperr.ConfigError{Msg: "--codex-auth is only valid with run, resume, review, revise, doctor (validate), story run and jira listen"}
 	}
 	if cli.storyTaskFile != "" {
 		if err := checkStoryTaskFlags(cli, rest); err != nil {
@@ -184,8 +191,13 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	case "version":
 		fmt.Fprintf(stdout, "orchestrator version %s\n", Version)
 		return nil
-	case "validate":
-		return runValidate(ctx, cli.configPath, cli.claudeAuth, cli.codexAuth, !cli.storyNoPush, stdout, stderr)
+	case "init":
+		if len(rest) > 1 {
+			return &apperr.ConfigError{Msg: `usage: orchestrator [--config path] init [--test-command "<cmd>"] [--stdout]`}
+		}
+		return runInit(cli.configPath, cli.testCommand, cli.toStdout, stdout, stderr)
+	case "doctor", "validate":
+		return runDoctor(ctx, cli.configPath, cli.claudeAuth, cli.codexAuth, !cli.storyNoPush, cli.network, stdout)
 	case "run":
 		// With --jira the ticket is the task, and any text is the operator's notes on it.
 		if cli.jiraRef == "" && cli.storyTaskFile == "" && len(rest) < 2 {
@@ -490,6 +502,11 @@ type cliArgs struct {
 	// storyNoPush is the hidden validate --story-no-push: story run checks a service of a story
 	// with story.push: false, which needs no remote (specs/delivery-push §3).
 	storyNoPush bool
+	// network is doctor --network: reach Jira and GitLab with the configured credentials.
+	network bool
+	// testCommand and toStdout are init's --test-command and --stdout.
+	testCommand string
+	toStdout    bool
 	// stages are the --stage values, parsed, in the order given (specs/stage-select/SPEC.md
 	// §4); empty means the decision layer chooses.
 	stages []domain.Stage
@@ -704,6 +721,18 @@ func parseArgs(args []string) (cliArgs, error) {
 			cli.allowRedTests = true
 		case arg == "--story-no-push":
 			cli.storyNoPush = true
+		case arg == "--network":
+			cli.network = true
+		case arg == "--stdout":
+			cli.toStdout = true
+		case arg == "--test-command" || strings.HasPrefix(arg, "--test-command="):
+			v, err := value(&i, "--test-command")
+			if err != nil {
+				return cliArgs{}, err
+			}
+			if cli.testCommand = v; strings.TrimSpace(v) == "" {
+				return cliArgs{}, fmt.Errorf("--test-command requires a command")
+			}
 		case arg == "--inplace" || arg == "--worktree":
 			mode := strings.TrimPrefix(arg, "--")
 			if cli.isolation != "" && cli.isolation != mode {
@@ -724,105 +753,22 @@ func parseArgs(args []string) (cliArgs, error) {
 // sandboxProbeTimeout bounds the one bwrap run that checks the host can sandbox tests.
 const sandboxProbeTimeout = 10 * time.Second
 
-// loadAndValidateConfig runs the whole fail-fast chain (MVP.md §7): Load -> Validate ->
-// (register the credential variables to scrub) -> ValidateDependencies (-> the sandbox probe, with test.sandbox: bwrap) ->
-// ValidateAuthorities. ResolveClaudeAuth runs right after ValidateDependencies. The registry is only asked what its
-// adapters can enforce; constructing it makes no calls. depOpts chooses the optional
-// dependency checks from the loaded config (see config.DependencyOptions).
+// loadAndValidateConfig runs the whole fail-fast chain (MVP.md §7, configChecks): the first
+// failure returns and nothing after it runs. depOpts chooses the optional dependency checks
+// from the loaded config (see config.DependencyOptions).
 func loadAndValidateConfig(configPath, claudeAuthFlag, codexAuthFlag string, registry *provider.Registry, executor execution.ProcessExecutor, reporter *logging.ConsoleReporter, depOpts func(config.Config) config.DependencyOptions) (config.Config, map[string]domain.ProviderCLI, config.OrgSource, domain.ClaudeAuth, domain.CodexAuth, error) {
 	reporter.ValidatingConfig()
-	fail := func(err error) (config.Config, map[string]domain.ProviderCLI, config.OrgSource, domain.ClaudeAuth, domain.CodexAuth, error) {
+	c := &chain{configPath: configPath, claudeAuthFlag: claudeAuthFlag, codexAuthFlag: codexAuthFlag,
+		registry: registry, executor: executor, depOpts: depOpts, unverified: reporter.ProviderCLIUnverified}
+	if _, err := walkChecks(context.Background(), c, configChecks(), true); err != nil {
 		return config.Config{}, nil, config.OrgSource{}, domain.ClaudeAuth{}, domain.CodexAuth{}, err
 	}
-
-	// The org layer is merged inside the Load step (specs/governance/SPEC.md §6.3), so every
-	// check below sees the merged config.
-	orgPath, _ := config.FindOrgConfig(orgConfigEtcPath, os.Getenv)
-	cfg, org, err := config.LoadLayered(configPath, orgPath)
-	if err != nil {
-		return fail(err)
-	}
-	if err := config.Validate(cfg); err != nil {
-		return fail(err)
-	}
-	// From here on no child process - the sandbox probe included - inherits a variable
-	// the config names as a credential (specs/jira/SPEC.md §12).
-	execution.ScrubCredentials(cfg.CredentialEnvNames()...)
-	// What the test command may inherit beyond the default allowlist (test.env_pass).
-	execution.AllowTestEnv(cfg.Test.EnvPass...)
-	// A provider on the API transport gets its HTTP client before anything asks the registry
-	// (specs/api-transport/SPEC.md §3): the cost check below already needs its prices.
-	registerAPIClients(registry, cfg)
-	opts := depOpts(cfg)
-	opts.Cost = registry
-	if err := config.ValidateDependencies(cfg, config.ExecDependencyChecker{}, opts); err != nil {
-		return fail(err)
-	}
-	// The credential mode of the claude CLI (specs/claude-auth/SPEC.md §4): decided here, so a
-	// bad api setup stops everything before any call. The key itself is not read here.
-	auth, notices, err := config.ResolveClaudeAuth(cfg, claudeAuthFlag, os.LookupEnv)
-	if err != nil {
-		return fail(err)
-	}
-	var codexAuth domain.CodexAuth
-	var codexNotices []string
-	codexConfigured := codexAuthFlag != "" || cfg.Providers.Codex.Auth != "" || cfg.Providers.Codex.APIKeyEnv != "" || slices.Contains(config.ProvidersInUse(cfg), string(provider.Codex))
-	if codexConfigured {
-		codexAuth, codexNotices, err = config.ResolveCodexAuth(cfg, codexAuthFlag, os.LookupEnv)
-		if err != nil {
-			return fail(err)
-		}
-	}
-	// The adapter learns the mode before anything runs claude - the version probe below
-	// included, which gets the same environment as a call (SPEC §7).
-	apiEnv := cfg.Providers.Claude.APIEnv
-	ignored, err := applyClaudeAuth(registry, auth, apiEnv, os.LookupEnv)
-	if err != nil {
-		return fail(err)
-	}
-	var envLine string
-	if cfg.Providers.Claude.UsesAPI() {
-		notices = append(notices, "claude calls go to the Messages API at "+apiHost(cfg.Providers.Claude.BaseURL, anthropic.DefaultBaseURL)+" (transport: api)")
-	} else {
-		var envNotices []string
-		envLine, envNotices = claudeEnvReport(&auth, apiEnv, ignored, os.LookupEnv)
-		notices = append(notices, envNotices...)
-	}
-	if codexConfigured {
-		if err := applyCodexAuth(registry, codexAuth, os.LookupEnv); err != nil {
-			return fail(err)
-		}
-	}
-	notices = append(notices, registerSkills(registry, cfg, os.UserHomeDir)...)
-	// A host that cannot sandbox (e.g. AppArmor blocking bwrap's user namespaces) must fail
-	// here, not at the first test step after the AI calls.
-	if cfg.Test.Sandboxed() {
-		probeCtx, cancel := context.WithTimeout(context.Background(), sandboxProbeTimeout)
-		err := testexec.Probe(probeCtx, executor)
-		cancel()
-		if err != nil {
-			return fail(err)
-		}
-	}
-	// Authority does not depend on the run mode (specs/permissions/SPEC.md §5.2), so this
-	// single check, before the mode is even known, is complete.
-	if err := config.ValidateAuthorities(cfg, registry); err != nil {
-		return fail(err)
-	}
-
-	// The last check of the chain: it runs each routed CLI once (--version), which is
-	// not an AI call, and only after everything that needs no process at all.
-	clis, err := checkProviderCLIs(context.Background(), cfg, registry, reporter)
-	if err != nil {
-		return fail(err)
-	}
-
 	reporter.ConfigValid()
-	reporter.ClaudeAuth(auth.Line(), envLine, notices)
-	if codexConfigured {
-		reporter.CodexAuth(codexAuth.Line(), codexNotices)
+	reporter.ClaudeAuth(c.auth.Line(), c.envLine, c.notices)
+	if c.codexConfigured {
+		reporter.CodexAuth(c.codexAuth.Line(), c.codexNotices)
 	}
-	return cfg, clis, org, auth, codexAuth, nil
+	return c.cfg, c.clis, c.org, c.auth, c.codexAuth, nil
 }
 
 // applyCodexAuth hands the resolved mode to the Codex adapter. In API mode the key is read
@@ -994,7 +940,7 @@ func orgChangeWarning(started, now *domain.OrgConfigRef) string {
 // VersionVerifier) for its CLI version (specs/hardening/SPEC.md §7.2). A version outside
 // the verified range is refused unless security.allow_unverified_cli is set, in which
 // case it is warned about and recorded; a CLI that cannot be run is refused regardless.
-func checkProviderCLIs(ctx context.Context, cfg config.Config, registry *provider.Registry, reporter *logging.ConsoleReporter) (map[string]domain.ProviderCLI, error) {
+func checkProviderCLIs(ctx context.Context, cfg config.Config, registry *provider.Registry, unverified func(id, version, verifiedRange string)) (map[string]domain.ProviderCLI, error) {
 	found := map[string]domain.ProviderCLI{}
 	for _, id := range config.ProvidersInUse(cfg) {
 		client, err := registry.Resolve(id)
@@ -1025,7 +971,7 @@ func checkProviderCLIs(ctx context.Context, cfg config.Config, registry *provide
 				id, version, verifier.VerifiedRange()), nil)
 		}
 		if !verified {
-			reporter.ProviderCLIUnverified(id, version, verifier.VerifiedRange())
+			unverified(id, version, verifier.VerifiedRange())
 		}
 		found[id] = domain.ProviderCLI{Version: version, Verified: verified}
 	}
@@ -1163,47 +1109,6 @@ func newRegistry(executor execution.ProcessExecutor) *provider.Registry {
 // noJiraDependencies is the dependency check of a command that does not fetch a ticket:
 // a jira section's variables are not its concern (specs/jira/SPEC.md §7.2).
 func noJiraDependencies(config.Config) config.DependencyOptions { return config.DependencyOptions{} }
-
-// runValidate checks the Jira variables whenever the section is present, so validate
-// answers "would run --jira work here?", and asks Jev whether it serves decision.model.
-func runValidate(ctx context.Context, configPath, claudeAuthFlag, codexAuthFlag string, push bool, stdout, stderr io.Writer) error {
-	executor := execution.NewOSProcessExecutor()
-	reporter := logging.NewTerminalReporter(stdout)
-	registry := newRegistry(executor)
-	cfg, clis, org, _, _, err := loadAndValidateConfig(configPath, claudeAuthFlag, codexAuthFlag, registry, executor, reporter,
-		func(cfg config.Config) config.DependencyOptions {
-			return config.DependencyOptions{Jira: cfg.Jira != nil, Listener: cfg.Listener != nil, GitLab: cfg.GitLab != nil && cfg.GitLab.APITokenEnv != ""}
-		})
-	if err != nil {
-		return err
-	}
-	reporter.OrgConfig(org.Path)
-	if cfg.Listener != nil {
-		reporter.ConfigSection(fmt.Sprintf("listener: %s every %s, services in %s",
-			strings.Join(cfg.Listener.Query.Projects, ", "), cfg.Listener.PollInterval, cfg.Listener.ServicesDir))
-	}
-	if cfg.GitLab != nil {
-		reporter.ConfigSection(fmt.Sprintf("gitlab: %s, clones from %s", cfg.GitLab.BaseURL,
-			strings.Join(cfg.GitLab.AllowedGroups, ", ")))
-	}
-	for _, id := range config.ProvidersInUse(cfg) {
-		cli, ok := clis[id]
-		switch {
-		case ok && cli.Transport == domain.TransportAPI:
-			reporter.ConfigSection(fmt.Sprintf("%s: transport api, %s serves every routed model", id, cli.Endpoint))
-		case ok:
-			reporter.ProviderCLIVersion(id, cli.Version, providerCLIRange(registry, id), cli.Verified)
-		}
-	}
-	if err := checkValidateDelivery(ctx, cfg, push, executor); err != nil {
-		return err
-	}
-	checked, err := checkJevModel(ctx, cfg, stderr)
-	if checked {
-		reporter.JevModelServed(cfg.Decision.Model)
-	}
-	return err
-}
 
 // decisionsReport compares the two complexity questions over every decision.json under
 // the runs directory (TASKS.md T18, reduced). It needs no configuration: it reads only

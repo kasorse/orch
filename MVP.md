@@ -653,7 +653,8 @@ remedy: route review to a provider that supports it: claude (actions.review.prov
 
 Gemini currently supports no authority (its flags are unverified, §38), so routes to it fail
 here even when its executable is installed. Codex routes requiring `none` or `web` fail for
-the same check. `orchestrator validate` runs the same chain.
+the same check. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
+without stopping at the first failure (§55.1).
 
 ### Claude credential resolution
 
@@ -690,8 +691,8 @@ retries as the decision rounds). `decision.model` passes when it is listed or is
 version (`^jev-\d+\.\d+\.\d+$`, which Jev accepts but does not list); otherwise the run
 stops with a `ConfigError` (exit 2) naming the models Jev serves. `run` asks before the
 repository is opened and before any Jira request, translation or decision round, so a
-failure creates no run; `run --stage` and `resume` never ask, and `validate` asks and
-prints `✓ jev serves <model>`.
+failure creates no run; `run --stage` and `resume` never ask, and `doctor` asks and
+prints `jev serves <model>`.
 
 A rejected key (401/403) and a cancellation always stop. Any other failure to check - Jev
 unreachable, overloaded, or answering in an unexpected shape - stops the run with
@@ -2671,15 +2672,16 @@ REST API
 IDE plugin
 GitHub integration; GitLab beyond clone, fetch and the push of the run's branch, which opens
   one merge request (§50.6), and, for `orchestrator revise` and the listener's Epic catalog only,
-  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13), with
+  a read-only API client (GET, a token whose scopes are read-only, §54.3, §51.13; `doctor
+  --network` reads that token's own record, §55.1), with
   `listener.review` the notes the listener writes in the threads of a merge request it opened
   (§51.16; nothing else is written through the API: no resolve, no approval, no merge) and, for revise,
   the fast-forward push to an open merge request's
   branch (§54); a token otherwise only for the git credential helper of the listener (§51.6,
   §50.13); Jira beyond reading one issue for `run --jira` (§39), the child
   issues of an approved story (§48.7), a comment and a transition after a merge request
-  (§39.12), and, for `jira listen` only (§51), a JQL search (with the issues' links), reading
-  comments and `/myself`, comments and transitions without a merge request, and with
+  (§39.12), `/myself` for `doctor --network` (§55.1), and, for `jira listen` only (§51), a JQL
+  search (with the issues' links), reading comments and `/myself`, comments and transitions without a merge request, and with
   `listener.story` an Epic's children and their "is blocked by" links (§51.13; no other links,
   no worklogs)
 the listener as a library beyond `Listen` and `Embedded` (§53): no `Source` interface for Slack
@@ -2960,7 +2962,7 @@ Produce:
 working Go source code
 go.mod / go.sum
 example configuration
-README with setup and usage
+README (a quickstart) and docs/ with setup and usage
 unit tests
 integration tests
 ```
@@ -2971,12 +2973,12 @@ Include an example config such as:
 orchestrator.example.yaml
 ```
 
-README must explain:
+The README and `docs/` (§55.3) must explain:
 
 1. prerequisites;
 2. how Claude/Codex/Gemini CLI discovery works;
 3. how to configure providers per action;
-4. how to run `validate`;
+4. how to run `init` and `doctor`;
 5. how to run a task;
 6. where Run artifacts are stored;
 7. MVP limitations.
@@ -6616,7 +6618,7 @@ is killed by `CommandContext`, the engine persists the step as cut off), and the
 for the call to return: there is no child to wait for, and `childWaitDelay` no longer applies to
 the listener (it stays `story run`'s). The state is saved; the ticket stays in `start` and is
 resumed on restart, by `resumeRun`. The container's stop timeout must exceed the time a step
-takes to end after the cancel (README). Exit 2, after saving the state and putting a
+takes to end after the cancel (`docs/jira.md`). Exit 2, after saving the state and putting a
 claimed-but-not-run ticket back to `retry`: Jira 401 on any call, `failure_kind: auth` from a
 run, a clone that git says was refused for authentication.
 
@@ -7482,3 +7484,99 @@ than `gitlab.base_url`, GitHub; a key guessed from a merge request title; the Ji
 The live check (a real ticket on Jira Cloud and a real merge request on gitlab.com) is the
 operator's gate, recorded in `specs/revise/README.md`.
 
+---
+
+# 55. Onboarding
+
+Design record: `specs/onboarding/`.
+
+## 55.1 `orchestrator doctor`
+
+`orchestrator doctor` checks everything a run would check before its first call, and reports
+every check at once; `orchestrator validate` is the same command, kept for `story run` (which
+checks each service with it and reads only the exit code), CI and scripts. It runs nothing: no
+model call, no decision round, no run directory.
+
+The checks are the steps of the fail-fast chain (§7) between the doctor's own, in this order:
+
+| check | what | needs |
+|---|---|---|
+| `git` | `git --version`, then whether the working directory is inside a repository: without git it fails, outside a repository (or one git refuses, such as another user's) it warns with git's own message | — |
+| `config` | `config.LoadLayered` (the org layer included) and `config.Validate` (a missing file names `orchestrator init`, for every command); then the credential variables are registered to scrub and the API clients are built | — |
+| `dependencies` | `config.ValidateDependencies`: executables, the Jev key, the sandbox's `bwrap` and binds, the budget, Jira and GitLab variables (whenever their section is present) | config |
+| `auth` | the claude credential mode (§46), and codex's when it is configured | config |
+| `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
+| `authorities` | `config.ValidateAuthorities` (§38) | config |
+| `provider CLIs` | each routed CLI's `--version` against its verified range (§41.4), or the API transport's model check (§52) | dependencies, auth |
+| `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote; outside a repository the remote is not checked, and the line says so | config |
+| `jev model` | with a real Jev, `GET /v1/models` (§7); with `on_failure: ask` an unreachable Jev is a warning | config |
+| `runs ignored` | `git check-ignore -q .orchestrator/runs/` (the slash: before the first run the directory does not exist, and a directory-only pattern must still match): a warning when git does not ignore it (a run's logs and prompts could be committed); `init` does not edit `.gitignore` | git |
+| `jira` | `--network` and a `jira:` section: `GET /myself` with the configured credentials (§51); a refusal names the variables, never a value | dependencies |
+| `gitlab` | `--network` and `gitlab.api_token_env`: the token's own record, active, not revoked and read-only, as `revise` and the listener require (§54.3) | dependencies |
+
+Without `--network` the doctor reaches no server but Jev; `jira` and `gitlab` are then not
+checks at all. `--network` is refused with any other command.
+
+One line per check: `ok`, `warn`, `fail` or `skip`, the check's name, and its text; a failure's
+text is the error's own message, unchanged, its further lines indented. A check whose
+prerequisite failed (or was skipped) is `skip` and names the failure at its root. A check that
+does not apply (decided before its prerequisites, so it is never a `skip`) (no real Jev, no routed CLI, no repository for `runs ignored`, no section for
+`jira` or `gitlab`) prints nothing. The last line counts the failures and
+warnings. The exit code is the first failure's (2 for every config and dependency error); a
+warning never changes it; the error the command returns says only how many checks failed, since
+each was printed already.
+
+There is one chain: `loadAndValidateConfig` walks the steps (`configChecks`, `internal/app/
+chain.go`) stopping at the first failure, and the doctor walks the same list without stopping
+(`walkChecks`). The order and the points where credentials are scrubbed cannot drift between the
+two; a test asserts that the run's walk calls nothing after the first failure.
+
+## 55.2 `orchestrator init`
+
+```
+orchestrator [--config path] init [--test-command "<cmd>"] [--stdout]
+```
+
+`init` writes `orchestrator.yaml` (or `--config`) for the repository in the working directory. It
+asks nothing, makes no model call and no request, and starts no process: `internal/scaffold`
+reads the root's files (`Detect`, no recursion) and renders the config (`Render`, pure: the
+stacks, the version, the date and the OS in, bytes out). An existing file is refused (exit 2)
+before anything is read, and the file is created with `O_EXCL`, so it is never overwritten;
+`--stdout` prints the config and writes nothing. `.gitignore` is never edited (§55.1 warns).
+
+| file at the root | test | checks | sandbox binds (only those that exist) | `worktree.setup` |
+|---|---|---|---|---|
+| `go.mod` | `go test ./...` | `go build ./...`, `go vet ./...` | ro `$GOMODCACHE` else `$GOPATH/pkg/mod` else `~/go/pkg/mod`; rw `$GOCACHE` else the user cache's `go-build` | — |
+| `package.json` (pnpm, yarn or bun from the lockfile, else npm) | `<pm> test` with `scripts.test` | `<pm> run build`, `lint`, `typecheck` that exist | — | `npm ci`, `pnpm/yarn/bun install --frozen-lockfile` |
+| `pyproject.toml` (`uv.lock`, `poetry.lock`) | `uv run pytest` / `poetry run pytest` / `python -m pytest` | — | — | `uv sync` / `poetry install` / — |
+| `Cargo.toml` | `cargo test` | `cargo build` | ro `$CARGO_HOME/registry` else `~/.cargo/registry` | — |
+| `pom.xml` (`mvnw`) | `./mvnw -B test` / `mvn -B test` | — | ro `~/.m2/repository` | — |
+
+Several stacks: the test commands are joined with ` && ` in this order, a check is named
+`<stack>-<name>`, the setups are joined with ` && `. `--test-command` replaces the detected command
+and keeps the checks; with no test command found and none given, `init` refuses and names the
+files it looked for.
+
+The rest is every section `config.Validate` requires, with `orchestrator.example.yaml`'s values
+except the decision: `decision.provider: claude`, `model: sonnet` (no Jev key needed). The policy's
+thresholds are the raw ones (presets are TODO P3). `test.sandbox` is `bwrap` on Linux and `none`
+elsewhere, with a comment naming the risk and the binds commented out. The protected paths are the
+example's list, whether those files exist or not. A header names the version, the date and the
+files the stacks came from; each detected value carries `# from <file>`. After writing, `init`
+prints the stacks, the values to check (the test command, each bind, the setup) and the next step,
+`orchestrator doctor`, which it does not run. Each case has a golden file
+(`internal/scaffold/testdata/`) that passes `config.Load` and `config.Validate`.
+
+## 55.3 The user documentation
+
+`README.md` is one page: what the orchestrator is, the install, `init`, `doctor` and the first
+`run`, where a run's files are, and links. The reference is `docs/`, one file per subject:
+`usage.md` (prerequisites, how a workflow is decided, the commands, modes, stage select, resume,
+`review`, `revise`, the limitations), `configuration.md` (every section, governance, the claude and
+codex credentials), `security.md`, `delivery.md`, `jira.md` (`run --jira`, the story, the
+listener), `ci.md`, `api-transport.md`, `artifacts.md` (run artifacts, reading a failure) and
+`testing.md` (developing the orchestrator). `docs/security.md` opens with the threat model: what is
+protected, from whom, each guarantee with its mechanism, its section here and its live check
+(`test/security`), and what is not guaranteed. MVP.md and `specs/` stay the internal design
+record. `test/docs` checks that every relative link in the repository's markdown names a file that
+exists and an anchor that is a heading of it.

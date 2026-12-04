@@ -197,7 +197,7 @@ func TestRun_ListenerTaskIsRefused(t *testing.T) {
 // os.Getwd or os.Chdir in them would work on the wrong repository. Only the entry that hands the
 // directory down (workingDir) and the commands that read "this repository" themselves may call them.
 func TestRunPathsReadNoWorkingDirectory(t *testing.T) {
-	ownCwd := map[string]bool{"review.go": true, "story_plan.go": true, "clean.go": true, "validate.go": true}
+	ownCwd := map[string]bool{"review.go": true, "story_plan.go": true, "clean.go": true, "validate.go": true, "init.go": true}
 	files, err := filepath.Glob("*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("no source files: %v", err)

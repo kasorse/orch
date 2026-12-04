@@ -116,7 +116,7 @@ func TestScenario21_ValidateReportsTheModel(t *testing.T) {
 
 	stdout, stderr, err := runOrchestrator(t, repoDir, jevConfig(t, j), "validate")
 	mustSucceed(t, stdout, stderr, err)
-	if !strings.Contains(stdout, "✓ jev serves jev-1.13.0") {
+	if !strings.Contains(stdout, "jev serves jev-1.13.0") {
 		t.Errorf("validate must report the model:\n%s", stdout)
 	}
 	if j.ModelRequests() != 1 || len(j.Bodies()) != 0 {

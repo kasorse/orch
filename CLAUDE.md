@@ -61,6 +61,10 @@ from the target by Go, the read-only GitLab client `internal/gitlab`, the update
 merge request's branch or a new merge request for a merged one, the review over the whole merge
 request, `Update <date>` appended to the ticket's description after the push): MVP.md §54 (with
 §30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`;
+onboarding - `orchestrator doctor` (`validate` its synonym): every check of the fail-fast chain
+reported at once; `orchestrator init` (`internal/scaffold`, standard library only): a config for the
+repository's stack, never overwriting one; the user documentation (a one-page `README.md`, the
+reference in `docs/`, links checked by `test/docs`): MVP.md §55, with its design record in `specs/onboarding/`;
 the review loop (`listener.review`: the listener answers the review threads of a merge request it
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
 record in `specs/review-loop/`.
@@ -219,6 +223,9 @@ and review), without it, as the last read-only step, it writes the answer.
   outside it only `security.allow_unverified_cli: true` lets a run go on, recorded and
   warned). A missing executable for an action used later
   (e.g. Codex for `review`) must fail `orchestrator run` before anything is called.
+  `orchestrator doctor` (`validate` is its synonym, MVP.md §55.1) walks the same steps
+  (`configChecks`, `internal/app/chain.go`) without stopping at the first failure; every other
+  command stops there: keep one list for both.
   `config.Load` parses a version-2 file strictly (unknown keys are an error); a key the
   validator rejects with its own message (a literal secret) must be declared in the schema.
 - **Least authority, fixed in Go, fail closed** (MVP.md §38, `specs/permissions/`). Every
@@ -544,10 +551,10 @@ API/IDE plugin, no GitHub integration and for GitLab only git's clone, fetch and
 a merge request, and for `orchestrator revise`, the listener's Epic catalog and the pipeline of a merge request the
 listener opened (`listener.pipeline`, MVP.md §51.15: no job retry) and the threads of such a merge request with the
 one write of a note in them (`listener.review`, MVP.md §51.16: no resolve, no approval, no merge) only a read-only API
-client (GET, a read-only token, MVP.md §54.3, §51.13) and the fast-forward push to an open merge request's branch (a write token only for the
+client (GET, a read-only token, MVP.md §54.3, §51.13; `doctor --network` reads that token's own record, MVP.md §55.1) and the fast-forward push to an open merge request's branch (a write token only for the
 listener's git credential helper, MVP.md §50.13),
 no Jira beyond reading one issue, creating the child issues of an approved story, the comment and
-transition after a merge request and, for `jira listen` only, a JQL search (with the issues' links),
+transition after a merge request, `/myself` for `doctor --network` and, for `jira listen` only, a JQL search (with the issues' links),
 comments, `/myself`, comments and transitions without a merge request, and with `listener.story` an
 Epic's children and their "is blocked by" links (no other links, no worklogs), the listener as a library only
 as `Listen` and `Embedded` (MVP.md §53: no `Source` interface for Slack or another origin of tasks, one
@@ -559,7 +566,7 @@ user-defined workflow language. Don't add abstractions only useful for these.
 ## Tasks from `specs/*/tasks`
 
 When you cut a specification into tasks, each task updates the documentation its own change makes
-out of date - its sections of MVP.md, CLAUDE.md, README.md, `orchestrator.example.yaml` - in the
+out of date - its sections of MVP.md, CLAUDE.md, README.md and `docs/`, `orchestrator.example.yaml` - in the
 same task. Do not leave the documentation to a closing task: one task editing MVP.md in a dozen
 places reads it piece by piece with a context that grows every turn (specs/clarify CL08: 20
 minutes, 94 edits of MVP.md). A closing task may still add what only exists once every task is

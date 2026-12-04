@@ -387,24 +387,31 @@ func TestAnnouncementHelpers(t *testing.T) {
 	}
 }
 
-func TestOrgConfig_PrintsTheSourceOrNone(t *testing.T) {
-	var buf bytes.Buffer
-	r := NewConsoleReporter(&buf)
-
-	r.OrgConfig("/etc/orchestrator/org.yaml")
-	r.OrgConfig("")
-
-	want := "✓ org config: /etc/orchestrator/org.yaml\n✓ org config: none\n"
-	if buf.String() != want {
-		t.Errorf("got %q, want %q", buf.String(), want)
-	}
-}
-
 func TestDirtyRepoWarning_PrintsExactText(t *testing.T) {
 	var buf bytes.Buffer
 	DirtyRepoWarning(&buf)
 
 	want := "Warning: repository contains uncommitted changes.\nExisting changes will not be reverted.\n"
+	if buf.String() != want {
+		t.Errorf("got %q, want %q", buf.String(), want)
+	}
+}
+
+func TestCheck_PrintsTheDoctorLines(t *testing.T) {
+	var buf bytes.Buffer
+	r := NewConsoleReporter(&buf)
+
+	r.Check(CheckOK, "config", "orchestrator.yaml, org config: none")
+	r.Check(CheckFail, "sandbox", "bwrap failed:\n\n  detail")
+	r.Check(CheckSkip, "provider CLIs", "needs: auth")
+	r.ChecksDone(3, 1, 0)
+
+	want := "ok    config         orchestrator.yaml, org config: none\n" +
+		"fail  sandbox        bwrap failed:\n" +
+		"\n" +
+		"                       detail\n" +
+		"skip  provider CLIs  needs: auth\n" +
+		"\n1 of 3 checks failed, 0 warned\n"
 	if buf.String() != want {
 		t.Errorf("got %q, want %q", buf.String(), want)
 	}

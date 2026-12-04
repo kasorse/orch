@@ -10,6 +10,8 @@ Usage:
   orchestrator [global flags] <command> [command flags] [arguments]
 
 Commands:
+  init                         write a starting orchestrator.yaml for this repository's stack
+                               (--test-command "<cmd>" when none is found, --stdout to print it)
   run "<task>"                 decide the workflow for the task and run it
   run --jira <KEY|URL> ["notes"]
                                take the task from a Jira ticket
@@ -23,7 +25,9 @@ Commands:
   story run <spec-dir>         run the tasks of a story spec, each its own run
   story status <spec-dir>      show the state of a story's tasks
   jira listen                  poll Jira for tickets labelled ai-run and run them one at a time
-  validate                     check the config, the provider CLIs and the credentials; runs nothing
+  doctor [--network]           check the config, the host, the provider CLIs and the credentials,
+                               every check at once; runs nothing (validate is the same command);
+                               --network also signs in to Jira and GitLab
   runs report                  what the runs cost and how they ended
   runs clean                   remove old run worktrees, or the run directories this version cannot read
   decisions report             compare the two complexity questions over past decisions
@@ -92,5 +96,5 @@ decisions calibrate:
   --simple-max-hard <F>        the share of hard runs the simple level may hold (default 0.2)
 
 Exit codes: 0 done, 1 unexpected error, 2 config or usage, 3 provider failed, 4 workflow failed
-or a limit stopped it, 5 cancelled, 6 completed but needs a person. More: README.md, MVP.md.
+or a limit stopped it, 5 cancelled, 6 completed but needs a person. More: README.md and docs/.
 `

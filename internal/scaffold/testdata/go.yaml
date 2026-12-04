@@ -1,0 +1,93 @@
+# Written by orchestrator init v0.0.0-test on 2026-12-03 from go.mod.
+# Check the test command and the binds, then run `orchestrator doctor`. Every key is
+# explained in orchestrator.example.yaml and docs/configuration.md.
+
+version: 2
+
+# The workflow is decided by a CLI model answering the decision questions (no Jev key needed).
+decision:
+  provider: claude
+  model: sonnet
+  timeout: 120s
+  complexity:
+    primary: choice
+    shadow: true
+  on_failure: ask
+
+translation:
+  provider: claude
+  model: haiku
+  timeout: 60s
+
+clarify:
+  enabled: true
+  provider: claude
+  model: sonnet
+  timeout: 120s
+  docs: ["**/*.md"]
+  max_bytes: 16384
+  max_rounds: 2
+
+policy:
+  context_depth:
+    project_threshold: 0.5
+  clarify:
+    threshold: 0.80
+  complexity:
+    cuts: {medium: 1.24, complex: 1.48}
+  stages:
+    thresholds: {research: 0.81, development: 0.81}
+    force:
+      medium: [investigation, review]
+      complex: [investigation, review]
+
+context:
+  max_files: 20
+  max_bytes: 24576
+  extra_deny: []
+
+actions:
+  research:
+    provider: claude
+    model: sonnet
+    effort: medium
+  investigate:
+    provider: claude
+    model: sonnet
+  implement:
+    provider: claude
+    model: opus
+  review:
+    provider: claude
+    model: sonnet
+    timeout: 20m
+
+test:
+  command: "go test ./..."  # from go.mod
+  sandbox: bwrap
+  ro_binds:
+    - "~/go/pkg/mod"  # from go.mod
+  rw_binds:
+    - "~/.cache/go-build"  # from go.mod
+
+checks:
+  - {name: build, command: "go build ./..."}  # from go.mod
+  - {name: vet, command: "go vet ./..."}  # from go.mod
+
+limits:
+  max_steps: 12
+  max_fix_iterations: 2
+
+execution:
+  timeout: 15m
+  rate_limit_wait: 5m
+
+security:
+  require_clean_worktree: true
+  protected_paths:
+    - .claude/**
+    - .mcp.json
+    - .github/workflows/**
+    - .gitlab-ci.yml
+    - .envrc
+    - .vscode/**

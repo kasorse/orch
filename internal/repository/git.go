@@ -45,7 +45,11 @@ func Open(ctx context.Context, dir string, executor execution.ProcessExecutor) (
 		return nil, &apperr.RepositoryError{Msg: "failed to run git", Err: err}
 	}
 	if result.ExitCode != 0 || strings.TrimSpace(result.Stdout) != "true" {
-		return nil, &apperr.RepositoryError{Msg: dir + " is not a Git repository"}
+		msg := dir + " is not a Git repository"
+		if stderr := strings.TrimSpace(result.Stderr); stderr != "" {
+			msg += ": " + stderr
+		}
+		return nil, &apperr.RepositoryError{Msg: msg}
 	}
 	return repo, nil
 }
