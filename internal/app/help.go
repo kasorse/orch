@@ -96,5 +96,5 @@ decisions calibrate:
   --simple-max-hard <F>        the share of hard runs the simple level may hold (default 0.2)
 
 Exit codes: 0 done, 1 unexpected error, 2 config or usage, 3 provider failed, 4 workflow failed
-or a limit stopped it, 5 cancelled, 6 completed but needs a person. More: README.md, MVP.md.
+or a limit stopped it, 5 cancelled, 6 completed but needs a person. More: README.md and docs/.
 `

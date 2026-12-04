@@ -2962,7 +2962,7 @@ Produce:
 working Go source code
 go.mod / go.sum
 example configuration
-README with setup and usage
+README (a quickstart) and docs/ with setup and usage
 unit tests
 integration tests
 ```
@@ -2973,12 +2973,12 @@ Include an example config such as:
 orchestrator.example.yaml
 ```
 
-README must explain:
+The README and `docs/` (§55.3) must explain:
 
 1. prerequisites;
 2. how Claude/Codex/Gemini CLI discovery works;
 3. how to configure providers per action;
-4. how to run `validate`;
+4. how to run `init` and `doctor`;
 5. how to run a task;
 6. where Run artifacts are stored;
 7. MVP limitations.
@@ -6618,7 +6618,7 @@ is killed by `CommandContext`, the engine persists the step as cut off), and the
 for the call to return: there is no child to wait for, and `childWaitDelay` no longer applies to
 the listener (it stays `story run`'s). The state is saved; the ticket stays in `start` and is
 resumed on restart, by `resumeRun`. The container's stop timeout must exceed the time a step
-takes to end after the cancel (README). Exit 2, after saving the state and putting a
+takes to end after the cancel (`docs/jira.md`). Exit 2, after saving the state and putting a
 claimed-but-not-run ticket back to `retry`: Jira 401 on any call, `failure_kind: auth` from a
 run, a clone that git says was refused for authentication.
 
@@ -7566,3 +7566,17 @@ files the stacks came from; each detected value carries `# from <file>`. After w
 prints the stacks, the values to check (the test command, each bind, the setup) and the next step,
 `orchestrator doctor`, which it does not run. Each case has a golden file
 (`internal/scaffold/testdata/`) that passes `config.Load` and `config.Validate`.
+
+## 55.3 The user documentation
+
+`README.md` is one page: what the orchestrator is, the install, `init`, `doctor` and the first
+`run`, where a run's files are, and links. The reference is `docs/`, one file per subject:
+`usage.md` (prerequisites, how a workflow is decided, the commands, modes, stage select, resume,
+`review`, `revise`, the limitations), `configuration.md` (every section, governance, the claude and
+codex credentials), `security.md`, `delivery.md`, `jira.md` (`run --jira`, the story, the
+listener), `ci.md`, `api-transport.md`, `artifacts.md` (run artifacts, reading a failure) and
+`testing.md` (developing the orchestrator). `docs/security.md` opens with the threat model: what is
+protected, from whom, each guarantee with its mechanism, its section here and its live check
+(`test/security`), and what is not guaranteed. MVP.md and `specs/` stay the internal design
+record. `test/docs` checks that every relative link in the repository's markdown names a file that
+exists and an anchor that is a heading of it.

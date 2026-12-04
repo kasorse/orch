@@ -183,7 +183,7 @@ test:
   # The test command - which executes code the model wrote - runs under bubblewrap:
   # filesystem read-only, repository writable, $HOME hidden, no network (MVP.md §38.3).
   # This is the default and needs bwrap (on Ubuntu 24.04+ also an AppArmor profile for it,
-  # see README). Without bwrap (macOS, a host that cannot sandbox) write `sandbox: none`:
+  # see docs/security.md). Without bwrap (macOS, a host that cannot sandbox) write `sandbox: none`:
   # the tests then reach the network, $HOME and your files, and every run says so.
   sandbox: bwrap
   # Optional, only with actions.implement.verify: what the session's run_tests runs instead of
@@ -312,7 +312,7 @@ security:
 # `orchestrator run --stage <name> [--stage <name> ...] "<task>"` skips the decision section
 # above (MVP.md §40); the config must still be valid, but nothing in it is called.
 
-# Optional: your own Claude extensions inside the steps - off unless listed (README,
+# Optional: your own Claude extensions inside the steps - off unless listed (docs/security.md,
 # "Extensions"). MCP servers keep steps restricted; user_settings loads your plugins, skills
 # and hooks (they run your code with your permissions).
 # extensions:

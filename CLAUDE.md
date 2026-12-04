@@ -63,7 +63,8 @@ request, `Update <date>` appended to the ticket's description after the push): M
 §30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`;
 onboarding - `orchestrator doctor` (`validate` its synonym): every check of the fail-fast chain
 reported at once; `orchestrator init` (`internal/scaffold`, standard library only): a config for the
-repository's stack, never overwriting one: MVP.md §55, with its design record in `specs/onboarding/`;
+repository's stack, never overwriting one; the user documentation (a one-page `README.md`, the
+reference in `docs/`, links checked by `test/docs`): MVP.md §55, with its design record in `specs/onboarding/`;
 the review loop (`listener.review`: the listener answers the review threads of a merge request it
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
 record in `specs/review-loop/`.
@@ -565,7 +566,7 @@ user-defined workflow language. Don't add abstractions only useful for these.
 ## Tasks from `specs/*/tasks`
 
 When you cut a specification into tasks, each task updates the documentation its own change makes
-out of date - its sections of MVP.md, CLAUDE.md, README.md, `orchestrator.example.yaml` - in the
+out of date - its sections of MVP.md, CLAUDE.md, README.md and `docs/`, `orchestrator.example.yaml` - in the
 same task. Do not leave the documentation to a closing task: one task editing MVP.md in a dozen
 places reads it piece by piece with a context that grows every turn (specs/clarify CL08: 20
 minutes, 94 edits of MVP.md). A closing task may still add what only exists once every task is
