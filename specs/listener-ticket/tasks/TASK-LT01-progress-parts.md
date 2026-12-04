@@ -25,3 +25,10 @@ Read `specs/listener-ticket/SPEC.md` first. This task: SPEC §1.1, §1.4, §1.5:
 ## Acceptance
 
 - An older state file loads unchanged; `scripts/check.sh` passes.
+
+## As built (2026-12-04)
+
+Run `5abfdf0a-0bdb-4d99-9723-8421f3e535d3` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/listener-ticket/LT01` on `spec/listener-ticket` @ 84c2ce3, commit 41ec807.
+Cost $1.79. Implementation summary: Add the parts of the listener's progress comment (LT01).
+Conflicts with spec/listener-ticket: none.

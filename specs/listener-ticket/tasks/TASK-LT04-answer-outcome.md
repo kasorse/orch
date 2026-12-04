@@ -25,3 +25,10 @@ Read `specs/listener-ticket/SPEC.md` first. This task: SPEC §2.3.
 ## Acceptance
 
 - `scripts/check.sh` passes.
+
+## As built (2026-12-04)
+
+Run `78350b8d-20c9-4316-9a51-8513a05ed405` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/listener-ticket/LT04` on `story/listener-ticket/LT03` @ 896c03e, commit d75c767.
+Cost $2.09. Implementation summary: Answer a ticket whose run has no development and mark it done.
+Conflicts with spec/listener-ticket: none.
