@@ -3094,7 +3094,7 @@ fail-fast chain (§7), with the current config
 ```
 
 `run` and `resume` share everything after the decision (`executeWorkflow` in
-`internal/app/app.go`), so a resumed step runs under exactly the checks of a fresh one.
+`internal/app/tail.go`), so a resumed step runs under exactly the checks of a fresh one.
 Nothing on the resume path calls an AI provider or makes an HTTP request before approval.
 
 ## 37.3 Resumability

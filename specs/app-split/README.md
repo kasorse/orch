@@ -1,18 +1,12 @@
-# Splitting the largest files of `internal/app`
+# Splitting the three largest files of `internal/app`
 
-Status: **planned** (0 of 3 tasks done; the owner's decision of 2026-12-04 is in SPEC.md §0).
-TODO.md: R12.
+Status: **completed** (3 of 3 tasks done)
 
-| done | task | title | depends on |
-|---|---|---|---|
-| [ ] | AS01 | `app.go` → `args.go`, `providers.go`, `reports.go`, `tail.go` | — |
-| [ ] | AS02 | `listen.go` → `listen_outcome.go`, `listen_recover.go` | — |
-| [ ] | AS03 | `story_run.go` → `story_dispatch.go`, `story_finish.go` | — |
+| done | task | title | repository | depends on | jira | status | branch |
+|---|---|---|---|---|---|---|---|
+| [x] | AS01 | `app.go` → args.go, providers.go, reports.go, tail.go | orch | — | — | done | `story/app-split/AS01` |
+| [x] | AS02 | `listen.go` → listen_outcome.go, listen_recover.go | orch | AS01 | — | done | `story/app-split/AS02` |
+| [x] | AS03 | `story_run.go` → story_dispatch.go, story_finish.go | orch | AS02 | — | done | `story/app-split/AS03` |
 
-## Ground rules
-
-- Moves only (SPEC §1); behaviour, names and tests unchanged.
-- Run after `specs/listener-ticket` lands, which edits `listen.go` and `app.go`: a move under a
-  feature branch's edits is a conflict for nothing.
-- Each task: the CLAUDE.md/MVP.md references to moved code, a tick here and in `TODO.md`, `## As
-  built` in its task file. The gate is `scripts/check.sh`.
+Run it with `orchestrator story run <this directory>` and follow it with `orchestrator story status <this directory>`.
+This file is generated and rewritten whenever a status changes: edits are lost, the task files are the source.
