@@ -87,7 +87,7 @@ const defaultConfigPath = "orchestrator.yaml"
 const runsBaseDir = ".orchestrator/runs"
 
 const usage = `usage: orchestrator [--config path] [--mode plan|manual|accept-edits|auto] [--claude-auth auto|api|login] [--codex-auth auto|api|login] [--output json] [--verbose] ` +
-	`<version|doctor [--network]|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
+	`<version|init [--test-command "<cmd>"] [--stdout]|doctor [--network]|validate|run [--stage <name>]... [--allow-red-tests] [--inplace|--worktree] "<task>"|run --jira <KEY|URL> ["notes"]|review --base <ref> [--head <ref>] [--task "<text>"|--jira <KEY|URL>]|revise [--allow-red-tests] <KEY|MR-URL|run-id|branch> "<requirement>"|resume <run-id>|story plan [--jira <KEY|URL>] [--repo <name>]... "<task>"|story run <spec-dir> [--retry <ID>] [--parallel <N>]|story status <spec-dir>|jira listen [--once]|decisions report|decisions calibrate [--runs <dir>] [--min-runs N]|runs report [--dir <path>]|runs clean [--older-than <N>d | --unreadable] [--dry-run]|help>` +
 	"\n(orchestrator --help lists the commands, the run modes and every flag)"
 
 // Run parses args and dispatches to the requested subcommand. It never calls
@@ -166,6 +166,9 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	if cli.network && !doctorCmd {
 		return &apperr.ConfigError{Msg: "--network is only valid with doctor (validate)"}
 	}
+	if (cli.testCommand != "" || cli.toStdout) && rest[0] != "init" {
+		return &apperr.ConfigError{Msg: "--test-command and --stdout are only valid with init"}
+	}
 	if cli.allowRedTests && rest[0] != "run" && rest[0] != "revise" {
 		return &apperr.ConfigError{Msg: "--allow-red-tests is only valid with run and revise"}
 	}
@@ -188,6 +191,11 @@ func dispatch(ctx context.Context, cli cliArgs, stdin io.Reader, stdout, stderr 
 	case "version":
 		fmt.Fprintf(stdout, "orchestrator version %s\n", Version)
 		return nil
+	case "init":
+		if len(rest) > 1 {
+			return &apperr.ConfigError{Msg: `usage: orchestrator [--config path] init [--test-command "<cmd>"] [--stdout]`}
+		}
+		return runInit(cli.configPath, cli.testCommand, cli.toStdout, stdout, stderr)
 	case "doctor", "validate":
 		return runDoctor(ctx, cli.configPath, cli.claudeAuth, cli.codexAuth, !cli.storyNoPush, cli.network, stdout)
 	case "run":
@@ -496,6 +504,9 @@ type cliArgs struct {
 	storyNoPush bool
 	// network is doctor --network: reach Jira and GitLab with the configured credentials.
 	network bool
+	// testCommand and toStdout are init's --test-command and --stdout.
+	testCommand string
+	toStdout    bool
 	// stages are the --stage values, parsed, in the order given (specs/stage-select/SPEC.md
 	// §4); empty means the decision layer chooses.
 	stages []domain.Stage
@@ -712,6 +723,16 @@ func parseArgs(args []string) (cliArgs, error) {
 			cli.storyNoPush = true
 		case arg == "--network":
 			cli.network = true
+		case arg == "--stdout":
+			cli.toStdout = true
+		case arg == "--test-command" || strings.HasPrefix(arg, "--test-command="):
+			v, err := value(&i, "--test-command")
+			if err != nil {
+				return cliArgs{}, err
+			}
+			if cli.testCommand = v; strings.TrimSpace(v) == "" {
+				return cliArgs{}, fmt.Errorf("--test-command requires a command")
+			}
 		case arg == "--inplace" || arg == "--worktree":
 			mode := strings.TrimPrefix(arg, "--")
 			if cli.isolation != "" && cli.isolation != mode {

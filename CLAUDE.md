@@ -62,7 +62,8 @@ merge request's branch or a new merge request for a merged one, the review over 
 request, `Update <date>` appended to the ticket's description after the push): MVP.md §54 (with
 §30, §39.10, §47.2, §50.6, §50.14), with its design record in `specs/revise/`;
 onboarding - `orchestrator doctor` (`validate` its synonym): every check of the fail-fast chain
-reported at once: MVP.md §55, with its design record in `specs/onboarding/`;
+reported at once; `orchestrator init` (`internal/scaffold`, standard library only): a config for the
+repository's stack, never overwriting one: MVP.md §55, with its design record in `specs/onboarding/`;
 the review loop (`listener.review`: the listener answers the review threads of a merge request it
 opened with update runs and notes, until it is merged or closed): MVP.md §51.16, with its design
 record in `specs/review-loop/`.

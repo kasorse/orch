@@ -10,6 +10,8 @@ Usage:
   orchestrator [global flags] <command> [command flags] [arguments]
 
 Commands:
+  init                         write a starting orchestrator.yaml for this repository's stack
+                               (--test-command "<cmd>" when none is found, --stdout to print it)
   run "<task>"                 decide the workflow for the task and run it
   run --jira <KEY|URL> ["notes"]
                                take the task from a Jira ticket

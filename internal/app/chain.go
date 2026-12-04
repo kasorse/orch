@@ -2,11 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"slices"
 	"strings"
 
+	"github.com/kasorse/orch/internal/apperr"
 	"github.com/kasorse/orch/internal/config"
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/execution"
@@ -126,6 +129,9 @@ func configChecks() []check {
 func checkConfig(_ context.Context, c *chain) (checkOutcome, error) {
 	// The org layer is merged inside the Load step (specs/governance/SPEC.md §6.3), so every
 	// check below sees the merged config.
+	if _, err := os.Stat(c.configPath); errors.Is(err, fs.ErrNotExist) {
+		return checkOutcome{}, &apperr.ConfigError{Msg: fmt.Sprintf("failed to read config file %q: it does not exist; `orchestrator init` writes one for the repository it runs in", c.configPath)}
+	}
 	orgPath, _ := config.FindOrgConfig(orgConfigEtcPath, os.Getenv)
 	cfg, org, err := config.LoadLayered(c.configPath, orgPath)
 	if err != nil {

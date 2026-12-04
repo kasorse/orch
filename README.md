@@ -53,8 +53,11 @@ commit (`git tag v0.5.1`) and build; nothing in the code changes.
 
 ## Configuration
 
-Copy `orchestrator.example.yaml` to `orchestrator.yaml` (the default config path; override with
-`--config <path>`) and adjust it. Version 2 is required; a version 1 config (with
+Run `orchestrator init` in the repository: it finds the stack at the root (`go.mod`,
+`package.json`, `pyproject.toml`, `Cargo.toml`, `pom.xml`) and writes an `orchestrator.yaml` with its
+test command, checks, sandbox binds and `worktree.setup`, which passes validation; then run
+`orchestrator doctor`. Or copy `orchestrator.example.yaml` to `orchestrator.yaml` (the default
+config path; override with `--config <path>`) and adjust it. Version 2 is required; a version 1 config (with
 `classifier` and `actions.answer`) is rejected with a list of what changed.
 
 ```yaml
@@ -774,6 +777,16 @@ orchestrator decisions calibrate [--runs <dir>] [--min-runs N] [--size-target S/
 - `help`, `--help`, `-h` — prints the commands, the run modes and every flag with what it does,
   and runs nothing (`-h` anywhere on the line, even after a command).
 - `version` — prints the build version.
+- `init [--test-command "<cmd>"] [--stdout]` — writes `orchestrator.yaml` (or `--config`) for the
+  repository in the current directory, asking nothing and calling nothing. The stack comes from
+  the root's files (`go.mod`; `package.json` with its lockfile; `pyproject.toml` with `uv.lock` or
+  `poetry.lock`; `Cargo.toml`; `pom.xml` with `mvnw`); several stacks' test commands are joined
+  with `&&` and their checks named `<stack>-<name>`. The decision is made by claude (no Jev key);
+  the policy is `orchestrator.example.yaml`'s; each detected value says which file it came from.
+  An existing file is refused (exit 2); no stack and no `--test-command` is refused too.
+  `--stdout` prints the config instead of writing it. It does not edit `.gitignore` (`doctor`
+  warns when `.orchestrator/` is not ignored). It prints what to check, then `orchestrator
+  doctor`.
 - `doctor` (or `validate`, the same command) — checks the config, the host and the
   credentials the way a run would before its first call, and reports every check at once
   instead of stopping at the first failure: git and the repository, the config itself (unknown keys in a version-2

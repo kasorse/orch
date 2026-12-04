@@ -210,6 +210,19 @@ func TestRun_NetworkOnlyWithDoctor(t *testing.T) {
 	}
 }
 
+// --test-command and --stdout belong to init alone (MVP.md §55.2).
+func TestRun_InitFlagsOnlyWithInit(t *testing.T) {
+	for _, flags := range [][]string{{"--stdout"}, {"--test-command", "make test"}} {
+		var out bytes.Buffer
+		args := append(append([]string{"--config", "/nonexistent.yaml"}, flags...), "doctor")
+		err := Run(context.Background(), args, strings.NewReader(""), &out, &out)
+		var cerr *apperr.ConfigError
+		if !errors.As(err, &cerr) || err.Error() != "--test-command and --stdout are only valid with init" {
+			t.Fatalf("%v: got %v, want the init usage error", flags, err)
+		}
+	}
+}
+
 func TestRun_RunUsage(t *testing.T) {
 	var out bytes.Buffer
 	err := Run(context.Background(), []string{"run"}, strings.NewReader(""), &out, &out)

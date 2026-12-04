@@ -7502,7 +7502,7 @@ The checks are the steps of the fail-fast chain (§7) between the doctor's own, 
 | check | what | needs |
 |---|---|---|
 | `git` | `git --version`, then whether the working directory is inside a repository: without git it fails, outside a repository (or one git refuses, such as another user's) it warns with git's own message | — |
-| `config` | `config.LoadLayered` (the org layer included) and `config.Validate`; then the credential variables are registered to scrub and the API clients are built | — |
+| `config` | `config.LoadLayered` (the org layer included) and `config.Validate` (a missing file names `orchestrator init`, for every command); then the credential variables are registered to scrub and the API clients are built | — |
 | `dependencies` | `config.ValidateDependencies`: executables, the Jev key, the sandbox's `bwrap` and binds, the budget, Jira and GitLab variables (whenever their section is present) | config |
 | `auth` | the claude credential mode (§46), and codex's when it is configured | config |
 | `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
@@ -7531,3 +7531,38 @@ chain.go`) stopping at the first failure, and the doctor walks the same list wit
 (`walkChecks`). The order and the points where credentials are scrubbed cannot drift between the
 two; a test asserts that the run's walk calls nothing after the first failure.
 
+## 55.2 `orchestrator init`
+
+```
+orchestrator [--config path] init [--test-command "<cmd>"] [--stdout]
+```
+
+`init` writes `orchestrator.yaml` (or `--config`) for the repository in the working directory. It
+asks nothing, makes no model call and no request, and starts no process: `internal/scaffold`
+reads the root's files (`Detect`, no recursion) and renders the config (`Render`, pure: the
+stacks, the version, the date and the OS in, bytes out). An existing file is refused (exit 2)
+before anything is read, and the file is created with `O_EXCL`, so it is never overwritten;
+`--stdout` prints the config and writes nothing. `.gitignore` is never edited (§55.1 warns).
+
+| file at the root | test | checks | sandbox binds (only those that exist) | `worktree.setup` |
+|---|---|---|---|---|
+| `go.mod` | `go test ./...` | `go build ./...`, `go vet ./...` | ro `$GOMODCACHE` else `$GOPATH/pkg/mod` else `~/go/pkg/mod`; rw `$GOCACHE` else the user cache's `go-build` | — |
+| `package.json` (pnpm, yarn or bun from the lockfile, else npm) | `<pm> test` with `scripts.test` | `<pm> run build`, `lint`, `typecheck` that exist | — | `npm ci`, `pnpm/yarn/bun install --frozen-lockfile` |
+| `pyproject.toml` (`uv.lock`, `poetry.lock`) | `uv run pytest` / `poetry run pytest` / `python -m pytest` | — | — | `uv sync` / `poetry install` / — |
+| `Cargo.toml` | `cargo test` | `cargo build` | ro `$CARGO_HOME/registry` else `~/.cargo/registry` | — |
+| `pom.xml` (`mvnw`) | `./mvnw -B test` / `mvn -B test` | — | ro `~/.m2/repository` | — |
+
+Several stacks: the test commands are joined with ` && ` in this order, a check is named
+`<stack>-<name>`, the setups are joined with ` && `. `--test-command` replaces the detected command
+and keeps the checks; with no test command found and none given, `init` refuses and names the
+files it looked for.
+
+The rest is every section `config.Validate` requires, with `orchestrator.example.yaml`'s values
+except the decision: `decision.provider: claude`, `model: sonnet` (no Jev key needed). The policy's
+thresholds are the raw ones (presets are TODO P3). `test.sandbox` is `bwrap` on Linux and `none`
+elsewhere, with a comment naming the risk and the binds commented out. The protected paths are the
+example's list, whether those files exist or not. A header names the version, the date and the
+files the stacks came from; each detected value carries `# from <file>`. After writing, `init`
+prints the stacks, the values to check (the test command, each bind, the setup) and the next step,
+`orchestrator doctor`, which it does not run. Each case has a golden file
+(`internal/scaffold/testdata/`) that passes `config.Load` and `config.Validate`.

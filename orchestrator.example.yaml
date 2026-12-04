@@ -1,3 +1,4 @@
+# `orchestrator init` writes a starting config for your repository's stack; this file explains every key.
 version: 2
 
 # Who decides the workflow: jev (the Jev HTTP API) or a CLI provider (claude, codex,
