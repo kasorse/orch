@@ -510,6 +510,18 @@ func orgChangeWarning(started, now *domain.OrgConfigRef) string {
 	return fmt.Sprintf(orgConfigChangedWarning, describe(started), describe(now))
 }
 
+// consoleAcceptance refuses a configuration with acceptance in a run the listener did not start
+// (specs/acceptance/SPEC.md §1): the tests are written, checked and fixed only by the listener. The
+// listener's runs are its ticket's (listenerIn) and its fix and review runs, which bring its gitlab
+// section (reviseIn.gitlab); run, run --jira, a story task and orchestrator revise are refused.
+func consoleAcceptance(cfg config.Config, listenerIn *listenerTask, reviseIn *reviseRequest) error {
+	if cfg.Acceptance == nil || listenerIn != nil || (reviseIn != nil && reviseIn.gitlab != nil) {
+		return nil
+	}
+	return &apperr.ConfigError{Msg: "acceptance needs the listener: a configuration with an acceptance section is run by " +
+		"orchestrator jira listen only (specs/acceptance); use a configuration without it for this run"}
+}
+
 // noJiraDependencies is the dependency check of a command that does not fetch a ticket:
 // a jira section's variables are not its concern (specs/jira/SPEC.md §7.2).
 func noJiraDependencies(config.Config) config.DependencyOptions { return config.DependencyOptions{} }
@@ -564,6 +576,9 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 			}
 		})
 	if err != nil {
+		return err
+	}
+	if err := consoleAcceptance(cfg, listenerIn, reviseIn); err != nil {
 		return err
 	}
 	if isolation != "" {

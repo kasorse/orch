@@ -24,7 +24,7 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §1, §2. Nothing sta
   `domain`, `apperr` and the standard library, and one that no other package imports `slack-go`.
 - `internal/app`: `listenerScrubEnv` names the two variables; `doctor --network` runs `auth.test`.
 - `examples/slack-app-manifest.yaml` (`cmd/slackbridge/slack-app-manifest.yaml`, as is).
-- Docs: MVP.md §30 and the start of §51.19 (config, Slack calls); CLAUDE.md (`internal/slack`'s
+- Docs: MVP.md §30 and the start of §51.20 (config, Slack calls); CLAUDE.md (`internal/slack`'s
   isolation); `docs/configuration.md`; `orchestrator.example.yaml`.
 
 ## Acceptance

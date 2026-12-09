@@ -19,7 +19,7 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §6 and §8 (`planned
   with buttons, the `block_actions` handler (Run, Cancel, second click, outsider), the resume
   under a slot, the expiry.
 - `test/integration`: SPEC §11's approve scenarios (`TestBridgeApproveBeforeRun`'s cases) and a restart with a planned entry.
-- Docs: MVP.md §51.19 (approve); `docs/jira.md`.
+- Docs: MVP.md §51.20 (approve); `docs/jira.md`.
 
 ## Acceptance
 

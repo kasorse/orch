@@ -62,6 +62,10 @@ func TestParseListenerTask_Slack(t *testing.T) {
 		{"bad user", func(m map[string]any) { m["slack"].(map[string]any)["user"] = "bob" }, "slack.user"},
 		{"unknown slack field", func(m map[string]any) { m["slack"].(map[string]any)["token"] = "x" }, `"token" is not a field`},
 		{"override not a user", func(m map[string]any) { m["clarify_override"] = "slack:U1" }, "clarify_override"},
+		{"acceptance without key", func(m map[string]any) { m["acceptance"] = map[string]any{"instructions": "x"} }, "are a ticket's"},
+		{"acceptance tests without key", func(m map[string]any) {
+			m["acceptance_tests"] = map[string]any{"project": "g/tests", "branch": "b", "diff": "d"}
+		}, "are a ticket's"},
 		{"override without slack", func(m map[string]any) {
 			delete(m, "slack")
 			m["key"], m["url"], m["fetched_at"] = "PAY-12", "https://jira.example.com/browse/PAY-12", "2026-10-29T10:02:00Z"

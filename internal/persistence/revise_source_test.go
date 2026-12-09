@@ -60,6 +60,30 @@ func TestValidateReviseSource(t *testing.T) {
 	}
 }
 
+// The listener's update of a ticket's tests' merge request after ai-restart writes acceptance tests
+// (specs/acceptance/SPEC.md Q4); a new merge request, a review run and the command's revise do not.
+func TestValidateReviseSource_AcceptanceWrite(t *testing.T) {
+	update := reviseSource()
+	update.AcceptanceWrite = &domain.AcceptanceWrite{Instructions: "Tag the tests."}
+	if err := validateTaskSource(*update); err != nil {
+		t.Fatalf("the update of the tests' merge request is refused: %v", err)
+	}
+	for name, mutate := range map[string]func(*domain.TaskSource){
+		"a new merge request": func(s *domain.TaskSource) {
+			s.Revise.Mode, s.Revise.Branch, s.Revise.BaseRef, s.Revise.MR.State = domain.ReviseNew, "", "", domain.MRStateMerged
+		},
+		"a review run":    func(s *domain.TaskSource) { s.Revise.Review, s.Revise.Threads = true, 1 },
+		"the tests' diff": func(s *domain.TaskSource) { s.AcceptanceTests = &domain.AcceptanceTests{Project: "a/b", Branch: "b"} },
+	} {
+		src := reviseSource()
+		src.AcceptanceWrite = &domain.AcceptanceWrite{}
+		mutate(src)
+		if err := validateTaskSource(*src); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
+	}
+}
+
 func TestValidateRun_ReviseAcceptance(t *testing.T) {
 	run := &domain.Run{ID: "r", Status: domain.RunFailed}
 	run.Task = domain.Task{Description: "text", Acceptance: []string{"Round half up"}, Source: reviseSource()}

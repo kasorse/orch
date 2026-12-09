@@ -20,7 +20,7 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §3.1, §3.2, §5.1 a
   `internal/jira`); `SlackEscape`; `SlackEntry`, `State.Slack`, its validation and phases; the
   texts, worded as `formatResult`, `formatPlan` and `formatNeedsInput` were: queued, progress (`ProgressBody` in Slack form), outcome per `Decide` result, plan,
   questions, refusals (golden files).
-- Docs: MVP.md §51.19 (the message, the entry, the texts).
+- Docs: MVP.md §51.20 (the message, the entry, the texts).
 
 ## Acceptance
 

@@ -25,7 +25,7 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §3.3, §4, §5, §8 
 - `test/integration`: a fake Slack (Web API and WebSocket); SPEC §11's scenarios for `auto`, the
   shared slot, the restart, the outsider, the scrubbed environment, and no request without
   `listener.slack`.
-- Docs: MVP.md §51.19 (the loop, the slots, the restart), §53.5; README.md, `docs/jira.md`.
+- Docs: MVP.md §51.20 (the loop, the slots, the restart), §53.5; README.md, `docs/jira.md`.
 
 ## Acceptance
 

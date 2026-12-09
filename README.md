@@ -52,10 +52,12 @@ and every process's output in `logs/`. A failed or stopped run continues with
 - [Security](docs/security.md): the threat model, the permission of each step, the guard, the test
   sandbox, extensions, what leaves the machine, what is not protected.
 - [Delivery](docs/delivery.md): the commit, the branch and the merge request.
-- [Jira](docs/jira.md): a ticket as the task, stories across services, the Jira listener and
-  Slack as its second source of tasks (mention the bot and the message runs in the listener's
-  slots; its thread gets the progress, the plan to approve with `mode: approve`, the questions of
-  an unclear task, answered in the thread or with Run anyway, and the merge request).
+- [Jira](docs/jira.md): a ticket as the task, stories across services, the Jira listener (with
+  its pipeline and review loops, and a ticket's end-to-end tests written first in their own
+  repository and checked against the deployed change) and Slack as its second source of tasks
+  (mention the bot and the message runs in the listener's slots; its thread gets the progress, the
+  plan to approve with `mode: approve`, the questions of an unclear task, answered in the thread or
+  with Run anyway, and the merge request).
 - [CI and exit codes](docs/ci.md), [the API transport](docs/api-transport.md),
   [developing the orchestrator](docs/testing.md).
 

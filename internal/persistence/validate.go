@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/provider"
@@ -364,6 +365,32 @@ func validateReport(t domain.TestResult) error {
 // are only displayed, never used to make a request, but the run directory is
 // model-writable, so they are validated like everything else read back.
 func validateTaskSource(src domain.TaskSource) error {
+	if a := src.AcceptanceWrite; a != nil {
+		// specs/acceptance/SPEC.md §2.1: only the listener's ticket run writes acceptance tests, or after
+		// ai-restart its update of the tests' open merge request (Q4); the instructions are
+		// acceptance.instructions, at most 16 KiB of text.
+		update := src.Kind == domain.TaskSourceRevise && src.Revise != nil && src.Revise.Mode == domain.ReviseUpdate && !src.Revise.Review
+		switch {
+		case !(src.Kind == domain.TaskSourceJira && src.Listener) && !update:
+			return fmt.Errorf("acceptance_write is only set on a listener's Jira task or the update of its tests' merge request")
+		case len(a.Instructions) > domain.MaxAcceptanceInstructions || !utf8.ValidString(a.Instructions) || strings.ContainsRune(a.Instructions, 0):
+			return fmt.Errorf("acceptance_write.instructions is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceInstructions)
+		}
+	}
+	if a := src.AcceptanceTests; a != nil {
+		// specs/acceptance/SPEC.md §2.2: only the listener's ticket run gets the tests' diff, and the
+		// write run never does.
+		switch {
+		case src.Kind != domain.TaskSourceJira || !src.Listener || src.AcceptanceWrite != nil:
+			return fmt.Errorf("acceptance_tests is only set on a listener's Jira task that does not write them")
+		case a.Project == "" || len(a.Project) > 255 || strings.ContainsFunc(a.Project, func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return fmt.Errorf("acceptance_tests.project %q is not a project path", a.Project)
+		case !domain.ValidBranchName(a.Branch):
+			return fmt.Errorf("acceptance_tests.branch %q is not a branch name", a.Branch)
+		case len(a.Diff) > domain.MaxAcceptanceDiff || !utf8.ValidString(a.Diff) || strings.ContainsRune(a.Diff, 0):
+			return fmt.Errorf("acceptance_tests.diff is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceDiff)
+		}
+	}
 	switch src.Kind {
 	case domain.TaskSourceJira:
 		return validateJiraSource(src)

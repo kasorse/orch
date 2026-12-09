@@ -21,7 +21,7 @@ summary sections only the whole feature makes true.
   `clarify_override`; with `mode: approve`, both plan again.
 - `test/integration`: SPEC §11's needs-input scenarios (`TestNeedsInputReplyAndForce`'s cases); one end-to-end scenario: a message, a
   question, a reply, a plan, Run, a merge request in the thread.
-- Docs: MVP.md §51.19 complete; CLAUDE.md's listener paragraph and run artifacts; README.md.
+- Docs: MVP.md §51.20 complete; CLAUDE.md's listener paragraph and run artifacts; README.md.
 
 ## Acceptance
 

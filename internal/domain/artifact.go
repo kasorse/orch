@@ -335,7 +335,13 @@ type ImplementationArtifact struct {
 	// ValidCommitType, since an unknown value is ignored, never an error.
 	CommitType   string   `json:"commit_type,omitempty"`
 	ChangedFiles []string `json:"changed_files"`
-	TestsAdded   []string `json:"tests_added"`
+	// TestsAdded are file paths (diffstat reads them).
+	TestsAdded []string `json:"tests_added"`
+	// AcceptanceTests are the test methods a listener's acceptance write run reports it wrote or
+	// changed, each "<path>#<method>" (specs/acceptance/SPEC.md §3): asked for only in such a run
+	// (TaskSource.AcceptanceWrite), and checked by Go against the run's diff before anything uses
+	// them. Absent in every other implementation.
+	AcceptanceTests []string `json:"acceptance_tests,omitempty"`
 }
 
 // CommitTypes are the Conventional Commit types implement may name, the closed list of

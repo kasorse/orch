@@ -394,7 +394,7 @@ security:
 #     denied: [ci-bot]             # until the merge request is merged or closed, a thread comment by a project
 #     settle: 10m                  # Developer starts a run on the same merge request and gets a reply; denied
 #     max_rounds: 3                # usernames start nothing; settle 0s..24h; max_rounds 1..10 runs per merge request
-#   slack:                         # optional (MVP.md §51.19, specs/slack-listener): Slack as a second source of
+#   slack:                         # optional (MVP.md §51.20, specs/slack-listener): Slack as a second source of
 #                                  # tasks; the app is examples/slack-app-manifest.yaml (Socket Mode, no port)
 #     bot_token_env: SLACK_BOT_TOKEN   # xoxb-…, the Web API; env only, a literal bot_token is refused
 #     app_token_env: SLACK_APP_TOKEN   # xapp-…, Socket Mode (connections:write); a literal app_token is refused
@@ -457,6 +457,24 @@ security:
 #   # With this section every investigate step may fetch a repository the task links from under
 #   # these groups (mcp__orch__fetch_repository, MVP.md §44.3): a shallow clone into
 #   # .orchestrator/deps/<name>, read-only, with your own git credentials.
+
+# Optional, in a service's run configuration (MVP.md §51.19, specs/acceptance): a ticket with one of
+# when.labels gets its end-to-end tests written first in another repository and checked by Go against
+# the service's deployed branch after its pipeline is green. Only the listener's runs accept it (a
+# console run refuses it: acceptance needs the listener); the listener needs listener.pipeline and
+# gitlab.api_token_env, the project under gitlab.allowed_groups and not this service's own, and labels
+# that are not its own (query.label, labels.restart, labels.stages, the prefixes). Still being built.
+# acceptance:
+#   when:
+#     labels: [ai-qa]              # required: any of them on the ticket
+#   project: HnBI/pim/pim-qa       # <group>/<path> of the tests; their service is the last segment
+#   instructions: acceptance/pim-qa.md   # optional; relative to this file, read at load, at most 16 KiB
+#   check:
+#     command: "sh acceptance/check.sh"  # required; trusted like test.command, run by Go, never a model
+#     timeout: 30m                 # 1m..2h; past it the check is "report": no fix
+#   red_first: true                # the new tests must fail before the change
+#   max_fixes: 2                   # 0..5 fix runs of the service for red tests; neither attempts
+#                                  # nor listener.pipeline.max_fixes count them
 
 # Optional: a task split into a specification and ordered subtasks across services
 # (specs/story/SPEC.md §5). The task names the services it touches; they are the checkouts

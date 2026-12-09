@@ -12,7 +12,7 @@ import (
 	"github.com/kasorse/orch/internal/slack"
 )
 
-// Approve, listener.slack.mode: approve (specs/slack-listener/SPEC.md §6, §8; MVP.md §51.19), moved
+// Approve, listener.slack.mode: approve (specs/slack-listener/SPEC.md §6, §8; MVP.md §51.20), moved
 // from feat/slackbridge's approve.go (866d272: plan, Decide), its in-memory pending map replaced by the
 // entry's phases in the state. The first run of a task is a plan: runTask with ModePlan and the
 // approval given by the caller, which stops after the decision, pending and resumable, and frees the

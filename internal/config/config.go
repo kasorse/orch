@@ -605,6 +605,11 @@ type Config struct {
 	// is absent, which is valid.
 	Story *StoryConfig `yaml:"story"`
 
+	// Acceptance is the ticket's end-to-end tests in another repository (specs/acceptance/SPEC.md
+	// §1, acceptance.go); nil when the section is absent, which is today's behaviour. Only the
+	// listener's runs accept it.
+	Acceptance *AcceptanceConfig `yaml:"acceptance"`
+
 	// Extensions opts provider calls into the operator's MCP servers and Claude user
 	// settings (extensions.go). Absent means none, as before.
 	Extensions ExtensionsConfig `yaml:"extensions"`

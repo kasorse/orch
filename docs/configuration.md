@@ -175,7 +175,7 @@ security:
   present, but its credential variables are needed only by `run --jira` (and checked by
   `validate`). See [Taking the task from a Jira ticket](jira.md#taking-the-task-from-a-jira-ticket).
 - **`listener.slack`** (optional, for `orchestrator jira listen` only) makes Slack the listener's
-  second source of tasks (MVP.md §51.19): `bot_token_env` and `app_token_env` name the variables
+  second source of tasks (MVP.md §51.20): `bot_token_env` and `app_token_env` name the variables
   holding the bot token (`xoxb-…`) and the app-level token (`xapp-…`, Socket Mode), env only (a
   literal `bot_token` or `app_token` is refused); `users` (required, 1..200 user IDs) may start a
   run and press a button; `mode` (required, no default) is `auto` (a message runs at once) or

@@ -23,7 +23,7 @@ import (
 )
 
 // Slack as the listener's second source of tasks (specs/slack-listener/SPEC.md §3.3, §4, §5, §8, §9;
-// MVP.md §51.19). The Socket Mode goroutine hands each event to onSlack, which only
+// MVP.md §51.20). The Socket Mode goroutine hands each event to onSlack, which only
 // records a queued entry, saves the state and wakes the loop; the loop's slackPass, before each poll,
 // starts the queued tasks in the same slots as the tickets (at most one run per service, so a Slack
 // task and a ticket of one service never run at once); processSlack, in the slot's goroutine, makes

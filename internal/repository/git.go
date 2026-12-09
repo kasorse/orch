@@ -414,6 +414,33 @@ func (r *Repository) DiffNumstat(ctx context.Context, from, to string, exclude [
 	return parseNumstat(out)
 }
 
+// DiffNames lists the paths that differ between two commits, relative to the repository top level,
+// renames not detected: a renamed file is its old path and its new one.
+func (r *Repository) DiffNames(ctx context.Context, from, to string) ([]string, error) {
+	out, err := r.git(ctx, "diff", "--name-only", "-z", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to, "--", ".")
+	if err != nil {
+		return nil, err
+	}
+	var paths []string
+	for _, p := range strings.Split(out, "\x00") {
+		if p != "" {
+			paths = append(paths, p)
+		}
+	}
+	return paths, nil
+}
+
+// DiffCommits is the unified diff between two commits without the paths of exclude (taken
+// literally), renames not detected, so an excluded file shows nowhere. External diff drivers and
+// textconv filters are off: only git itself runs.
+func (r *Repository) DiffCommits(ctx context.Context, from, to string, exclude []string) (string, error) {
+	args := []string{"diff", "--no-renames", "--no-color", "--no-ext-diff", "--no-textconv", from, to, "--", "."}
+	for _, p := range exclude {
+		args = append(args, ":(exclude,literal)"+p)
+	}
+	return r.git(ctx, args...)
+}
+
 // Commit is one line of RecentCommits.
 type Commit struct {
 	Hash    string

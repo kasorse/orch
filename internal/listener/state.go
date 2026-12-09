@@ -50,6 +50,10 @@ const (
 	// (specs/review-loop/SPEC.md §4): its outcome is written, it holds no slot, and a review run
 	// takes it back to running.
 	PhaseReviewing Phase = "reviewing"
+	// PhaseChecking is a ticket whose merge request's pipeline is green and whose acceptance tests are
+	// run against the deployed branch (specs/acceptance/SPEC.md §2.3): the check holds a slot of the
+	// tests' service. A check cut off goes back to watching, and is run again.
+	PhaseChecking Phase = "checking"
 	// PhaseFinished is a cycle whose outcome has been written, or given up on.
 	PhaseFinished Phase = "finished"
 )
@@ -57,7 +61,7 @@ const (
 // Valid reports whether p is one of the phases.
 func (p Phase) Valid() bool {
 	switch p {
-	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseWatching, PhaseReviewing, PhaseFinished:
+	case PhaseClaiming, PhaseClaimed, PhaseRunning, PhaseWatching, PhaseReviewing, PhaseChecking, PhaseFinished:
 		return true
 	}
 	return false
@@ -66,7 +70,8 @@ func (p Phase) Valid() bool {
 // CanAdvance reports whether a ticket in phase p may move to phase to: the cycle goes claiming,
 // claimed, running, finished; a claimed ticket that never ran may finish, and a finished one starts
 // a new cycle when it is picked again. A claimed ticket whose merge request still waits for its
-// pipeline goes on watching (specs/pipeline-loop PL06).
+// pipeline goes on watching (specs/pipeline-loop PL06). A watching ticket with acceptance tests is
+// checked after its green pipeline, and a check ends it, or goes back to watching when it was cut off.
 func (p Phase) CanAdvance(to Phase) bool {
 	switch p {
 	case PhaseClaiming:
@@ -76,7 +81,9 @@ func (p Phase) CanAdvance(to Phase) bool {
 	case PhaseRunning:
 		return to == PhaseFinished || to == PhaseWatching || to == PhaseReviewing
 	case PhaseWatching:
-		return to == PhaseRunning || to == PhaseFinished || to == PhaseReviewing
+		return to == PhaseRunning || to == PhaseFinished || to == PhaseReviewing || to == PhaseChecking
+	case PhaseChecking:
+		return to == PhaseWatching || to == PhaseRunning || to == PhaseFinished || to == PhaseReviewing
 	case PhaseReviewing:
 		return to == PhaseRunning || to == PhaseWatching || to == PhaseFinished
 	case PhaseFinished:
@@ -132,6 +139,8 @@ type Writes struct {
 	Comment    Write `json:"comment,omitzero"`
 	Transition Write `json:"transition,omitzero"`
 	Watching   Write `json:"watching,omitzero"`
+	// Written is the comment at the acceptance write step's end (specs/acceptance §6).
+	Written Write `json:"written,omitzero"`
 }
 
 // ProgressWrite is the record of the creation of a progress comment. Intent is saved before the
@@ -250,6 +259,9 @@ type Entry struct {
 	// Review is set from the moment the ticket's outcome is written with its merge request open and
 	// stays until the merge request is merged or closed.
 	Review *ReviewWatch `json:"review,omitempty"`
+	// Acceptance is the ticket's acceptance tests (specs/acceptance/SPEC.md §5): set at the claim of a
+	// ticket that wants them, kept for the ticket's life. An older state has none.
+	Acceptance *Acceptance `json:"acceptance,omitempty"`
 }
 
 // Child is the creation of one child issue: the plan's task, and the issue's key once Jira answered.
@@ -412,7 +424,7 @@ func (s State) Validate() error {
 func (e Entry) validate() error {
 	switch {
 	case !e.Phase.Valid():
-		return fmt.Errorf("phase %q is not claiming, claimed, running, watching, reviewing or finished", e.Phase)
+		return fmt.Errorf("phase %q is not claiming, claimed, running, watching, reviewing, checking or finished", e.Phase)
 	case e.Attempts < 0 || e.Attempts > maxStateAttempts:
 		return fmt.Errorf("attempts %d outside 0..%d", e.Attempts, maxStateAttempts)
 	case e.Retries < 0 || e.Retries > maxStateRetries:
@@ -437,6 +449,8 @@ func (e Entry) validate() error {
 		return errors.New("a watching ticket needs its pipeline and its service")
 	case e.Phase == PhaseReviewing && (e.Review == nil || e.Service == ""):
 		return errors.New("a reviewing ticket needs its review and its service")
+	case e.Phase == PhaseChecking && (e.Pipeline == nil || e.Service == "" || e.Acceptance == nil || e.Acceptance.Phase != AcceptanceChecking):
+		return errors.New("a checking ticket needs its pipeline, its service and its acceptance tests to check")
 	case (e.Pipeline != nil || e.Review != nil) && e.Kind == KindPlan:
 		return errors.New("a plan has no pipeline and no review")
 	case e.Phase == PhaseFinished && e.Outcome == "":
@@ -521,11 +535,25 @@ func (e Entry) validate() error {
 			}
 		}
 	}
+	if a := e.Acceptance; a != nil {
+		if e.Kind == KindPlan {
+			return errors.New("a plan has no acceptance tests")
+		}
+		if err := a.validate(); err != nil {
+			return fmt.Errorf("acceptance: %w", err)
+		}
+		if e.Service != "" && strings.EqualFold(e.Service, a.Service) {
+			return errors.New("acceptance: the tests' service is the ticket's own service")
+		}
+	}
 	if err := e.Progress.validate(); err != nil {
 		return fmt.Errorf("progress: %w", err)
 	}
 	if e.Progress != (ProgressWrite{}) && e.Kind == KindPlan {
 		return errors.New("a plan has no progress comment")
+	}
+	if err := e.Writes.Written.validate(true); err != nil {
+		return fmt.Errorf("writes.written: %w", err)
 	}
 	if err := e.Writes.Watching.validate(true); err != nil {
 		return fmt.Errorf("writes.watching: %w", err)

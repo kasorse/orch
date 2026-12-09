@@ -295,6 +295,34 @@ func TestGitDirs(t *testing.T) {
 	}
 }
 
+// The acceptance tests' diff (specs/acceptance/SPEC.md §2.2): the names of both sides of a rename,
+// and a diff that leaves an excluded file out entirely, its old path included.
+func TestDiffNamesAndDiffCommits(t *testing.T) {
+	r, dir := realRepo(t)
+	ctx := context.Background()
+	writeFile(t, filepath.Join(dir, "secret.txt"), "the old secret\nline two\nline three\n")
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-qm", "base")
+	base := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+	gitCmd(t, dir, "mv", "secret.txt", ".env.dev")
+	writeFile(t, filepath.Join(dir, "FooTests.java"), "class FooTests {}\n")
+	gitCmd(t, dir, "add", "-A")
+	gitCmd(t, dir, "commit", "-qm", "tests")
+	head := strings.TrimSpace(gitOut(t, dir, "rev-parse", "HEAD"))
+
+	names, err := r.DiffNames(ctx, base, head)
+	if err != nil || !slices.Equal(names, []string{".env.dev", "FooTests.java", "secret.txt"}) {
+		t.Fatalf("DiffNames = %q, %v", names, err)
+	}
+	diff, err := r.DiffCommits(ctx, base, head, []string{".env.dev", "secret.txt"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(diff, "+++ b/FooTests.java") || strings.Contains(diff, "secret") || strings.Contains(diff, ".env.dev") {
+		t.Errorf("diff:\n%s", diff)
+	}
+}
+
 // TestWorktreeTreeDiff: the before/after trees of a step diff to exactly what it changed,
 // untracked files included, the (git-ignored) run directory excluded, and nothing in the
 // real index or worktree touched.

@@ -2657,7 +2657,7 @@ Do not implement:
 ```text
 HTTP provider APIs (except the Jev decision API, reading Jira issues, the Jira calls of the
   listener, §2, §51, Slack's Web API and Socket Mode for `jira listen` with `listener.slack` only
-  (and `auth.test` for `doctor --network`), §51.19, and claude's and codex's own APIs under
+  (and `auth.test` for `doctor --network`), §51.20, and claude's and codex's own APIs under
   `transport: api`, §52)
 OpenRouter
 LiteLLM as a component (it is only an endpoint behind `providers.<p>.base_url`, §52)
@@ -3115,7 +3115,7 @@ Nothing on the resume path calls an AI provider or makes an HTTP request before 
 `run` saves `run.json` (with the workflow), `decision.json` and `project_context.json`
 before the dirty-tree refusal, so a refused run is resumable once the tree is clean.
 
-A planned listener run resumes the same way (§51.19, specs/slack-listener §6): the listener calls
+A planned listener run resumes the same way (§51.20, specs/slack-listener §6): the listener calls
 `runTask` with `--mode plan` and gives the approval in advance (`tailOptions.approved`, no question
 on stdin), the run stops `pending` with its decision and workflow, and once the plan is approved in
 Slack the listener's `resumeRun --mode auto` runs the tail of a fresh run from the first step.
@@ -4570,7 +4570,8 @@ it. The implement prompt names the tool. Design: `specs/quality/SPEC.md` §6.11,
 **Fetch a repository (investigate, with `gitlab:`).** When the configuration has a `gitlab`
 section (`base_url`, `allowed_groups`, the listener's) and the adapter speaks MCP, every
 investigate session gets `mcp__orch__fetch_repository` from the same `orch` server, with no
-further key. A task that links another repository of the organisation (the service whose API
+further key; the one exception is the acceptance write run (§51.19), which never sees the service's
+repository. A task that links another repository of the organisation (the service whose API
 it integrates, a library it names) is investigated with that code instead of a guess: the model
 passes the URL as the task gives it (a link into the project, `/-/blob/...`, `.git`, resolves to
 the project); Go requires the base URL's scheme and host and a project path under an allowed
@@ -5771,7 +5772,7 @@ After a re-check `P(clear) >= policy.clarify.threshold` makes the clarification 
   the last P(clear) against the threshold. The run has no decision, no `decision.json` and no
   workflow; `resume` refuses it (§37.3) and the operator starts a new run with the missing
   details in the task. The calls the step made are counted in the run's outcome.
-* **overridden** (Run anyway, §51.19, specs/slack-listener §7.2): a listener task file with
+* **overridden** (Run anyway, §51.20, specs/slack-listener §7.2): a listener task file with
   `clarify_override: <user>` (`ClarifyLoop.Override`) lets the run go on where it would stop as
   above. The clarification ends `status: overridden` with `overridden_by: slack:<user>`,
   `decision.json`'s `clarity.status` is `overridden` (its reason "p=0.55 < 0.80, overridden by
@@ -6441,6 +6442,25 @@ read from one). At start, with `listener.story`, the listener's own account (`GE
 in `listener.query.reporters`, or the poll would never pick the children it creates: a config error
 before the first poll. `max_parallel` above 1 is checked against nothing else: the pod's CPU and
 memory are the operator's (`examples/embed/README.md`).
+
+A service's own run configuration (its `orchestrator.yaml`, or the one `listener.configs_dir` gives
+it) may have an `acceptance` section: the ticket's end-to-end tests in another repository (§51.19).
+Its shape is checked by that configuration's `config.Validate`; what needs the listener's
+configuration is checked by the listener before the ticket's run, and a failure ends the ticket
+`blocked` with the reason (§51.19).
+
+```yaml
+acceptance:                       # in the service's configuration; absent: today's behaviour
+  when:
+    labels: [ai-qa]               # required, at most 16: any of them on the ticket
+  project: HnBI/pim/pim-qa        # <group>/<path> of the tests; its service is the last segment
+  instructions: acceptance/pim-qa.md   # optional; relative to this file, read at load, at most 16 KiB
+  check:
+    command: "sh acceptance/check.sh"  # required; run by Go in a worktree of the tests' branch
+    timeout: 30m                  # 1m..2h, default 30m
+  red_first: true                 # default true
+  max_fixes: 2                    # 0..5, default 2
+```
 
 ## 51.3 Polling (SPEC §3)
 
@@ -7194,7 +7214,274 @@ them is not caught (§41.8).
 
 **Not covered.** Review criteria from a label; a label that changes the mode or the models.
 
-## 51.19 Slack (specs/slack-listener)
+## 51.19 Acceptance tests in another repository (specs/acceptance)
+
+A ticket whose behaviour only end-to-end tests in a repository of their own prove (for PIM Core,
+`HnBI/pim/pim-qa`) gets those tests written first, by a run in the tests' repository, and checked by
+Go against the service's deployed branch after its pipeline is green; a red check is the service's
+to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0, what
+each task built differently in its `## As built`). AC01 built the pure part: the configuration, its
+checks, the state entry, the verdict table and the comments; AC02 the write step; AC03 the service's
+run with the tests' diff and the check after the green pipeline; AC04 the fix run of a red check, the
+check after a review round, the restart, the retry and `ai-restart`; AC05 the scenarios (below).
+
+```
+claimed → acceptance:writing → running → watching → acceptance:checking → finished
+                                             ↑                │ red
+                                             └── fix run ─────┘
+```
+
+Three rules hold the feature together. **No call reads two repositories** (§48.8): the write run
+sees the tests' clone and the ticket; the service's run and its fix runs see the service and the
+tests' diff as fenced text, never a checkout of the tests. **A fix never changes the tests** (O3): a
+fix run is a `revise` update of the service's merge request only, and one that finds a test
+contradicting the ticket changes nothing, which ends the ticket `blocked` for a person. **The check
+is Go's command** (§38): the operator's `check.command`, run by Go like `test.command`, its exit code
+alone deciding through `CheckVerdict`; no model runs it, reads its verdict or picks the tests (the
+model lists them, Go checks the list against the diff).
+
+**Configuration** (§51.2). `acceptance` is in the service's run configuration (`config.AcceptanceConfig`,
+`internal/config/acceptance.go`), strict: an unknown key under `acceptance`, `when` or `check` is an
+error. Defaults `check.timeout: 30m`, `red_first: true`, `max_fixes: 2`; bounds 1m..2h and 0..5;
+`when.labels` non-empty Jira labels; `project` a `<group>/<path>` without a `.` or `..` segment;
+`check.command` required. `instructions` is a path relative to the configuration file, read by
+`config.Load` (absolute, missing, not a file, over 16 KiB or not UTF-8 text: a config error) into
+`InstructionsText`, the operator's text the write run will get. A run the listener did not start -
+`run`, `run --jira`, a story task, `orchestrator revise` - refuses a configuration with the section
+(`acceptance needs the listener`, exit 2, before anything runs); the listener's own runs, its fix and
+review runs included, accept it.
+
+**The listener's checks.** Before a ticket's run, after the service's configuration is found
+(`configFor`), the listener loads it and, when it has `acceptance`, checks it against its own
+(`config.AcceptanceListenerProblems`): `acceptance needs listener.pipeline` (the check follows the
+green pipeline) and `gitlab.api_token_env`; `acceptance.project` under `gitlab.allowed_groups` (by
+whole segments) and not the service's own (the ticket's `gitlab:` project, or a project whose last
+segment is the service); each of `acceptance.when.labels` not `listener.query.label`,
+`listener.labels.restart`, a key of `listener.labels.stages`, nor starting with `service_prefix`,
+`project_prefix` or `ref_prefix`. Each problem names its key; any of them ends the ticket `blocked`
+before the run (`endBefore`, no attempt counted), the comment listing them. A configuration that
+does not load is the run's to report, as before.
+
+**State.** `Entry.Acceptance` (`listener.Acceptance`): `{project, service, branch, sha, mr_iid, base,
+tests, phase, fixes, fixing}`, `phase` `writing` or `checking`, `base` the commit the write run started
+from, `fixing` set from the red check that made an acceptance fix due until its run ends (only in
+`checking`, with the fix counted): while the ticket watches, the fix waits for the loop to start it;
+while it runs, its end is judged as an acceptance fix's.
+Validated strictly on load: the project as above,
+the service a service name and not the ticket's own, the branch a branch name, `sha` and `base` 40 or 64 hex
+digits, `fixes` 0..5 (`MaxAcceptanceFixes`), at most 64 tests, each a valid test name and none
+twice; `checking` needs the branch, the `sha` and at least one test; a plan has none. The ticket's
+phase `checking` (`listener.PhaseChecking`) is a check in progress: it comes from `watching` and
+needs the pipeline, the service and the entry in its `checking` phase. `StateVersion`
+is unchanged: an older state has no entry and loads as before; an older binary refuses a state with
+one (an unknown key).
+
+**Pure functions** (`internal/listener/acceptance.go`). `AcceptanceWanted(labels, when)`: any label of
+`when.labels` on the ticket, compared as Jira keeps them; no model decides it. `CheckVerdict(exit,
+timedOut)` is the table of SPEC §2.3, the exit code alone deciding:
+
+| exit | verdict |
+|---|---|
+| 0 | `green` |
+| 1 | `red`: the tests failed |
+| anything else, or past `check.timeout` | `report`: the check could not judge; no fix |
+
+`CheckReason` is Go's sentence for a `report`. `ParseTestID` reads `<path>#<method>`: the path
+repository-relative, segments of letters, digits and `_ . + @ -` (no `.`/`..`, no `#`, `,`, space or
+backslash), at most 512 bytes; the method `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. `AcceptanceTestsValue`
+joins the tests with `,` for `ORCH_ACCEPTANCE_TESTS`. The comments, Go's text with every name through
+the wiki escaping and no line of the check's output: `AcceptanceWritten` (the write step's end: N
+methods, the project, the branch, the Draft merge request, the tests), `AcceptanceRedFirst` (the tests
+pass without the change), `AcceptanceRed` (red after N fix attempts, the tests named),
+`AcceptanceReport` (the check could not judge, Go's reason, no fix) and `AcceptanceDone` (both merge
+requests and the tests; the tests' one stays a Draft).
+
+**The write step** (SPEC §2.1, §3; `internal/app/listen_acceptance.go`). In `process`, after the
+listener's checks, a ticket that carried a label of `acceptance.when.labels` when it was claimed
+(`acceptanceFor`; any other ticket, and a service without the section, goes as before) is written
+first: `Entry.Acceptance {project, service, phase: writing}` is saved; the ticket takes the slot of
+the tests' service (`acceptance.project`'s last segment) beside its own (`holdTests`: busy is the
+queue again, `endInfra`); the tests' clone is made ready (`prepare`) and its configuration found as
+any service's (`configFor`); the task file `tasks/<KEY>.<attempt>.acceptance.json` carries
+`acceptance.instructions` as text; and `runTask` runs in the tests' clone with the tests'
+configuration. No call of it sees the service's repository: its investigate never gets
+`fetch_repository` (§44, which would otherwise clone a linked project of the allowed groups, the
+service's among them). The run records
+`task.source.acceptance_write {instructions}`: investigate, implement and review get, after the ticket
+(and its clarification), the operator's instructions as they are (configuration, not fenced) and Go's
+rule (`action.AcceptanceWriteRule`: write or change the end-to-end tests that prove the ticket, do not
+change the service, report every method in `acceptance_tests`). Only this run's implement is asked for
+`acceptance_tests: ["<path>#<method>", …]` (`ImplementationArtifact.AcceptanceTests`, recovered from a
+broken object like the other fields; `tests_added` stays file paths); its review gets the list and
+checks it against the diff (a test the diff adds or changes and the list lacks, an empty list, a
+weakened test: high). Its push is the push of §50.6 with one more option, `merge_request.draft`
+(`draftOptions`): the tests' merge request opens as a Draft.
+
+A write run that did not open its merge request (failed, needs input, an answer, no push) ends the
+ticket as any run does (`afterRunIn`, the run not recorded as the ticket's: it is the tests'
+service's; without a merge request nothing is watched), and the service's run does not start. One
+that did is never taken as the ticket's merge request (no pipeline watch, no review loop): one
+without the branch, base and commit to check at ends the ticket `failed` with Go's reason. Its list
+is checked by Go against
+the run's diff (`worktree.base_ref`..`commit`) and head (`checkAcceptanceTests`): the list is not
+empty and has at most 64 tests, none twice; each parses as `<path>#<method>`, its path is a file the
+diff changed and not on the deny list (`context.extra_deny` of the tests' configuration included),
+and its method occurs as a word in that file at the head. Go parses no test code. A wrong list ends
+the ticket `failed`, an attempt counted, the comment saying why. A good one is recorded:
+`Entry.Acceptance` gets `branch`, `sha`, `mr_iid` and `tests`, and the run's directory
+`artifacts/acceptance-tests.json` (`{project, branch, sha, tests}`, a record).
+
+**Red first** (Q1, with `acceptance.red_first`). Go makes a detached worktree of the tests' clone at
+the pushed `sha` (`<state>/orchestrator/worktrees/<repo-id>/<run-id>.acceptance`, under the worktrees
+lock, removed after) and runs `check.command` there by `sh -c`, as `test.command` runs: the
+`execution.TestEnv` allowlist with the tests' `test.env_pass`, under bwrap unless the tests'
+`test.sandbox` is `none` (no network inside it), bounded by `check.timeout`, with
+`ORCH_ACCEPTANCE_TESTS` (the tests joined by `,`), `ORCH_ACCEPTANCE_ENV` empty (the shared
+environment, without the change) and `ORCH_TICKET`. Its output, redacted, goes to the run's
+`logs/acceptance-red-first.{stdout,stderr}.log`, never to Jira. Go's table (`redFirstOutcome`, over
+`CheckVerdict`): exit 1 (red) goes on, the entry's phase becomes `checking` and the service's run
+starts; exit 0 ends the ticket `blocked` (`AcceptanceRedFirst`: the tests pass without the change,
+named); any other exit, a check that could not start or one past the timeout ends it `failed` with
+Go's reason. Each counts an attempt. A write step that goes on to the service's run (not an unchanged
+update of the tests) comments once (`AcceptanceWritten`, `writes.written`): how many methods, the
+branch, the Draft merge request and the tests by name.
+
+An acceptance label together with a label of `listener.labels.stages` is `blocked` before any run:
+a stage set may leave out the push the write step and the service's run each end in.
+
+**The service's run** (SPEC §2.2; `internal/app/listen_check.go`). After the write step, `process`
+reads the tests' diff `base..sha` from the tests' clone (`acceptanceTestsPart`, `acceptanceDiff`:
+`git diff --no-renames`, a file on the tests' deny list by name only and left out of the diff, the rest
+through `secretscan.Redact`, made valid UTF-8, cut at its end to the service's
+`limits.prompt.max_diff_bytes` and at most 256 KiB, `domain.MaxAcceptanceDiff`, with a line that says
+so) and writes the ticket's task file again with `acceptance_tests {project, branch, diff}`. The run
+records it as `task.source.acceptance_tests` (validated on load: a listener's Jira task, never with
+`acceptance_write`); investigate, implement and review get, after the ticket and its clarification,
+"Acceptance tests (in <project>, branch <branch>; read-only for you; the change must make them
+pass):" and the diff through `action.fence`. The description, which the decision, the clarify step
+and the branch name read, stays the ticket's: the diff never reaches the decision. A diff that cannot
+be read ends the ticket `failed` before the run. The merge request and its pipeline are watched as
+any (§51.15).
+
+**The check** (SPEC §2.3). The pipeline loop's `green` on a ticket whose entry is `checking` (after a
+review round's push too, Q2) goes to the check instead of `done` (`startCheck`), only for a
+pipeline that succeeded: one green by the table alone (`canceled`, `skipped`, `manual`, no pipeline,
+still running past the timeout) may have deployed nothing, so the ticket ends `failed` with
+`AcceptanceReport` ("the pipeline did not succeed" and its status) and no check runs; a `report`
+pipeline ends the ticket as before, with no check. The service's configuration is read again: without `acceptance` the ticket
+ends `done` as before (SPEC §5). The check takes a slot and the tests' service (`startRun` in the
+tests' service; busy or no slot: a later pass, the pipeline still green); the ticket's phase is
+`checking`. It runs as the red-first check does (`runCheckAt`: a detached worktree
+`acceptance-<KEY>` of the tests' clone at the recorded `sha`, the tests' configuration's
+`test.env_pass` and `test.sandbox`, `check.timeout`), with `ORCH_ACCEPTANCE_TESTS`,
+`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`, each checked by
+pattern first (`checkValuesProblem`: a branch that is not a plain name ends the ticket `failed`).
+The end of its output (64 KiB of each stream, `gitlab.TraceTail`), redacted, is appended to the
+ticket's run as `logs/acceptance-check.{stdout,stderr}.log`, one header line per check; it never
+reaches a comment, the state or a log line. The verdict: `green` ends the ticket `done` with the
+merge request comment and `AcceptanceDone` (both merge requests, the tests; the tests' stays a
+Draft), then `reviewing` as any done ticket with `listener.review`; `red` makes a fix run due while
+`acceptance.max_fixes` lasts (below), else ends it `blocked` with `AcceptanceRed` (the deployed branch,
+the fixes made and the tests named); `report` (an unknown exit, the timeout, a check that could not
+start) `failed` with `AcceptanceReport` and Go's reason. A check cut off by the
+listener's stop decides nothing; on restart (`recoverChecking`) the ticket goes back to `watching`
+and the green pipeline runs the check again; an outcome whose comment or transition was begun is
+kept and only what is left of it is written, with the acceptance comment (`endDecidedCheck`: the done
+one with both merge requests, the red one with the tests, else the reason kept). The status (`heartbeat.json`, `Status`) lists the
+tickets being checked in `checking` (they hold a slot, so they are in `running` too).
+
+**The fix run** (SPEC §4; `dueAcceptanceFix`, `startAcceptanceFix`, `afterAcceptanceFix` in
+`internal/app/listen_pipeline.go`). A red check with `fixes` below `acceptance.max_fixes` makes the
+pipeline loop's kind of fix due: the entry gets `fixes + 1`, `fixing`, and the pipeline whose
+deployment was checked as `pipeline.judged` (so the check after the fix waits for the fix's own
+pipeline), and the ticket is `watching` again, the check's slot given back. Only the loop's goroutine
+starts runs, so no other ticket's claim can take the service meanwhile: the next pass (`watchOne`,
+the merge request still open) starts the fix once the check's goroutine has left its slot, a slot is
+free and no run is in progress in the service, else a later pass. It is a `revise` update run of the
+service's merge request in a slot of the service, with Go's requirement
+(`listener.AcceptanceFixRequirement`: the tests failed against the deployed branch, named; change the
+service so they pass; the tests are not yours to change; if a failing test contradicts the ticket,
+change nothing and explain why), Go's two review criteria, and as evidence the end of the check's
+stdout and stderr (64 KiB each, `secretscan.Redact`, then the evidence bound of a failed job's log)
+and the tests' diff as the service's run had it (its beginning kept), all inside the task's delimited
+block as data. The check's output waits in memory only; after a restart, or with `--once`, it is read
+back from the ticket's run (the last check in `logs/acceptance-check.{stdout,stderr}.log`). With more
+than one slot its output goes to `logs/<KEY>.<attempt>.acceptance-fix.<n>.log`. A fix run is neither
+an attempt (`listener.max_attempts`) nor one of `listener.pipeline.max_fixes`: `acceptance.max_fixes`
+alone bounds it. Its end (`afterFix` with `fixing`): a push that updated the merge request is
+`watching` again (its pipeline deploys the fix, then the check); a provider outage too (`judged`
+cleared, so the green pipeline is checked again); a run that completed having changed nothing (no
+commit, `mr.skipped` the commit's "the run changed nothing" alone) judged a test, and the ticket ends
+`blocked` with the run's summary (`AcceptanceUnchanged`: a person decides, O3); a run the guard stopped
+on a protected path `blocked`, the fix not counted; anything else, a change whose commit was skipped
+(an approval rule, a warning, no message) included, `failed` with its reason ("The acceptance fix run
+did not deliver"). A credential or a cancellation is handled as the pipeline fix's. A watch that ends
+before a due fix starts (the merge request closed) clears `fixing`.
+
+**After a review round** (Q2). The green pipeline of a review run's push is checked too. Its verdict is
+said in the merge request, never in Jira (`listener.ReviewAcceptance`, `ReviewAcceptanceUnchanged`,
+`ReviewAcceptanceFixNotDelivered`: Go's text, the tests by name, a run's text quoted line by line) and the ticket
+goes back to `reviewing` (`endRoundWatchNote`); a red check's fix run belongs to that round (no round
+is counted for it) and counts in `acceptance.max_fixes` like any.
+
+**Restart, retry and `ai-restart`** (SPEC §5, Q4). A write step the stop cut off (`running`, the
+entry `writing`) is recovered in the tests' service (`recoverWriting`, holding its slot while the
+write step lasts): its run found there (`findRun`: the ticket's own run or the update of its tests'
+merge request) is resumed as any run, or its end taken as it was, and a write step that ends well gives
+the tests' slot back and goes on to the service's run with the ticket's task as recorded in
+`tasks/<KEY>.<attempt>.json`; no run found is the queue again (`endInfra`), and an outcome decided
+before the stop is only written. An acceptance fix run cut off is resumed as a fix run (`fixing` says
+so); one that never began is `watching` again, the fix not counted, the green pipeline checked
+again; one that was due is
+started by the loop as before the stop. A ticket back in the
+queue keeps its tests: with its merge request open it watches again (`continueWatch` carries the
+entry, its fixes counted); otherwise a retry after the write step (`acceptancePlan`) keeps the tests at
+their recorded commit, skips the write step and starts at the service's run with them, its fixes
+counted afresh. The decision is kept for the ticket's life: an earlier cycle's tests apply without the
+label until `ai-restart`; a service whose section was removed goes without. With `ai-restart` (or a
+write step that pushed and did not finish), the tests' Draft merge request is read (GET): open, the
+write step is a `revise` update run of it in the tests' service (`rewriteAcceptance`), whose
+requirement is Go's sentence (it says the ticket was restarted only after `ai-restart`; otherwise
+that it is taken up again with its tests on the branch) with the ticket as it is now, with the
+operator's instructions and Go's rule (`task.source.acceptance_write` on a revise update, which
+`run.json` validation accepts only there), asked for `acceptance_tests`; its list is checked against
+the diff from the tests' first `base` to the pushed commit, so the earlier tests that stay count. An
+update that completes having changed nothing (its commit skipped with `commitNothingChanged`) leaves
+the tests at the merge request's head it started from (`testsAt`): when that is the commit the
+recorded tests were checked at, they are kept (red_first runs again, as after any write step) and
+the service's run starts; when the branch moved since (a person's push), the run's list is checked
+at that head as a push's. Closed, a new write run, which fails on the existing branch until a person
+deletes it; unreadable, the queue again.
+
+The earlier tests survive a ticket that goes back to the queue before this cycle decided on them:
+`State.Begin` drops the entry's `acceptance`, so the claim carries the earlier one into the new entry
+(`carryAcceptance`, with its service, a due fix cleared) and the next pick reads it as its earlier
+cycle's whatever ended this one first (the tests' merge request unread, a checkout or a Jira read
+that failed, the tests' service busy). Once `acceptancePlan` decided, the entry records the decision
+at once (`decidedAcceptance`): the tests a retry keeps; for an update of the tests' merge request,
+those tests as `writing` (the last checked commit and list kept), so the next pick updates it again
+even when `ai-restart`'s label was removed meanwhile; else none. Tests carried from another service
+are dropped when the service is named.
+
+**Scenarios** (`test/integration/listen_acceptance_test.go`). SPEC's PMC-1522 cycle end to end: the
+listener against the fake Jira, the fake CLIs and two GitLab projects - the service's bare
+repository, and the tests' `pim-qa`, which the listener clones, fetches and pushes to over https
+(`git http-backend` behind a CONNECT proxy that git's global configuration names, since the
+listener accepts only an https origin for a project it names) - the fake GitLab API with the
+service's merge request and its pipelines, and a check that is a script recording its three
+variables and exiting with the number a file holds. Green the first time (the Draft push option,
+red first against the empty environment, the check against the service's branch, both merge
+requests in the final comment); red, then fixed (the fix run's requirement and evidence, the tests'
+branch unmoved, one attempt); red past `max_fixes` (`blocked`, the tests named, no output);
+red first refused (`blocked`, the service never runs); the fix run's objection (changed nothing,
+`blocked` with its summary); a check that cannot judge (exit 2, `failed`, no fix).
+
+**To confirm on the live system** (SPEC §10, the operator's gate): the feature environment is
+reachable from the listener's pod; `deploy:dev:branch` ends after the rollout (else `check.sh`
+needs a readiness wait); and the time from a pipeline's start to the deploy, which one check
+iteration takes.
+
+## 51.20 Slack (specs/slack-listener)
 
 A message in Slack becomes a run of the listener: one `orchestrator jira listen` process takes
 tickets from Jira and messages from Slack, with the same slots, checkouts and state. It was built by
@@ -7692,7 +7979,7 @@ non-permissive until it has it).
 
 ## 53.5 Not covered (SPEC §10)
 
-A `Source` interface for Slack or another origin of tasks. The second source exists now (§51.19):
+A `Source` interface for Slack or another origin of tasks. The second source exists now (§51.20):
 its seam is `slackPass` beside `poll` in the supervisor loop of `listen.go`, both filling the same
 slots, and there is still no `Source` interface (specs/slack-listener §12); a
 `transport` floor in the org layer; the Jira or GitLab token from anything but the environment;

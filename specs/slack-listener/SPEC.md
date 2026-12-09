@@ -295,7 +295,7 @@ A message sent while the listener was down is not read (A8).
 | where | what |
 |---|---|
 | MVP.md §30 | Slack's Socket Mode and Web API, for `jira listen` only |
-| MVP.md §51.19 | this spec, built up by the tasks |
+| MVP.md §51.20 | this spec, built up by the tasks |
 | MVP.md §49 | `overridden` |
 | MVP.md §53.5 | the second source exists; the seam is `slackPass` beside `poll`, still no `Source` interface |
 | CLAUDE.md | `internal/slack`'s isolation; the listener's Slack invariants; `State.Slack` under the listener's artifacts |

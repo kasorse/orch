@@ -51,6 +51,10 @@ type ListenStatus struct {
 	// Reviewing are the tickets whose merge request's threads are read (listener.review), sorted;
 	// they hold no slot.
 	Reviewing []string `json:"reviewing,omitempty"`
+	// Checking are the tickets whose acceptance tests are run against their deployed merge request
+	// (specs/acceptance/SPEC.md §2.3), sorted; each holds a slot of its tests' service, so it is in
+	// Running too.
+	Checking []string `json:"checking,omitempty"`
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs and
 	// plans that ended in a slot since this listener started, a Slack task's included.
 	Outcomes map[string]int `json:"outcomes,omitempty"`
@@ -131,6 +135,8 @@ func (r *listenRunner) publish() {
 			s.Watching = append(s.Watching, key)
 		case listener.PhaseReviewing:
 			s.Reviewing = append(s.Reviewing, key)
+		case listener.PhaseChecking:
+			s.Checking = append(s.Checking, key)
 		}
 	}
 	for _, e := range r.state.Slack {
@@ -156,6 +162,7 @@ func (r *listenRunner) publish() {
 	sort.Strings(s.Running)
 	sort.Strings(s.Watching)
 	sort.Strings(s.Reviewing)
+	sort.Strings(s.Checking)
 
 	if r.heartbeat != "" {
 		data, err := json.MarshalIndent(s, "", "  ")

@@ -8,7 +8,7 @@ import (
 	"github.com/kasorse/orch/internal/slack"
 )
 
-// The task needs more detail (specs/slack-listener/SPEC.md §7, §8; MVP.md §51.19), moved from
+// The task needs more detail (specs/slack-listener/SPEC.md §7, §8; MVP.md §51.20), moved from
 // feat/slackbridge's approve.go (866d272: askMore, Force) and Handle's thread reply, its in-memory asks
 // map replaced by the entry's needs_input phase in the state. A run that ends "task needs input" (exit
 // 4) frees its slot; askSlack posts its open points and assumptions with Run anyway and the entry waits
