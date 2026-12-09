@@ -140,8 +140,9 @@ removed later changes nothing until `ai-restart`).
 ### 2.3 Check
 
 * The pipeline loop's `green` verdict on a ticket with `acceptance` goes to the check instead of
-  `done`, only for a pipeline that succeeded: green by the verdict's table alone (`canceled`,
-  `skipped`, `manual`, no pipeline, still running past the timeout) may mean nothing was deployed,
+  `done`, only for a pipeline that succeeded or waits only on manual jobs (`manual`: a branch
+  environment's on_stop, as sku-master's `delete:dev:branch`, leaves every pipeline so): green by the
+  verdict's table alone otherwise (`canceled`, `skipped`, no pipeline, still running past the timeout) may mean nothing was deployed,
   so the ticket ends `report` with the pipeline's status and no check runs. A pipeline that is
   `report` ends the ticket as today: no check.
 * Go makes a worktree of the tests' clone at the recorded `sha` and runs `check.command` there,

@@ -120,6 +120,11 @@ func cutEnd(s string, max int) string {
 	return head + note
 }
 
+// manualPipeline reports a merge request whose pipeline waits only on manual jobs.
+func manualPipeline(mr domain.MergeRequest) bool {
+	return mr.Pipeline != nil && mr.Pipeline.Status == "manual"
+}
+
 // startCheck is the pipeline loop's green verdict on a ticket whose acceptance tests are to be
 // checked (SPEC §2.3): the check, instead of done, in a slot of the tests' service (A6), against the
 // merge request's source branch. Without a free slot or with the tests' service busy the ticket
@@ -136,9 +141,11 @@ func (r *listenRunner) startCheck(key string, mr domain.MergeRequest, note strin
 		r.logf("%s: its service has no acceptance section any more; its tests are not checked", key)
 		return r.endWatch(key, listener.ResultDone, note, nil)
 	}
-	if note != "" {
-		// Green only by the verdict's table (canceled, skipped, manual, none, still running): the
-		// branch may not be deployed, so the tests are not run against it.
+	if note != "" && !manualPipeline(mr) {
+		// Green only by the verdict's table (canceled, skipped, none, still running): the branch may not
+		// be deployed, so the tests are not run against it. A manual pipeline ran every job up to its
+		// manual ones (an environment's on_stop, a manual gate), so its deployment is checked: a check
+		// that finds nothing deployed exits with no verdict and is reported.
 		return r.endCheckReport(key, "the acceptance tests were not checked: the pipeline did not succeed ("+note+")")
 	}
 	if r.inSlot(key) || !r.canStart(a.Service) {
