@@ -720,7 +720,9 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 	// One prompter for every question on stdin: it buffers input, so a second reader
 	// would swallow answers meant for the first.
 	prompter := reporter.PausingPrompter(interaction.NewTerminalPrompter(stdin, stdout))
-	interactive := mode != domain.ModeAuto && isTerminal(stdin)
+	// The listener has no terminal whatever its --mode: a plan of a Slack task in mode approve
+	// clarifies as --mode auto does, and stops "task needs input" (specs/slack-listener §7).
+	interactive := mode != domain.ModeAuto && isTerminal(stdin) && listenerIn == nil
 
 	var out decisionOutcome
 	if len(stages) > 0 {

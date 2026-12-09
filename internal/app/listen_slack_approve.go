@@ -122,12 +122,21 @@ func (r *listenRunner) slackPlanOf(key, dir string, run *domain.Run) listener.Sl
 	return p
 }
 
-// onSlackAction takes a click on a button by a user of listener.slack.users (SPEC §6.3), in the Socket
-// Mode goroutine: it never starts a run. Run on a planned task's buttons queues it with approved_by and
-// wakes the loop; Cancel ends it cancelled. Anything else - a second click, a click on a task already
-// decided, expired or finished, Run anyway before SL06 - starts nothing.
+// onSlackAction takes a click on a button by a user of listener.slack.users (SPEC §6.3, §7.2), in the
+// Socket Mode goroutine: it never starts a run. Run on a planned task's buttons queues it with
+// approved_by and wakes the loop; Cancel ends it cancelled; Run anyway on the questions of a task that
+// needs input queues it with override, a round taken, and wakes the loop. Anything else - a second
+// click, a click on a task already decided, expired or finished, a button of another phase - starts
+// nothing.
 func (r *listenRunner) onSlackAction(ev slack.Event) {
-	if ev.ActionID != slack.ActionRun && ev.ActionID != slack.ActionCancel {
+	// The phase each button decides.
+	var phase listener.SlackPhase
+	switch ev.ActionID {
+	case slack.ActionRun, slack.ActionCancel:
+		phase = listener.SlackPlanned
+	case slack.ActionForce:
+		phase = listener.SlackNeedsInput
+	default:
 		r.logf("slack: a click on %s in %s is ignored", ev.ActionID, ev.Channel)
 		return
 	}
@@ -145,10 +154,10 @@ func (r *listenRunner) onSlackAction(ev slack.Event) {
 		r.logf("slack: a click on %s, which is not a task (forgotten, or never one), is ignored", runKey)
 		return
 	}
-	// The buttons of the plan the entry waits on: the recorded message, or any of this task's while its
-	// ts is not recorded yet (the click came before the post's answer was saved).
+	// The buttons of the plan or the questions the entry waits on: the recorded message, or any of this
+	// task's while its ts is not recorded yet (the click came before the post's answer was saved).
 	onPrompt := e.Prompt == nil || e.Prompt.TS == ev.TS
-	if e.Phase != listener.SlackPlanned || !onPrompt {
+	if e.Phase != phase || !onPrompt {
 		r.mu.Unlock()
 		r.logf("%s: a click on %s by %s changes nothing: the task is %s", runKey, ev.ActionID, ev.User, slackPhaseWord(e))
 		r.slackUpdate(key, ev.Channel, ev.TS, listener.SlackClickRefused(e))
@@ -157,10 +166,17 @@ func (r *listenRunner) onSlackAction(ev slack.Event) {
 	next, now := e, r.now().UTC()
 	next.ExpiresAt = time.Time{}
 	var text string
-	if ev.ActionID == slack.ActionRun {
+	switch ev.ActionID {
+	case slack.ActionRun:
 		next.Phase, next.QueuedAt, next.ApprovedBy = listener.SlackQueued, now, ev.User
 		text = listener.SlackApproved(ev.User)
-	} else {
+	case slack.ActionForce:
+		// Run anyway (SPEC §7.2): the next attempt's task file carries clarify_override. It takes a
+		// round, even the one after the last answer; with mode approve it plans again.
+		next.Phase, next.QueuedAt, next.Override, next.ApprovedBy = listener.SlackQueued, now, ev.User, ""
+		next.Rounds = min(e.Rounds+1, listener.MaxSlackRounds)
+		text = listener.SlackForced(ev.User)
+	default:
 		next.Phase, next.Outcome, next.FinishedAt = listener.SlackFinished, listener.ResultCancelled, now
 		next.Reason = "cancelled by " + ev.User
 		text = listener.SlackCancelled(ev.User)
@@ -178,13 +194,16 @@ func (r *listenRunner) onSlackAction(ev slack.Event) {
 	}
 	r.mu.Unlock()
 	r.publish()
-	if ev.ActionID == slack.ActionRun {
+	switch ev.ActionID {
+	case slack.ActionRun:
 		r.logf("%s approved by %s: run %s is resumed in a slot", runKey, ev.User, e.RunID)
-	} else {
+	case slack.ActionForce:
+		r.logf("%s: Run anyway by %s: the next run goes on with the open points of run %s", runKey, ev.User, e.RunID)
+	default:
 		r.logf("%s cancelled by %s; run %s stays as it was planned", runKey, ev.User, e.RunID)
 	}
 	r.slackUpdate(key, ev.Channel, ev.TS, text)
-	if ev.ActionID == slack.ActionRun {
+	if next.Phase == listener.SlackQueued {
 		select {
 		case r.wake <- struct{}{}:
 		default:

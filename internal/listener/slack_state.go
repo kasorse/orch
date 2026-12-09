@@ -120,6 +120,9 @@ type SlackEntry struct {
 	Progress SlackWrite `json:"progress,omitzero"`
 	// Prompt is the message with the buttons.
 	Prompt *SlackPrompt `json:"prompt,omitempty"`
+	// ReplyTS is the last reply in the thread taken as an answer (SPEC §7.1): Slack delivering it
+	// again adds nothing.
+	ReplyTS string `json:"reply_ts,omitempty"`
 	// Override is the user who pressed Run anyway, ApprovedBy the one who pressed Run.
 	Override   string      `json:"override,omitempty"`
 	ApprovedBy string      `json:"approved_by,omitempty"`
@@ -257,6 +260,8 @@ func (e SlackEntry) validate() error {
 		return fmt.Errorf("run_dir %q is not %q, which the service and the run id give", e.RunDir, RunDir(e.Service, e.RunID))
 	case e.Prompt != nil && !ValidSlackTS(e.Prompt.TS):
 		return fmt.Errorf("prompt.ts %q is not a Slack ts", e.Prompt.TS)
+	case e.ReplyTS != "" && !ValidSlackTS(e.ReplyTS):
+		return fmt.Errorf("reply_ts %q is not a Slack ts", e.ReplyTS)
 	}
 	if err := e.Progress.validate(); err != nil {
 		return fmt.Errorf("progress: %w", err)

@@ -328,6 +328,16 @@ nobody decides within `expire` (24h by default) ends `expired` and loses its but
 outlives a restart: its buttons still work. Only Run starts the planned run; the plan was fixed on
 the checkout as it was then, so a long wait resumes on an older base.
 
+A task too unclear to start (the clarity check stays below `policy.clarify.threshold`) gets its
+questions in the thread instead of an outcome: the open points, the assumptions the run would make,
+and **Run anyway**. Answer by mentioning the bot in the thread (in a direct conversation, just reply
+in the thread): your reply is added to the task under `Answer in the thread:` and the task runs
+again, as a new run; the questions' message says who answered. A task takes at most 3 answers.
+**Run anyway** runs it again with the open points as they are: the run records
+`task.clarification.status: overridden` with `overridden_by: slack:<your user ID>`, and nothing else
+(no flag, no config key) can do that. With `mode: approve` both lead to a new plan with Run and
+Cancel first. Questions nobody answers within `expire` end `expired`, and they outlive a restart.
+
 A message names its service with a leading `billing: …`, else the channel's, else through the
 ticket it names (`PAY-12`, or a link to this listener's Jira), whose text the run then takes with the
 message as your notes; the listener only reads that ticket, and refuses one the Jira flow has in

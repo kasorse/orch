@@ -60,6 +60,22 @@ func TestParseSlackWithoutTheBotID(t *testing.T) {
 	}
 }
 
+// A reply in a task's thread is read as a person wrote it: no bot mention, links as URLs, Slack's
+// escaping undone; a service prefix or an issue key in it is text (SPEC §7.1).
+func TestSlackPlainText(t *testing.T) {
+	for _, tt := range []struct{ text, bot, want string }{
+		{"<@UBOT1> Chrome only &amp; Firefox", "UBOT1", "Chrome only & Firefox"},
+		{"  web: see <https://example.com/a|the doc>, PAY-12 \n", "UBOT1", "web: see https://example.com/a, PAY-12"},
+		{"<@UANY> ISO 8601", "", "ISO 8601"},
+		{"ask <@U0OTHER> &lt;b&gt;", "UBOT1", "ask <@U0OTHER> <b>"},
+		{"<@UBOT1>", "UBOT1", ""},
+	} {
+		if got := SlackPlainText(tt.text, tt.bot); got != tt.want {
+			t.Errorf("SlackPlainText(%q, %q) = %q, want %q", tt.text, tt.bot, got, tt.want)
+		}
+	}
+}
+
 // The cases of feat/slackbridge's TestParseJira: a key, a link to this Jira, a link to another one.
 func TestParseSlackTicket(t *testing.T) {
 	for _, tt := range []struct {

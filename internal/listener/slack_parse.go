@@ -74,20 +74,7 @@ var slackUnescape = strings.NewReplacer("&lt;", "<", "&gt;", ">", "&amp;", "&")
 // known one, else the channel's), the ticket (the first issue key or /browse/ link, the link checked
 // by cfg.Ticket) and the text, the rest. A text that is only the ticket's reference is empty.
 func ParseSlack(text, channel string, cfg SlackParse) (SlackMessage, error) {
-	text = strings.TrimSpace(text)
-	if cfg.Bot != "" {
-		text = slackMention.ReplaceAllStringFunc(text, func(m string) string {
-			if slackMention.FindStringSubmatch(m)[1] == cfg.Bot {
-				return ""
-			}
-			return m
-		})
-	} else if loc := slackMention.FindStringIndex(text); loc != nil && loc[0] == 0 {
-		// Without the bot's ID, the mention that addressed it is the leading one.
-		text = text[loc[1]:]
-	}
-	text = slackLink.ReplaceAllString(text, "$1")
-	text = strings.TrimSpace(slackUnescape.Replace(text))
+	text = SlackPlainText(text, cfg.Bot)
 
 	var msg SlackMessage
 	if m := slackPrefix.FindStringSubmatch(text); m != nil {
@@ -121,6 +108,26 @@ func ParseSlack(text, channel string, cfg SlackParse) (SlackMessage, error) {
 		return SlackMessage{}, ErrSlackNoService
 	}
 	return msg, nil
+}
+
+// SlackPlainText is a message's text as a person wrote it: the mention of the bot (bot, its user ID)
+// removed, Slack's links turned into their URLs and its escaping undone, trimmed. Without the bot's
+// ID, the mention that addressed it is the leading one. A reply in a task's thread is read this way
+// before it is added to the task (SPEC §7.1).
+func SlackPlainText(text, bot string) string {
+	text = strings.TrimSpace(text)
+	if bot != "" {
+		text = slackMention.ReplaceAllStringFunc(text, func(m string) string {
+			if slackMention.FindStringSubmatch(m)[1] == bot {
+				return ""
+			}
+			return m
+		})
+	} else if loc := slackMention.FindStringIndex(text); loc != nil && loc[0] == 0 {
+		text = text[loc[1]:]
+	}
+	text = slackLink.ReplaceAllString(text, "$1")
+	return strings.TrimSpace(slackUnescape.Replace(text))
 }
 
 // slackTicket is the first reference to an issue in text, a key or a /browse/ link, whichever comes

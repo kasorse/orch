@@ -72,6 +72,12 @@ type slackStateItem struct {
 			Intent bool   `json:"intent"`
 		} `json:"outcome"`
 	} `json:"writes"`
+
+	// Rounds, ReplyTS and Override are a task that needed input: the answers taken, the last reply
+	// and who pressed Run anyway.
+	Rounds   int    `json:"rounds"`
+	ReplyTS  string `json:"reply_ts"`
+	Override string `json:"override"`
 }
 
 // slackTask is the Slack entry of key, if state.json has one.

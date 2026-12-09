@@ -121,6 +121,7 @@ func TestSlackRepliesGolden(t *testing.T) {
 		SlackApproved("U0123456789"),
 		SlackCancelled("U0123456789"),
 		SlackForced("U0123456789"),
+		SlackAnswered("U0123456789", 2),
 		SlackExpired(),
 		SlackClickRefused(SlackEntry{Phase: SlackFinished, Outcome: ResultExpired}),
 		SlackClickRefused(SlackEntry{Phase: SlackFinished, Outcome: ResultCancelled}),
@@ -183,7 +184,7 @@ func TestSlackTextsEscapeEveryValue(t *testing.T) {
 
 		texts = append(texts,
 			SlackRefusal(ErrSlackNoService, []string{bad}), SlackTicketBusy(bad),
-			SlackApproved(bad), SlackCancelled(bad), SlackForced(bad),
+			SlackApproved(bad), SlackCancelled(bad), SlackForced(bad), SlackAnswered(bad, 1),
 			SlackClickRefused(SlackEntry{Phase: SlackPhase(bad)}),
 			SlackClickRefused(SlackEntry{Phase: SlackFinished, Outcome: Result(bad)}),
 			SlackClickRefused(SlackEntry{Phase: SlackQueued, Override: bad}),

@@ -43,7 +43,7 @@ func TestStateSlackRoundTrip(t *testing.T) {
 		Service: "billing", Project: "backend/billing", Phase: SlackPlanned, Attempts: 1, Rounds: 1,
 		RunID: testRunID, RunDir: RunDir("billing", testRunID),
 		Progress: SlackWrite{TS: "1765274600.000300"}, Prompt: &SlackPrompt{TS: "1765274700.000400"},
-		Override: "W0123", QueuedAt: slackT0, ExpiresAt: slackT0.Add(24 * time.Hour),
+		Override: "W0123", ReplyTS: "1765274650.000350", QueuedAt: slackT0, ExpiresAt: slackT0.Add(24 * time.Hour),
 	}
 	if err := s.AddSlack(planned); err != nil {
 		t.Fatal(err)
@@ -67,7 +67,7 @@ func TestStateSlackRoundTrip(t *testing.T) {
 		e, ok := got.SlackEntry(SlackKey(want.Channel, want.TS))
 		if !ok || e.Text != want.Text || e.Phase != want.Phase || e.Outcome != want.Outcome || e.Progress != want.Progress ||
 			(want.Prompt != nil && (e.Prompt == nil || *e.Prompt != *want.Prompt)) || !e.ExpiresAt.Equal(want.ExpiresAt) ||
-			e.Writes != want.Writes || e.Override != want.Override || e.ApprovedBy != want.ApprovedBy {
+			e.Writes != want.Writes || e.Override != want.Override || e.ApprovedBy != want.ApprovedBy || e.ReplyTS != want.ReplyTS {
 			t.Errorf("round trip of %s = %+v, want %+v", SlackKey(want.Channel, want.TS), e, want)
 		}
 	}
@@ -115,6 +115,7 @@ func TestSlackEntryValidation(t *testing.T) {
 		{"run without dir", func(e *SlackEntry) { e.RunID = testRunID }, "go together"},
 		{"progress", func(e *SlackEntry) { e.Progress = SlackWrite{TS: "1.2", Intent: true} }, "progress"},
 		{"prompt", func(e *SlackEntry) { e.Prompt = &SlackPrompt{TS: "x"} }, "prompt.ts"},
+		{"reply", func(e *SlackEntry) { e.ReplyTS = "<!channel>" }, "reply_ts"},
 		{"outcome write", func(e *SlackEntry) { e.Writes.Outcome = SlackWrite{TS: "x"} }, "writes.outcome"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

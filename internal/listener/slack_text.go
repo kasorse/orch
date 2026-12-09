@@ -376,6 +376,12 @@ func SlackForced(user string) string {
 	return "Run anyway by " + slackUser(user) + ": the next run goes on with the open points as they are."
 }
 
+// SlackAnswered replaces the questions' button once a reply in the thread was taken as answer round
+// of MaxSlackRounds.
+func SlackAnswered(user string, round int) string {
+	return fmt.Sprintf("Answered by %s (answer %d of %d): the task runs again with the answer.", slackUser(user), round, MaxSlackRounds)
+}
+
 // SlackExpired replaces the buttons of a plan or a question nobody answered in time.
 func SlackExpired() string {
 	return "Expired: nobody answered in time. Start a new message to run it again."

@@ -37,6 +37,10 @@ import (
 // The plan is posted with Run and Cancel and the entry waits planned; only Run queues it again, and
 // the loop then resumes that run, --mode auto, in a slot. Cancel, the expiry and a second click never
 // start a run.
+//
+// A run that stops for input (SPEC §7, listen_slack_input.go) posts its questions with Run anyway and
+// the entry waits needs_input: a reply in the thread or Run anyway queues it again, and the next
+// attempt is a new run (with mode approve, a new plan).
 
 // slackRunPrefix starts the slot key of a Slack task: "slack:<channel>/<ts>". A ticket's key never
 // starts with it, so the two share r.runs, and a ticket waiting for its service names the task.
@@ -138,6 +142,12 @@ func (r *listenRunner) slackEntry(key string) (listener.SlackEntry, bool) {
 	return r.state.SlackEntry(key)
 }
 
+// hasSlack reports whether key is a Slack task.
+func (r *listenRunner) hasSlack(key string) bool {
+	_, ok := r.slackEntry(key)
+	return ok
+}
+
 // updateSlack changes the Slack entry of key and saves.
 func (r *listenRunner) updateSlack(key string, change func(e *listener.SlackEntry)) error {
 	r.mu.Lock()
@@ -200,8 +210,10 @@ func (r *listenRunner) onSlackMessage(ev slack.Event) {
 		return
 	}
 	if ev.ThreadTS != "" && ev.ThreadTS != ev.TS {
-		if _, ok := r.slackEntry(listener.SlackKey(ev.Channel, ev.ThreadTS)); ok {
-			r.logf("slack: %s: a reply in the thread of a task is not a new task, and is not read", key)
+		// A reply in the thread of a task is never a new task: an answer to its questions, if it
+		// waits for one (SPEC §7.1).
+		if parent := listener.SlackKey(ev.Channel, ev.ThreadTS); r.hasSlack(parent) {
+			r.onSlackReply(ev, parent)
 			return
 		}
 	}
@@ -630,6 +642,10 @@ func (r *listenRunner) afterSlackRun(key, dir string, res runResult) error {
 	}
 	r.endSlackProgress(key, firstNonEmpty(line.RunID, e.RunID), d.Transition)
 	text := r.slackOutcomeText(e, d, &outcome{run: run, line: line, answer: answer})
+	if d.Comment == listener.CommentNeedsInput && run != nil {
+		// The task needs more detail (SPEC §7.1): the questions with Run anyway, and the task waits.
+		return r.askSlack(key, run, text)
+	}
 	return r.closeSlack(key, d.Transition, reason, text, listener.SlackReaction(code, d))
 }
 

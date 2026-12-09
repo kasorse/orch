@@ -72,15 +72,16 @@ the listener's progress comment (`listener.progress`: one comment on the ticket,
 run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
 MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
 Slack as the listener's second source of tasks (`listener.slack`, the client `internal/slack`):
-MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the configuration, the
-client and the pure parts in `internal/listener`: `ParseSlack`, `SlackEntry` and the texts, escaped
-with `SlackEscape`; and the run's side: `task.source` kind `slack`, the task file's `slack` and
+MVP.md §51.19, with its design record in `specs/slack-listener/` (the configuration, the client and
+the pure parts in `internal/listener`: `ParseSlack`, `SlackPlainText`, `SlackEntry` and the texts,
+escaped with `SlackEscape`; the run's side: `task.source` kind `slack`, the task file's `slack` and
 `clarify_override` (Run anyway: `task.clarification.status: overridden`, MVP.md §49.6), and the
-listener's plan approved in advance (`tailOptions.approved`); and the listener taking Slack tasks
-with `mode: auto`, `internal/app/listen_slack.go`: the Socket Mode handler, `slackPass` before
-`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart; and
+listener's plan approved in advance (`tailOptions.approved`) and never interactive; the listener
+taking Slack tasks, `internal/app/listen_slack.go`: the Socket Mode handler, `slackPass` before
+`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart;
 `mode: approve`, `internal/app/listen_slack_approve.go`: the plan run, the plan posted with Run and
-Cancel, the click, the expiry).
+Cancel, the click, the expiry; and a task that needs more detail,
+`internal/app/listen_slack_input.go`: the questions with Run anyway, a reply in the thread).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -586,7 +587,15 @@ fallback: stacked on the same-repository task it
   the entry with `approved_by` (the handler never starts a run; `slackPass` resumes it `--mode
   auto`); Cancel, the expiry (`expireSlack`, each turn of the loop), a second click and a click by
   anyone else never start one, and a run nobody approved is never resumed, on a turn or on restart
-  (it plans again).
+  (it plans again). A run that stops `task needs input` is no outcome: the entry waits
+  `needs_input` with its questions and **Run anyway** (`askSlack`). A reply in the task's thread by a
+  user of `users` (`onSlackReply`, in the handler, never a run) is added to the entry's text under
+  Go's line `Answer in the thread:`, at most 3 rounds, once per reply (`reply_ts`), and queues it;
+  Run anyway queues it with `override`, which only the next attempt's task file carries
+  (`clarify_override`, never a flag or a config key). The next attempt is always a new run (a run
+  stopped for input is never resumed), and with `mode: approve` a new plan: neither skips the
+  approval. A thread reply is never a new task. The listener's runs have no terminal: their clarify
+  step is never interactive, whatever the mode.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -746,7 +755,10 @@ re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
 holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`; with Slack tasks also
-`slack`, keyed by `<channel>/<ts>`: a `listener.SlackEntry` per message, absent in an older state, §51.19),
+`slack`, keyed by `<channel>/<ts>`: a `listener.SlackEntry` per message (phase `queued`, `running`,
+`planned`, `needs_input` or `finished`; its text with the thread's answers, `rounds`, `reply_ts`,
+`prompt.ts` of the buttons, `override`, `approved_by`, the progress and outcome writes), absent in an
+older state, §51.19),
 `lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them; a Slack task's is
 `tasks/slack-<channel>-<ts>.<attempt>.json`, with `slack {channel, ts, user}` and, after Run anyway,
