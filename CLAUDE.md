@@ -70,7 +70,11 @@ opened with update runs and notes, until it is merged or closed): MVP.md §51.16
 record in `specs/review-loop/`;
 the listener's progress comment (`listener.progress`: one comment on the ticket, edited while its
 run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
-MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`.
+MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
+the ticket's acceptance tests in another repository (`acceptance` in a service's run configuration,
+refused outside the listener; `listener.Acceptance`, `CheckVerdict`, `ParseTestID`): MVP.md §51.19,
+with its design record in `specs/acceptance/` (being built: AC01 is the configuration, the state and
+the pure functions, nothing runs yet).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -703,7 +707,7 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`),
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, tests, phase, fixes}` (§51.19)),
 `lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a

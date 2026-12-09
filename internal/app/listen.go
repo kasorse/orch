@@ -1173,6 +1173,9 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err != nil {
 		return r.endBefore(key, listener.ResultFailed, err.Error())
 	}
+	if reason := r.acceptanceProblem(configPath, service, project); reason != "" {
+		return r.endBefore(key, listener.ResultBlocked, reason)
+	}
 
 	ticket, err := r.jira.Fetch(r.ctx, key)
 	if err != nil {
@@ -1271,6 +1274,23 @@ func (r *listenRunner) configFor(serviceDir string) (string, error) {
 		return "", fmt.Errorf("the service %s has no %s and listener.default_config %s cannot be read", service, defaultConfigPath, r.lc.DefaultConfig)
 	}
 	return abs(def), nil
+}
+
+// acceptanceProblem is why the service's acceptance section cannot be used with this listener
+// (specs/acceptance/SPEC.md §1), "" when it can or the service has none: the checks that need the
+// listener's configuration, which the service's own Validate cannot make. service and project are
+// the ticket's ("" for a project the labels do not name). A configuration that does not load is the
+// run's to report, as before.
+func (r *listenRunner) acceptanceProblem(configPath, service, project string) string {
+	svc, err := config.Load(configPath)
+	if err != nil || svc.Acceptance == nil {
+		return ""
+	}
+	problems := config.AcceptanceListenerProblems(*svc.Acceptance, r.cfg, service, project)
+	if len(problems) == 0 {
+		return ""
+	}
+	return "The acceptance section of " + service + "'s configuration cannot be used: " + strings.Join(problems, "; ") + "."
 }
 
 // writeTask records the task of the run (SPEC §7.2) as tasks/<KEY>.<attempt>.json, the record and

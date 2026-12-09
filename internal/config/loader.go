@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -42,6 +43,12 @@ func Load(path string) (Config, error) {
 			return Config{}, apperr.NewConfigError(msg, nil)
 		}
 		return Config{}, apperr.NewConfigError("failed to parse configuration YAML", err)
+	}
+	// acceptance.instructions is relative to this file and read now (specs/acceptance/SPEC.md §1).
+	if cfg.Acceptance != nil {
+		if err := cfg.Acceptance.readInstructions(filepath.Dir(path)); err != nil {
+			return Config{}, err
+		}
 	}
 
 	return cfg, nil

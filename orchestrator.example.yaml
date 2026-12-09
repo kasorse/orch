@@ -446,6 +446,23 @@ security:
 #   # these groups (mcp__orch__fetch_repository, MVP.md §44.3): a shallow clone into
 #   # .orchestrator/deps/<name>, read-only, with your own git credentials.
 
+# Optional, in a service's run configuration (MVP.md §51.19, specs/acceptance): a ticket with one of
+# when.labels gets its end-to-end tests written first in another repository and checked by Go against
+# the service's deployed branch after its pipeline is green. Only the listener's runs accept it (a
+# console run refuses it: acceptance needs the listener); the listener needs listener.pipeline and
+# gitlab.api_token_env, the project under gitlab.allowed_groups and not this service's own, and labels
+# that are not its own (query.label, labels.restart, labels.stages, the prefixes). Still being built.
+# acceptance:
+#   when:
+#     labels: [ai-qa]              # required: any of them on the ticket
+#   project: HnBI/pim/pim-qa       # <group>/<path> of the tests; their service is the last segment
+#   instructions: acceptance/pim-qa.md   # optional; relative to this file, read at load, at most 16 KiB
+#   check:
+#     command: "sh acceptance/check.sh"  # required; trusted like test.command, run by Go, never a model
+#     timeout: 30m                 # 1m..2h; past it the check is "report": no fix
+#   red_first: true                # the new tests must fail before the change
+#   max_fixes: 2                   # 0..5 fix runs of the service for red tests
+
 # Optional: a task split into a specification and ordered subtasks across services
 # (specs/story/SPEC.md §5). The task names the services it touches; they are the checkouts
 # directly under these roots. Nothing is listed per service.

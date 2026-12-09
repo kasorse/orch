@@ -6421,6 +6421,25 @@ in `listener.query.reporters`, or the poll would never pick the children it crea
 before the first poll. `max_parallel` above 1 is checked against nothing else: the pod's CPU and
 memory are the operator's (`examples/embed/README.md`).
 
+A service's own run configuration (its `orchestrator.yaml`, or the one `listener.configs_dir` gives
+it) may have an `acceptance` section: the ticket's end-to-end tests in another repository (§51.19).
+Its shape is checked by that configuration's `config.Validate`; what needs the listener's
+configuration is checked by the listener before the ticket's run, and a failure ends the ticket
+`blocked` with the reason (§51.19).
+
+```yaml
+acceptance:                       # in the service's configuration; absent: today's behaviour
+  when:
+    labels: [ai-qa]               # required, at most 16: any of them on the ticket
+  project: HnBI/pim/pim-qa        # <group>/<path> of the tests; its service is the last segment
+  instructions: acceptance/pim-qa.md   # optional; relative to this file, read at load, at most 16 KiB
+  check:
+    command: "sh acceptance/check.sh"  # required; run by Go in a worktree of the tests' branch
+    timeout: 30m                  # 1m..2h, default 30m
+  red_first: true                 # default true
+  max_fixes: 2                    # 0..5, default 2
+```
+
 ## 51.3 Polling (SPEC §3)
 
 Go builds the JQL, nothing comes from the configuration as JQL: `project in (…) AND labels =
@@ -7172,6 +7191,65 @@ files out of the step and `secretscan.Redact` the patterns it knows; a secret qu
 them is not caught (§41.8).
 
 **Not covered.** Review criteria from a label; a label that changes the mode or the models.
+
+## 51.19 Acceptance tests in another repository (specs/acceptance)
+
+A ticket whose behaviour only end-to-end tests in a repository of their own prove (for PIM Core,
+`HnBI/pim/pim-qa`) gets those tests written first, by a run in the tests' repository, and checked by
+Go against the service's deployed branch after its pipeline is green; a red check is the service's
+to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0). This
+section grows with its tasks; AC01 built the pure part: the configuration, its checks, the state
+entry, the verdict table and the comments. Nothing runs yet.
+
+**Configuration** (§51.2). `acceptance` is in the service's run configuration (`config.AcceptanceConfig`,
+`internal/config/acceptance.go`), strict: an unknown key under `acceptance`, `when` or `check` is an
+error. Defaults `check.timeout: 30m`, `red_first: true`, `max_fixes: 2`; bounds 1m..2h and 0..5;
+`when.labels` non-empty Jira labels; `project` a `<group>/<path>` without a `.` or `..` segment;
+`check.command` required. `instructions` is a path relative to the configuration file, read by
+`config.Load` (absolute, missing, not a file, over 16 KiB or not UTF-8 text: a config error) into
+`InstructionsText`, the operator's text the write run will get. A run the listener did not start -
+`run`, `run --jira`, a story task, `orchestrator revise` - refuses a configuration with the section
+(`acceptance needs the listener`, exit 2, before anything runs); the listener's own runs, its fix and
+review runs included, accept it.
+
+**The listener's checks.** Before a ticket's run, after the service's configuration is found
+(`configFor`), the listener loads it and, when it has `acceptance`, checks it against its own
+(`config.AcceptanceListenerProblems`): `acceptance needs listener.pipeline` (the check follows the
+green pipeline) and `gitlab.api_token_env`; `acceptance.project` under `gitlab.allowed_groups` (by
+whole segments) and not the service's own (the ticket's `gitlab:` project, or a project whose last
+segment is the service); each of `acceptance.when.labels` not `listener.query.label`,
+`listener.labels.restart`, a key of `listener.labels.stages`, nor starting with `service_prefix`,
+`project_prefix` or `ref_prefix`. Each problem names its key; any of them ends the ticket `blocked`
+before the run (`endBefore`, no attempt counted), the comment listing them. A configuration that
+does not load is the run's to report, as before.
+
+**State.** `Entry.Acceptance` (`listener.Acceptance`): `{project, service, branch, sha, mr_iid, tests,
+phase, fixes}`, `phase` `writing` or `checking`. Validated strictly on load: the project as above,
+the service a service name and not the ticket's own, the branch a branch name, `sha` 40 or 64 hex
+digits, `fixes` 0..5 (`MaxAcceptanceFixes`), at most 64 tests, each a valid test name and none
+twice; `checking` needs the branch, the `sha` and at least one test; a plan has none. `StateVersion`
+is unchanged: an older state has no entry and loads as before; an older binary refuses a state with
+one (an unknown key).
+
+**Pure functions** (`internal/listener/acceptance.go`). `AcceptanceWanted(labels, when)`: any label of
+`when.labels` on the ticket, compared as Jira keeps them; no model decides it. `CheckVerdict(exit,
+timedOut)` is the table of SPEC §2.3, the exit code alone deciding:
+
+| exit | verdict |
+|---|---|
+| 0 | `green` |
+| 1 | `red`: the tests failed |
+| anything else, or past `check.timeout` | `report`: the check could not judge; no fix |
+
+`CheckReason` is Go's sentence for a `report`. `ParseTestID` reads `<path>#<method>`: the path
+repository-relative, segments of letters, digits and `_ . + @ -` (no `.`/`..`, no `#`, `,`, space or
+backslash), at most 512 bytes; the method `^[A-Za-z_][A-Za-z0-9_]{0,127}$`. `AcceptanceTestsValue`
+joins the tests with `,` for `ORCH_ACCEPTANCE_TESTS`. The comments, Go's text with every name through
+the wiki escaping and no line of the check's output: `AcceptanceWritten` (the write step's end: N
+methods, the project, the branch, the Draft merge request, the tests), `AcceptanceRedFirst` (the tests
+pass without the change), `AcceptanceRed` (red after N fix attempts, the tests named),
+`AcceptanceReport` (the check could not judge, Go's reason, no fix) and `AcceptanceDone` (both merge
+requests and the tests; the tests' one stays a Draft).
 
 ---
 

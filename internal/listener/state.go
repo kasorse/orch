@@ -250,6 +250,9 @@ type Entry struct {
 	// Review is set from the moment the ticket's outcome is written with its merge request open and
 	// stays until the merge request is merged or closed.
 	Review *ReviewWatch `json:"review,omitempty"`
+	// Acceptance is the ticket's acceptance tests (specs/acceptance/SPEC.md §5): set at the claim of a
+	// ticket that wants them, kept for the ticket's life. An older state has none.
+	Acceptance *Acceptance `json:"acceptance,omitempty"`
 }
 
 // Child is the creation of one child issue: the plan's task, and the issue's key once Jira answered.
@@ -516,6 +519,17 @@ func (e Entry) validate() error {
 			if id == "" || len(id) > 64 || strings.Trim(id, "0123456789abcdef") != "" {
 				return fmt.Errorf("review: thread %d has the id %q", i, id)
 			}
+		}
+	}
+	if a := e.Acceptance; a != nil {
+		if e.Kind == KindPlan {
+			return errors.New("a plan has no acceptance tests")
+		}
+		if err := a.validate(); err != nil {
+			return fmt.Errorf("acceptance: %w", err)
+		}
+		if e.Service != "" && strings.EqualFold(e.Service, a.Service) {
+			return errors.New("acceptance: the tests' service is the ticket's own service")
 		}
 	}
 	if err := e.Progress.validate(); err != nil {
