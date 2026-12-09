@@ -32,3 +32,10 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §3.3, §4, §5, §8 
 - A Slack task and a ticket of one service never run at once.
 - A step never waits on Slack (the progress writer is not on the run's goroutine).
 - `scripts/check.sh` passes.
+
+## As built (2026-12-09)
+
+Run `518f74fb-f3e3-4d6b-ab92-61881b58867e` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/slack-listener/SL04` on `story/slack-listener/SL03` @ fa3c1be, commit 78e26fc.
+Cost $11.77. Implementation summary: Run Slack tasks in the Jira listener's slots with mode auto.
+Conflicts with spec/slack-listener: none.

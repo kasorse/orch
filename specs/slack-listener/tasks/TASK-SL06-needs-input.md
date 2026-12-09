@@ -27,3 +27,10 @@ summary sections only the whole feature makes true.
 
 - An override run's `task.clarification` has `status: overridden` and `overridden_by`.
 - `scripts/check.sh` passes.
+
+## As built (2026-12-09)
+
+Run `b5f9a55f-0e03-4c85-85d7-ff73743009a4` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/slack-listener/SL06` on `story/slack-listener/SL05` @ 23d641e, commit fbb9150.
+Cost $6.25. Implementation summary: Add Slack needs-input flow: questions, thread replies, Run anyway.
+Conflicts with spec/slack-listener: none.

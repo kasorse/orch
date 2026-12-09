@@ -25,3 +25,10 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §6 and §8 (`planned
 
 - Only Run resumes a planned run; Cancel, expiry and a second click never start one.
 - `scripts/check.sh` passes.
+
+## As built (2026-12-09)
+
+Run `ea3fd16a-fe45-4348-a8ee-d664a8a0b6cb` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/slack-listener/SL05` on `story/slack-listener/SL04` @ 78e26fc, commit 23d641e.
+Cost $5.36. Implementation summary: Add Slack approve mode: plan with Run and Cancel, click, expiry.
+Conflicts with spec/slack-listener: none.

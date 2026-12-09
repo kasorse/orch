@@ -33,3 +33,10 @@ Read `specs/slack-listener/SPEC.md` first. This task: SPEC §1, §2. Nothing sta
   any error.
 - Without `listener.slack` nothing changes.
 - `scripts/check.sh` passes.
+
+## As built (2026-12-09)
+
+Run `25580e16-3261-41b2-bc17-4dbc2a7bfe08` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/slack-listener/SL01` on `spec/slack-listener` @ e537b21, commit bd9bb7f.
+Cost $5.87. Implementation summary: Add listener.slack config and the internal/slack client.
+Conflicts with spec/slack-listener: none.

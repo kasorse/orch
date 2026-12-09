@@ -34,3 +34,10 @@ needs. No Slack call; the listener does not use it yet.
 - A run with `clarify_override` and an unclear task completes its decision; without it the same
   task stops `task needs input` as today.
 - `scripts/check.sh` passes.
+
+## As built (2026-12-09)
+
+Run `807372e7-5b92-4a94-8e5e-2d18a49b9a81` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/slack-listener/SL03` on `story/slack-listener/SL02` @ 14e30c1, commit fa3c1be.
+Cost $6.64. Implementation summary: Add Slack task source, Run anyway override and pre-approved plan runs.
+Conflicts with spec/slack-listener: none.
