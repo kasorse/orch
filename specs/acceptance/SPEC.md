@@ -222,8 +222,10 @@ removed later changes nothing until `ai-restart`).
 
 * The check's output is untrusted, like test output: fenced, bounded, redacted
   (`internal/secretscan`) before it is stored or sent; never in a Jira comment.
-* `check.command` runs with the secrets `test.env_pass` lets through (for pim-qa: the dev database
-  password). Without a sandbox, the tests the model wrote can read them: the same exposure as
+* `check.command` runs with the secrets `acceptance.check.env_pass` names (for pim-qa: the dev
+  database password and the QA RBAC key); `test.env_pass` refuses credentials (hardening §6.2), so
+  the check has its own list, which the write run's `test.command` never gets. Their values are
+  replaced in the check's output before it is stored or given to a fix run. Without a sandbox, the tests the model wrote can read them: the same exposure as
   `test.command` today (ai-orchestrator's CLAUDE.md).
 * The two repositories never meet in one call: the write run sees the tests' repository and the
   ticket; the service's run and the fix run see the service and the tests' diff as text.
@@ -239,7 +241,7 @@ check. One check iteration takes a pipeline (build, deploy) plus the check.
 ## 9. The first user: what goes into ai-orchestrator (not orch)
 
 * `config/dev/pim-qa/orchestrator.yaml`: `test.command` compiles; `worktree.branch.template:
-  "{key}-core-qa"`; `test.env_pass: [HBI_PG_SKU_MASTER_RW_DEV_PASSWORD]`; the sku-master database
+  "{key}-core-qa"`; no credential in `test.env_pass` (the check's go in the service's `acceptance.check.env_pass`); the sku-master database
   MCP kept (test data).
 * `config/dev/sku-master/orchestrator.yaml`: the `acceptance` block; `acceptance/pim-qa.md` (the
   human workflow's differences: no Step 6.3 by hand and no `curl`, the `ai-` tags' values, never

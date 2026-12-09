@@ -44,3 +44,7 @@ run's), and not kept when no run is known.
 - Each task: its MVP.md/CLAUDE.md/README.md/`orchestrator.example.yaml` part, a tick here and in
   `TODO.md`, `## As built` in its task file. The gate is `scripts/check.sh`.
 - The live check (PMC-1522 with sku-master and pim-qa, SPEC.md §10) is the operator's gate.
+
+After v0.5.7 (2026-12-09): `test.env_pass` refuses credential-like names (hardening §6.2), so the
+check could not get the dev database password SPEC §7 meant it to. `acceptance.check.env_pass` is the
+check's own list (credentials allowed, never `test.command`'s; values redacted from its output).

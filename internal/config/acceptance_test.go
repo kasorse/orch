@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -32,7 +33,7 @@ func TestLoad_AcceptanceDefaults(t *testing.T) {
 	if a.TestsService() != "pim-qa" || a.Project != "HnBI/pim/pim-qa" || len(a.Labels) != 1 || a.CheckCommand != "sh acceptance/check.sh" {
 		t.Errorf("values: %+v", a)
 	}
-	if p := validateAcceptance(*a); len(p) != 0 {
+	if p := validateAcceptance(*a, nil); len(p) != 0 {
 		t.Errorf("problems: %v", p)
 	}
 	full := validConfig()
@@ -186,12 +187,21 @@ func TestValidateAcceptance(t *testing.T) {
 		{"timeout too long", func(a *AcceptanceConfig) { a.CheckTimeout = 3 * time.Hour }, "acceptance.check.timeout"},
 		{"negative fixes", func(a *AcceptanceConfig) { a.MaxFixes = -1 }, "acceptance.max_fixes"},
 		{"too many fixes", func(a *AcceptanceConfig) { a.MaxFixes = 6 }, "acceptance.max_fixes"},
+		{"an env_pass wildcard", func(a *AcceptanceConfig) { a.CheckEnvPass = []string{"DB_*"} }, "acceptance.check.env_pass[0]"},
+		{"an env_pass of the config's credential", func(a *AcceptanceConfig) { a.CheckEnvPass = []string{"JIRA_API_TOKEN"} }, "is a credential this config names"},
+		{"an env_pass of ORCH_", func(a *AcceptanceConfig) { a.CheckEnvPass = []string{"ORCH_TICKET"} }, "acceptance.check.env_pass[0]"},
+		{"an env_pass of the parent session", func(a *AcceptanceConfig) { a.CheckEnvPass = []string{"CLAUDE_PID"} }, "acceptance.check.env_pass[0]"},
+		{"too many env_pass", func(a *AcceptanceConfig) {
+			for i := range 17 {
+				a.CheckEnvPass = append(a.CheckEnvPass, fmt.Sprintf("V%d", i))
+			}
+		}, "at most 16 names"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			a := valid()
 			tt.mutate(&a)
-			p := validateAcceptance(a)
+			p := validateAcceptance(a, []string{"JIRA_API_TOKEN"})
 			if len(p) != 1 || !strings.Contains(p[0], tt.want) {
 				t.Fatalf("problems = %q, want one naming %q", p, tt.want)
 			}
@@ -199,7 +209,8 @@ func TestValidateAcceptance(t *testing.T) {
 	}
 	edge := valid()
 	edge.CheckTimeout, edge.MaxFixes = time.Minute, 5
-	if p := validateAcceptance(edge); len(p) != 0 {
+	edge.CheckEnvPass = []string{"DB_PASSWORD", "RBAC_PRIVATE_KEY"} // credentials are what it is for
+	if p := validateAcceptance(edge, nil); len(p) != 0 {
 		t.Errorf("the bounds are inclusive: %q", p)
 	}
 }
