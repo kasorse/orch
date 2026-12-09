@@ -7353,7 +7353,10 @@ tests' service; busy or no slot: a later pass, the pipeline still green); the ti
 `checking`. It runs as the red-first check does (`runCheckAt`: a detached worktree
 `acceptance-<KEY>` of the tests' clone at the recorded `sha`, the tests' configuration's
 `test.env_pass` and `test.sandbox`, `check.timeout`), with `ORCH_ACCEPTANCE_TESTS`,
-`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`, each checked by
+`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`,
+and (both checks) the set variables of `acceptance.check.env_pass` (`execution.CheckEnv`: credentials
+allowed, the configuration's own and the parent session's refused; the values replaced by
+`[REDACTED:<name>]` in the output before anything keeps it), each checked by
 pattern first (`checkValuesProblem`: a branch that is not a plain name ends the ticket `failed`).
 The end of its output (64 KiB of each stream, `gitlab.TraceTail`), redacted, is appended to the
 ticket's run as `logs/acceptance-check.{stdout,stderr}.log`, one header line per check; it never

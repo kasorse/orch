@@ -155,7 +155,7 @@ func Validate(cfg Config) error {
 		problems = append(problems, validateStory(*cfg.Story)...)
 	}
 	if cfg.Acceptance != nil {
-		problems = append(problems, validateAcceptance(*cfg.Acceptance)...)
+		problems = append(problems, validateAcceptance(*cfg.Acceptance, cfg.CredentialEnvNames())...)
 	}
 
 	providers := map[string]string{}
