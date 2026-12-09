@@ -366,11 +366,13 @@ func validateReport(t domain.TestResult) error {
 // model-writable, so they are validated like everything else read back.
 func validateTaskSource(src domain.TaskSource) error {
 	if a := src.AcceptanceWrite; a != nil {
-		// specs/acceptance/SPEC.md §2.1: only the listener's ticket run writes acceptance tests; the
-		// instructions are acceptance.instructions, at most 16 KiB of text.
+		// specs/acceptance/SPEC.md §2.1: only the listener's ticket run writes acceptance tests, or after
+		// ai-restart its update of the tests' open merge request (Q4); the instructions are
+		// acceptance.instructions, at most 16 KiB of text.
+		update := src.Kind == domain.TaskSourceRevise && src.Revise != nil && src.Revise.Mode == domain.ReviseUpdate && !src.Revise.Review
 		switch {
-		case src.Kind != domain.TaskSourceJira || !src.Listener:
-			return fmt.Errorf("acceptance_write is only set on a listener's Jira task")
+		case !(src.Kind == domain.TaskSourceJira && src.Listener) && !update:
+			return fmt.Errorf("acceptance_write is only set on a listener's Jira task or the update of its tests' merge request")
 		case len(a.Instructions) > domain.MaxAcceptanceInstructions || !utf8.ValidString(a.Instructions) || strings.ContainsRune(a.Instructions, 0):
 			return fmt.Errorf("acceptance_write.instructions is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceInstructions)
 		}

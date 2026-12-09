@@ -38,6 +38,7 @@ type checkSeen struct {
 func checkRunner(t *testing.T, out *bytes.Buffer, result checkRun) (*listenRunner, *slotJira, *fakePipelines, *[]checkSeen) {
 	t.Helper()
 	r, fake, p := watchRunner(t, out)
+	r.osExec = execution.NewOSProcessExecutor()
 	configs := t.TempDir()
 	r.lc.ConfigsDir = configs
 	ckWrite(t, filepath.Join(configs, "billing", "orchestrator.yaml"),
@@ -126,10 +127,13 @@ func TestCheck_GreenEndsDoneWithBothMergeRequests(t *testing.T) {
 	}
 }
 
-// Red: blocked, the tests and the deployed branch named, no output (the fix run is AC04's).
+// Red without a fix left: blocked, the tests and the deployed branch named, no output (the fix run
+// while acceptance.max_fixes lasts: listen_acceptance_fix_test.go).
 func TestCheck_RedBlocksWithTheTestsNamed(t *testing.T) {
 	var out bytes.Buffer
 	r, fake, _, _ := checkRunner(t, &out, ran(1))
+	ckWrite(t, filepath.Join(r.lc.ConfigsDir, "billing", "orchestrator.yaml"),
+		"version: 2\nacceptance:\n  when: {labels: [ai-qa]}\n  project: acme/pim-qa\n  check: {command: sh check.sh, timeout: 5m}\n  max_fixes: 0\n")
 	pass(t, r)
 	e := r.entryOf("PAY-1")
 	if e.Phase != listener.PhaseFinished || e.Outcome != listener.ResultBlocked {

@@ -462,18 +462,31 @@ func (r *listenRunner) giveRoundBack(key string, e listener.Entry) error {
 func (r *listenRunner) endRoundWatch(key string, result listener.Result, note string, jobs []domain.PipelineJob) error {
 	e := r.entryOf(key)
 	w := *e.Pipeline
-	var notes []listener.NoteWrite
+	text := ""
 	if result != listener.ResultDone {
 		lines := make([]listener.JobLine, len(jobs))
 		for i, j := range jobs {
 			lines[i] = listener.JobLine{Job: j, URL: gitlab.JobURL(r.gitlabBase, w.Project, j.ID)}
 		}
-		notes = []listener.NoteWrite{{Text: listener.ReviewPipelineRed(note, lines)}}
+		text = listener.ReviewPipelineRed(note, lines)
 	}
+	return r.endRoundWatchNote(key, result, text)
+}
+
+// endRoundWatchNote ends the watch of a review round with text as the note in the merge request (""
+// for none): the pipeline's, or its acceptance check's verdict (specs/acceptance/SPEC.md Q2), whose
+// fix runs belong to the round. The ticket goes back to reviewing.
+func (r *listenRunner) endRoundWatchNote(key string, result listener.Result, text string) error {
+	r.forgetCheckTail(key)
 	if err := r.update(key, func(e *listener.Entry) {
 		e.Phase, e.Pipeline, e.Interrupted = listener.PhaseReviewing, nil, false
-		if notes != nil {
-			e.Review.Notes = notes
+		if e.Acceptance != nil && e.Acceptance.Fixing {
+			a := *e.Acceptance
+			a.Fixing = false
+			e.Acceptance = &a
+		}
+		if text != "" {
+			e.Review.Notes = []listener.NoteWrite{{Text: text}}
 		}
 	}); err != nil {
 		return err

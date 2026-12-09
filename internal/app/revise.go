@@ -58,10 +58,20 @@ type reviseRequest struct {
 	// service configuration has none; nil for the command, which takes both from its own config.
 	gitlab *config.GitLabConfig
 	client reviseGitLab
+	// acceptanceWrite marks the listener's write step that is a revise update of the tests' Draft
+	// merge request after ai-restart (specs/acceptance/SPEC.md Q4): the run is asked for
+	// acceptance_tests, as the write run is. nil for every other revise.
+	acceptanceWrite *domain.AcceptanceWrite
 }
 
-// reviseEvidence is one piece of program output: what it is, and its text.
-type reviseEvidence struct{ Title, Text string }
+// reviseEvidence is one piece of program output: what it is, and its text. Max, when above 0, is its
+// bound instead of maxReviseEvidence; Head keeps its beginning instead of its end (a diff the listener
+// already cut at its end, specs/acceptance/SPEC.md §4).
+type reviseEvidence struct {
+	Title, Text string
+	Max         int
+	Head        bool
+}
 
 // maxReviseEvidence bounds one piece of evidence in the task text: its end is kept.
 const maxReviseEvidence = 6 << 10
@@ -211,6 +221,17 @@ func resolveRevise(ctx context.Context, d reviseDeps, req reviseRequest) (resolv
 	}
 	src.Project, src.Review, src.Threads = project, req.review, req.reviewThreads
 	res.source.Kind, res.source.Revise = domain.TaskSourceRevise, &src
+	if req.acceptanceWrite != nil {
+		switch {
+		case req.gitlab == nil:
+			// Only the listener, which passes its gitlab section, writes acceptance tests this way.
+			return resolvedRevise{}, &apperr.ConfigError{Msg: "the update of acceptance tests is the listener's write step: it needs the listener's gitlab section"}
+		case src.Mode != domain.ReviseUpdate:
+			return resolvedRevise{}, &apperr.ConfigError{Msg: "the acceptance tests' merge request is not open: its tests are written again by a new run"}
+		}
+		w := *req.acceptanceWrite
+		res.source.AcceptanceWrite = &w
+	}
 	res.description = reviseDescription(req.Requirement, src, original) + reviseEvidenceText(req.Evidence)
 	res.acceptance = reviseCriteria(req.Requirement)
 	if len(req.Criteria) > 0 {
@@ -423,8 +444,16 @@ func reviseEvidenceText(evidence []reviseEvidence) string {
 		if text == "" {
 			continue
 		}
-		if len(text) > maxReviseEvidence {
-			text = text[len(text)-maxReviseEvidence:]
+		bound := maxReviseEvidence
+		if e.Max > 0 {
+			bound = e.Max
+		}
+		switch {
+		case len(text) <= bound:
+		case e.Head:
+			text = strings.ToValidUTF8(text[:bound], "") + "\n…(cut)"
+		default:
+			text = text[len(text)-bound:]
 			if _, rest, ok := strings.Cut(text, "\n"); ok {
 				text = rest
 			}

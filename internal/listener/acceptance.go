@@ -48,8 +48,13 @@ type Acceptance struct {
 	// Tests are the methods the write run reported and Go checked, each <path>#<method> (SPEC §3).
 	Tests []string        `json:"tests,omitempty"`
 	Phase AcceptancePhase `json:"phase"`
-	// Fixes are the acceptance fix runs started for the ticket.
+	// Fixes are the acceptance fix runs started for the ticket (SPEC §4): counted in
+	// acceptance.max_fixes, never in listener.max_attempts nor listener.pipeline.max_fixes.
 	Fixes int `json:"fixes,omitempty"`
+	// Fixing is set from the red check that made an acceptance fix due (SPEC §4) until its run ends:
+	// while the ticket watches, the loop is to start the fix; while it runs, what ends it is judged as
+	// an acceptance fix, a restart included.
+	Fixing bool `json:"fixing,omitempty"`
 }
 
 var shaPattern = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
@@ -76,6 +81,8 @@ func (a Acceptance) validate() error {
 		return fmt.Errorf("%d tests, at most %d", len(a.Tests), MaxAcceptanceTests)
 	case a.Phase == AcceptanceChecking && (a.Branch == "" || a.SHA == "" || len(a.Tests) == 0):
 		return errors.New("checking needs the branch, the sha and the tests")
+	case a.Fixing && (a.Phase != AcceptanceChecking || a.Fixes == 0):
+		return errors.New("fixing goes with checking and a fix counted")
 	}
 	for i, t := range a.Tests {
 		if !ValidTestID(t) {
@@ -225,6 +232,95 @@ func AcceptanceReport(esc Escape, reason string) []string {
 		"The acceptance check could not judge the change: " + text(esc, reason) + ".",
 		"No fix was tried; the check's output stays with the listener.",
 	}
+}
+
+// AcceptanceFixRequirement is the requirement of an acceptance fix run (SPEC §4), written by Go: the
+// failed tests by name, which passed ValidTestID.
+func AcceptanceFixRequirement(tests []string) string {
+	return "The acceptance tests of this ticket failed against the deployed branch: " + strings.Join(tests, ", ") + ". " +
+		"Change the service so that they pass. The tests are not yours to change. " +
+		"If a failing test contradicts the ticket, change nothing and explain why."
+}
+
+// AcceptanceFixCriteria are the review criteria of an acceptance fix run: Go's, not the tests' list.
+func AcceptanceFixCriteria() []string {
+	return []string{
+		"The service is changed so that the acceptance tests of the ticket pass against the deployed branch; no test is changed.",
+		"If a failing test contradicts the ticket, nothing is changed and the reason is given.",
+	}
+}
+
+// AcceptanceUnchanged is the comment of a ticket whose acceptance fix run changed nothing (SPEC §4,
+// O3): the run judged a test, a person decides. summary is the run's own, made safe here.
+func AcceptanceUnchanged(esc Escape, summary string, tests []string) []string {
+	body := []string{"The acceptance fix run changed nothing, so a person decides: a failing test may contradict the ticket."}
+	if strings.TrimSpace(summary) != "" {
+		body = append(body, "The run says: "+text(esc, summary))
+	}
+	return append(append(body, "The tests:"), testLines(esc, tests)...)
+}
+
+// AcceptanceRewriteRequirement is the requirement of the write step while the tests' Draft merge
+// request is open (SPEC Q4): a revise update of it, the ticket as it is now after it. restarted says
+// it follows ai-restart; else the ticket is taken up again after a write step that pushed and did not
+// finish, and nothing was restarted.
+func AcceptanceRewriteRequirement(key string, restarted bool) string {
+	head := "The ticket " + key + " is taken up again; an earlier write step left its end-to-end tests on this merge request's branch."
+	if restarted {
+		head = "The ticket " + key + " was restarted."
+	}
+	return head + " Bring the end-to-end tests on this merge request's branch in line with the ticket as it is now (below): " +
+		"keep the earlier tests where they still hold, change or add what the ticket asks. Report every test method of this merge request " +
+		"that proves the ticket in acceptance_tests."
+}
+
+// AcceptanceRewriteCriteria are the review criteria of that run.
+func AcceptanceRewriteCriteria() []string {
+	return []string{
+		"The end-to-end tests on the branch prove the ticket as it is now.",
+		"No existing test is weakened: no assertion removed, no matcher widened, no wait or retry added.",
+		"acceptance_tests lists every test method of the merge request that proves the ticket.",
+	}
+}
+
+// ReviewAcceptance is the note a review round's check leaves in the service's merge request (SPEC
+// Q2): its verdict against the deployed branch, the tests by name, and for report Go's reason. Never
+// a line of the check's output.
+func ReviewAcceptance(state CheckState, branch, reason string, fixes int, tests []string) string {
+	var b strings.Builder
+	switch state {
+	case CheckGreen:
+		b.WriteString("The acceptance tests pass against the deployed branch " + oneLine(branch) + " after the change for the review comments.")
+		return cutNote(b.String())
+	case CheckRed:
+		b.WriteString("The acceptance tests fail against the deployed branch " + oneLine(branch) + " after the change for the review comments")
+		if fixes > 0 {
+			fmt.Fprintf(&b, ", after %d fix attempt(s)", fixes)
+		}
+		b.WriteString(":\n")
+	default:
+		b.WriteString("The acceptance check could not judge the change for the review comments:\n\n" + quoteNote(reason) + "\n")
+		return cutNote(b.String())
+	}
+	for _, t := range tests {
+		b.WriteString("\n- `" + oneLine(t) + "`")
+	}
+	return cutNote(b.String())
+}
+
+// ReviewAcceptanceUnchanged is the note of a review round whose acceptance fix run changed nothing:
+// the run's summary, quoted, and the tests by name.
+func ReviewAcceptanceUnchanged(summary string, tests []string) string {
+	var b strings.Builder
+	b.WriteString("The acceptance tests fail after the change for the review comments, and the fix run changed nothing: a person decides.")
+	if strings.TrimSpace(summary) != "" {
+		b.WriteString("\n\n" + quoteNote(oneLine(summary)))
+	}
+	b.WriteString("\n")
+	for _, t := range tests {
+		b.WriteString("\n- `" + oneLine(t) + "`")
+	}
+	return cutNote(b.String())
 }
 
 // AcceptanceDone is the final comment of a ticket whose acceptance tests pass (SPEC §2.3, §6): both

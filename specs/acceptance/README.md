@@ -1,6 +1,7 @@
 # Acceptance: the ticket's tests in another repository, written first, run against the deployed change
 
-Status: **in progress** (approved 2026-12-09), 3 of 5 tasks done (AC01, AC02, AC03, 2026-12-09). The owner's
+Status: **in progress** (approved 2026-12-09), 3 of 5 tasks done (AC01, AC02, AC03, 2026-12-09); AC04 is
+built and waits for the operator's full `scripts/check.sh` (its As built). The owner's
 decisions O1–O8 and answers Q1–Q5 (the author's proposals, confirmed) are in SPEC.md §0.
 TODO.md: R13.
 

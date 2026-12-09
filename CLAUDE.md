@@ -79,7 +79,13 @@ service with `task.source.acceptance_write`, its Draft push, `acceptance_tests` 
 the diff, the red-first check; AC03 in `internal/app/listen_check.go` the service's run with the tests'
 diff as `task.source.acceptance_tests`, fenced after the ticket and never in the description the
 decision reads, and the check after the green pipeline in a slot of the tests' service, the ticket's
-phase `checking`, ended by Go's verdict; the red check's fix run is AC04's).
+phase `checking`, ended by Go's verdict; AC04 the red check's fix run - made due by the check and
+started by the loop like any run, a `revise` update of the service's merge request with Go's
+requirement and the check's output and the tests' diff as data, bounded by `acceptance.max_fixes`
+alone, a fix that changed nothing `blocked` - the check after a review
+round said in the merge request, the write step's recovery in the tests' service, a retry that keeps
+the tests and `ai-restart` as a `revise` update of the tests' open Draft merge request, one that
+changes nothing keeping the tests; the claim carries the earlier tests, so a requeue keeps them).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -718,7 +724,7 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, base, tests, phase, fixes}` (§51.19)),
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, base, tests, phase, fixes, fixing}` (§51.19)),
 `lock` (flocked, one listener per directory), `tasks/<KEY>.<attempt>.acceptance.json` (the acceptance
 write run's input, with `acceptance.instructions`, §51.19) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them: the

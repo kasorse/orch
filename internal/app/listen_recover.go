@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -109,6 +110,9 @@ func (r *listenRunner) recoverClaimed(key string, e listener.Entry) error {
 
 // recoverRunning resumes the interrupted run, or writes the outcome of one that finished.
 func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
+	if a := e.Acceptance; a != nil && a.Phase == listener.AcceptanceWriting && e.Pipeline == nil && e.Review == nil {
+		return r.recoverWriting(key, e)
+	}
 	dir := filepath.Join(r.servicesDir, e.Service)
 	store := persistence.NewStore(filepath.Join(dir, runsBaseDir))
 	run := r.findRun(store, dir, key, e)
@@ -161,6 +165,95 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	return r.resume(key, dir, configPath, run.ID)
 }
 
+// recoverWriting carries a ticket the listener's stop found in its acceptance write step
+// (specs/acceptance/SPEC.md §5): the write run, in the tests' service, is resumed as any run, or its
+// end taken as it was; an outcome decided before the stop is written (recoverWrite). A write step
+// that ends well goes on to the service's run, with the ticket's task as it was recorded.
+func (r *listenRunner) recoverWriting(key string, e listener.Entry) error {
+	if ended, err := r.recoverWrite(key, e); ended || err != nil || r.stopping() {
+		return err
+	}
+	// The tests are written: the service's run, with the ticket's task as it was recorded.
+	attempt := e.Attempts + 1
+	task, err := readListenerTask(filepath.Join(r.tasksDir, fmt.Sprintf("%s.%d.json", key, attempt)))
+	if err != nil {
+		return r.endInfra(key, fmt.Errorf("its task cannot be read again: %w", err))
+	}
+	dir := filepath.Join(r.servicesDir, e.Service)
+	serviceConfig, err := r.configFor(dir)
+	if err != nil {
+		return r.endBefore(key, listener.ResultFailed, err.Error())
+	}
+	if task, err = r.serviceTask(key, serviceConfig, task); err != nil || r.entryOf(key).Phase == listener.PhaseFinished {
+		return err
+	}
+	return r.runService(key, e.Service, dir, serviceConfig, task, attempt, e.TicketHash)
+}
+
+// recoverWrite is recoverWriting's write step: ended as afterWrite has it. It holds the tests' slot
+// beside the service's while it lasts, as the write step does, and gives it back before the
+// service's run.
+func (r *listenRunner) recoverWrite(key string, e listener.Entry) (ended bool, err error) {
+	a := *e.Acceptance
+	if !r.holdTests(key, a.Service) {
+		return true, r.endInfra(key, fmt.Errorf("a run is in progress in its tests' service %s", a.Service))
+	}
+	defer r.releaseTests(key)
+	testsDir := filepath.Join(r.servicesDir, a.Service)
+	// The write run is the ticket's own run in the tests' service, or the update of its tests' merge
+	// request (Q4): findRun knows both.
+	find := listener.Entry{StartedAt: e.StartedAt}
+	if a.MRIID > 0 {
+		find.Pipeline = &listener.Watch{Project: a.Project, IID: a.MRIID}
+	}
+	run := r.findRun(persistence.NewStore(filepath.Join(testsDir, runsBaseDir)), testsDir, key, find)
+	if run == nil {
+		return true, r.endInfra(key, errors.New("the acceptance write run it started cannot be found"))
+	}
+	_, mrDone := testsAt(run)
+	code, kind := listener.ExitFromRun(run.Status, run.FailureReason, mrDone)
+	line := runResult{RunID: run.ID, Status: string(run.Status), ExitCode: code, FailureReason: run.FailureReason, FailureKind: kind}
+	if e.Outcome != "" {
+		// Decided before the listener stopped: only the writes not yet made.
+		d := listener.Decide(listener.RunOutcome{ExitCode: code, FailureKind: kind, FailureReason: run.FailureReason, MRCreated: mrDone})
+		oc := &outcome{run: run, line: line}
+		switch {
+		case e.Outcome == listener.ResultRetry:
+			d = listener.Infrastructure()
+		case mrDone:
+			// Ended after it reached the tests' merge request (endWrite): Go's reason is the comment.
+			d = listener.Decision{Comment: listener.CommentFailure, Transition: e.Outcome, Counted: true}
+			oc.body = listener.Failure(jira.Escape, e.Reason, "")
+		}
+		return true, r.write(key, d, oc)
+	}
+	configPath, err := r.configFor(testsDir)
+	if err != nil {
+		return true, r.endBefore(key, listener.ResultFailed, err.Error())
+	}
+	acc, problem := r.serviceAcceptance(e.Service)
+	switch {
+	case problem != "":
+		return true, r.endBefore(key, listener.ResultFailed, problem)
+	case acc == nil:
+		return true, r.endInfra(key, errors.New("its service has no acceptance section any more; it goes on without one"))
+	}
+	resumable := run.Status == domain.RunPending || run.Status == domain.RunRunning || code == listener.ExitCancelled ||
+		(e.Interrupted && run.Status != domain.RunCompleted && run.FailureReason != domain.FailureTaskNeedsInput)
+	if resumable {
+		r.logf("%s: resuming its acceptance write run %s", key, run.ID)
+		out, logPath, closeLog := r.runLog(key, e.Attempts+1)
+		defer closeLog()
+		if logPath != "" {
+			r.logf("%s: its output goes to %s", key, logPath)
+		}
+		line = r.runCall(key, false, func(ctx context.Context) error {
+			return r.resumeListenerRun(ctx, testsDir, configPath, run.ID, out)
+		})
+	}
+	return r.afterWrite(key, testsDir, configPath, *acc, line)
+}
+
 // resume continues the run id of the ticket key in the service directory dir. The ticket's own run
 // keeps its progress comment; a fix or review run cut off and resumed here does not.
 func (r *listenRunner) resume(key, dir, configPath, id string) error {
@@ -172,8 +265,7 @@ func (r *listenRunner) resume(key, dir, configPath, id string) error {
 	}
 	own := e.Pipeline == nil && !reviewed(e)
 	return r.execute(key, dir, own, func(ctx context.Context) error {
-		return resumeRun(ctx, dir, configPath, id, domain.ModeAuto, r.claudeAuth, r.codexAuth, false,
-			strings.NewReader(""), plainWriter{out}, out)
+		return r.resumeListenerRun(ctx, dir, configPath, id, out)
 	})
 }
 

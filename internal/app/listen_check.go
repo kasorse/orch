@@ -26,6 +26,9 @@ import (
 // checkLog names the check's output in the ticket's run (logs/<name>.<stream>.log).
 const checkLog = "acceptance-check"
 
+// checkOutputHead starts the line keepCheckOutput writes before each check's output.
+const checkOutputHead = "--- acceptance check at "
+
 // acceptanceTestsPart is what the service's run of key is given of the tests the write step left
 // (SPEC §2.2): their project and branch, and their diff base..sha read from the tests' clone,
 // redacted, cut at its end to the service's limits.prompt.max_diff_bytes (at most
@@ -40,7 +43,7 @@ func (r *listenRunner) acceptanceTestsPart(key, configPath string) (*domain.Acce
 	if cfg, err := config.Load(configPath); err == nil {
 		maxBytes = min(maxBytes, cfg.Limits.Prompt.DiffBytes())
 	}
-	dir := filepath.Join(r.checkout.servicesDir, a.Service)
+	dir := filepath.Join(r.servicesDir, a.Service)
 	// The tests' deny list is the tests' configuration's, as for the write run's own diff.
 	var extra []string
 	if testsConfig, err := r.configFor(dir); err == nil {
@@ -126,19 +129,20 @@ func (r *listenRunner) startCheck(key string, mr domain.MergeRequest, note strin
 	acc, problem := r.serviceAcceptance(e.Service)
 	switch {
 	case problem != "":
-		return r.endCheck(key, listener.ResultFailed, problem, listener.AcceptanceReport(jira.Escape, problem))
+		return r.endCheckReport(key, problem)
 	case acc == nil:
 		// acceptance was taken out of the service's configuration: the ticket goes on without it (SPEC §5).
 		r.logf("%s: its service has no acceptance section any more; its tests are not checked", key)
 		return r.endWatch(key, listener.ResultDone, note, nil)
 	}
-	if !r.canStart(a.Service) {
+	if r.inSlot(key) || !r.canStart(a.Service) {
+		// The ticket's run (a fix's given back to watching) has not given its slot back yet, or the
+		// tests' service is busy.
 		return nil
 	}
 	envBranch := mr.SourceBranch
 	if problem := checkValuesProblem(key, envBranch, a.Tests); problem != "" {
-		reason := "the acceptance check cannot run: " + problem
-		return r.endCheck(key, listener.ResultFailed, reason, listener.AcceptanceReport(jira.Escape, reason))
+		return r.endCheckReport(key, "the acceptance check cannot run: "+problem)
 	}
 	if err := r.update(key, func(e *listener.Entry) { e.Phase = listener.PhaseChecking }); err != nil {
 		return err
@@ -148,10 +152,22 @@ func (r *listenRunner) startCheck(key string, mr domain.MergeRequest, note strin
 	if check == nil {
 		check = r.acceptanceCheck
 	}
+	// The pipeline that deployed what is checked: a fix's push is waited for past it.
+	pipelineID := 0
+	if mr.Pipeline != nil {
+		pipelineID = mr.Pipeline.ID
+	}
 	r.startRun(key, a.Service, func() error {
-		return r.afterCheck(key, envBranch, note, *acc, check(key, a, envBranch, *acc))
+		return r.afterCheck(key, envBranch, note, pipelineID, *acc, check(key, a, envBranch, *acc))
 	})
 	return nil
+}
+
+// endCheckReport ends a check that could not judge with Go's reason (SPEC §2.3): failed, or in a
+// review round a note in the merge request.
+func (r *listenRunner) endCheckReport(key, reason string) error {
+	return r.endCheck(key, listener.ResultFailed, reason, listener.AcceptanceReport(jira.Escape, reason),
+		listener.ReviewAcceptance(listener.CheckReport, "", reason, 0, nil))
 }
 
 // serviceAcceptance is the acceptance section of the service's configuration as it is now, nil when
@@ -220,11 +236,14 @@ func checkVerdict(c checkRun, timeout time.Duration) (listener.CheckState, strin
 }
 
 // afterCheck ends the ticket by its check's verdict (SPEC §2.3): green is the final comment with both
-// merge requests and done (then reviewing, as any done ticket); red is blocked with the tests named
-// (the fix run is AC04's); report is failed with Go's reason. The output stays in the ticket's run,
-// redacted, never in a comment (§7). A check the listener's stop cut off decided nothing: the ticket
-// stays checking, and on restart waits for its green pipeline again (recoverChecking).
-func (r *listenRunner) afterCheck(key, envBranch, note string, acc config.AcceptanceConfig, c checkRun) error {
+// merge requests and done (then reviewing, as any done ticket); red makes an acceptance fix run due
+// while acceptance.max_fixes lasts (§4), which the loop starts, else blocked with the tests named;
+// report is failed with Go's reason. After a review round (Q2) each verdict is a note in the merge
+// request instead, and the ticket goes back to reviewing. The output stays in the ticket's run,
+// redacted, never in a comment (§7). A check the listener's stop cut off decided nothing: the ticket stays checking, and on
+// restart waits for its green pipeline again (recoverChecking). pipelineID is the pipeline that
+// deployed what was checked (0 for none).
+func (r *listenRunner) afterCheck(key, envBranch, note string, pipelineID int, acc config.AcceptanceConfig, c checkRun) error {
 	if c.cut || r.stopping() {
 		r.logf("%s: its acceptance check was cut off; it runs again when the listener starts again", key)
 		return nil
@@ -238,6 +257,9 @@ func (r *listenRunner) afterCheck(key, envBranch, note string, acc config.Accept
 	switch state {
 	case listener.CheckGreen:
 		r.logf("%s: its acceptance tests pass against %s", key, envBranch)
+		if reviewed(e) {
+			return r.endRoundWatchNote(key, listener.ResultDone, listener.ReviewAcceptance(state, envBranch, "", a.Fixes, a.Tests))
+		}
 		return r.endWatchWith(key, listener.ResultDone, note, func(e listener.Entry, w listener.Watch, run *domain.Run) []string {
 			body := r.mergeRequestBody(e.Service, run)
 			if line := listener.PipelineLine(w.Fixes, note); line != "" {
@@ -247,15 +269,23 @@ func (r *listenRunner) afterCheck(key, envBranch, note string, acc config.Accept
 		})
 	case listener.CheckRed:
 		r.logf("%s: its acceptance tests failed against %s", key, envBranch)
+		if limit := min(acc.MaxFixes, listener.MaxAcceptanceFixes); a.Fixes < limit {
+			return r.dueAcceptanceFix(key, envBranch, pipelineID, limit, c)
+		}
 		return r.endCheck(key, listener.ResultBlocked, "the acceptance tests failed against the deployed branch",
-			listener.AcceptanceRed(jira.Escape, envBranch, a.Fixes, a.Tests))
+			listener.AcceptanceRed(jira.Escape, envBranch, a.Fixes, a.Tests), listener.ReviewAcceptance(state, envBranch, "", a.Fixes, a.Tests))
 	}
 	r.logf("%s: its acceptance check could not judge: %s", key, reason)
-	return r.endCheck(key, listener.ResultFailed, reason, listener.AcceptanceReport(jira.Escape, reason))
+	return r.endCheckReport(key, reason)
 }
 
-// endCheck ends a ticket whose check did not pass, with body as the comment.
-func (r *listenRunner) endCheck(key string, result listener.Result, reason string, body []string) error {
+// endCheck ends a ticket whose check (or acceptance fix) did not pass, with body as the comment; in
+// a review round (Q2) note is said in the merge request instead, and the ticket goes back to
+// reviewing.
+func (r *listenRunner) endCheck(key string, result listener.Result, reason string, body []string, note string) error {
+	if reviewed(r.entryOf(key)) {
+		return r.endRoundWatchNote(key, result, note)
+	}
 	return r.endWatchWith(key, result, oneLineText(reason, 900), func(listener.Entry, listener.Watch, *domain.Run) []string { return body })
 }
 
@@ -276,14 +306,15 @@ func (r *listenRunner) keepCheckOutput(key string, e listener.Entry, c checkRun)
 		r.logf("%s: the acceptance check's output is not kept: the ticket's run is not known", key)
 		return
 	}
-	head := fmt.Sprintf("--- acceptance check at %s: exit %d", r.now().UTC().Format(time.RFC3339), c.result.ExitCode)
+	head := fmt.Sprintf("%s%s: exit %d", checkOutputHead, r.now().UTC().Format(time.RFC3339), c.result.ExitCode)
 	if c.timedOut {
 		head += ", timed out"
 	}
 	head += " ---\n"
 	store := persistence.NewStore(filepath.Join(r.servicesDir, e.Service, runsBaseDir))
-	for _, s := range []struct{ stream, text string }{{"stdout", c.result.Stdout}, {"stderr", c.result.Stderr}} {
-		text := tailOf(secretscan.Redact(s.text), gitlab.TraceTail)
+	tail := checkTailOf(c)
+	for _, s := range []struct{ stream, text string }{{"stdout", tail.stdout}, {"stderr", tail.stderr}} {
+		text := s.text
 		if text != "" && !strings.HasSuffix(text, "\n") {
 			text += "\n"
 		}

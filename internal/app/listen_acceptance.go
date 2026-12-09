@@ -15,6 +15,7 @@ import (
 	"github.com/kasorse/orch/internal/config"
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/execution"
+	"github.com/kasorse/orch/internal/gitlab"
 	"github.com/kasorse/orch/internal/jira"
 	"github.com/kasorse/orch/internal/listener"
 	"github.com/kasorse/orch/internal/persistence"
@@ -51,8 +52,10 @@ func acceptanceFor(configPath string, labels []string) *config.AcceptanceConfig 
 // writeAcceptance is the write step of the ticket key (SPEC §2.1). ended is true when the ticket's
 // cycle ended here (its outcome written), or the listener stops or cannot go on; false with a nil
 // error means the tests are written, checked and (with red_first) red without the change: the
-// service's run goes on.
-func (r *listenRunner) writeAcceptance(key string, ticket domain.Ticket, text string, attempt int, stages []domain.Stage, acc config.AcceptanceConfig) (ended bool, err error) {
+// service's run goes on. prior, when set, is an earlier cycle's tests whose Draft merge request is
+// open (Q4): the write step is then a revise update run of it, which keeps its tests and may change
+// them, never a new run that would push to its branch. restart says the ticket had ai-restart's label.
+func (r *listenRunner) writeAcceptance(key string, ticket domain.Ticket, text string, attempt int, stages []domain.Stage, acc config.AcceptanceConfig, prior *listener.Acceptance, restart bool) (ended bool, err error) {
 	testsService := acc.TestsService()
 	// The tests' slot, beside the service's the ticket holds (SPEC A6): one run at a time in a clone.
 	if !r.holdTests(key, testsService) {
@@ -61,9 +64,18 @@ func (r *listenRunner) writeAcceptance(key string, ticket domain.Ticket, text st
 	defer r.releaseTests(key)
 	// Written before the run starts (SPEC §5).
 	if err := r.update(key, func(e *listener.Entry) {
-		e.Acceptance = &listener.Acceptance{Project: acc.Project, Service: testsService, Phase: listener.AcceptanceWriting}
+		next := &listener.Acceptance{Project: acc.Project, Service: testsService, Phase: listener.AcceptanceWriting}
+		if prior != nil {
+			// The tests' merge request, its branch, the base the tests were first written on, and the
+			// tests Go last checked and their commit, which an update that changes nothing keeps.
+			next.Branch, next.Base, next.MRIID, next.SHA, next.Tests = prior.Branch, prior.Base, prior.MRIID, prior.SHA, prior.Tests
+		}
+		e.Acceptance = next
 	}); err != nil {
 		return true, err
+	}
+	if prior != nil {
+		return r.rewriteAcceptance(key, text, attempt, acc, *prior, restart)
 	}
 	res, err := r.checkout.prepare(r.ctx, testsService, acc.Project)
 	if err != nil {
@@ -94,9 +106,48 @@ func (r *listenRunner) writeAcceptance(key string, ticket domain.Ticket, text st
 	return r.afterWrite(key, res.Dir, configPath, acc, line)
 }
 
-// afterWrite takes the write run's result. A run that did not open its merge request ends the ticket
-// as any run would, and the service's run does not start (SPEC §2.1). One that did has its list of
-// tests checked (§3), recorded, and with red_first run against the environment without the change.
+// rewriteAcceptance is the write step while the tests' Draft merge request prior names is open (SPEC
+// Q4): after ai-restart (restart), or for a ticket taken up again whose write step pushed and did not
+// finish. A revise update run of it in the tests' service, with Go's requirement, the ticket as it is
+// now, the operator's instructions and Go's rule, asked for acceptance_tests as the write run is. The
+// caller holds the tests' slot.
+func (r *listenRunner) rewriteAcceptance(key, text string, attempt int, acc config.AcceptanceConfig, prior listener.Acceptance, restart bool) (bool, error) {
+	testsService := acc.TestsService()
+	res, err := r.checkout.prepare(r.ctx, testsService, acc.Project)
+	if err != nil {
+		return true, r.checkoutProblem(key, err)
+	}
+	configPath, err := r.configFor(res.Dir)
+	if err != nil {
+		return true, r.endBefore(key, listener.ResultFailed, err.Error())
+	}
+	req := reviseRequest{
+		Target:      gitlab.MergeRequestURL(r.gitlabBase, acc.Project, prior.MRIID),
+		Requirement: listener.AcceptanceRewriteRequirement(key, restart) + "\n\nThe ticket as it is now:\n\n" + text,
+		Criteria:    listener.AcceptanceRewriteCriteria(),
+		gitlab:      r.cfg.GitLab, client: r.reviseClient,
+		acceptanceWrite: &domain.AcceptanceWrite{Instructions: acc.InstructionsText},
+	}
+	if r.stopping() {
+		return true, nil
+	}
+	if err := r.update(key, func(e *listener.Entry) { e.Phase, e.StartedAt = listener.PhaseRunning, r.now().UTC() }); err != nil {
+		return true, err
+	}
+	out, logPath, closeLog := r.runLog(key, attempt)
+	defer closeLog()
+	r.logf("%s: updating its acceptance tests on !%d in %s%s", key, prior.MRIID, testsService, logSuffix(logPath))
+	line := r.runCall(key, false, func(ctx context.Context) error {
+		return r.runRevise(ctx, res.Dir, configPath, &req, out)
+	})
+	return r.afterWrite(key, res.Dir, configPath, acc, line)
+}
+
+// afterWrite takes the write run's result. A run that did not get as far as the tests' merge request
+// (testsAt) ends the ticket as any run would, and the service's run does not start (SPEC §2.1). One
+// that did has its list of tests checked (§3) - or, for an update that changed nothing at the commit
+// they were recorded at, the recorded ones kept (Q4) - recorded, and with red_first run against the
+// environment without the change.
 func (r *listenRunner) afterWrite(key, dir, configPath string, acc config.AcceptanceConfig, line runResult) (bool, error) {
 	var run *domain.Run
 	if listener.ValidRunID(line.RunID) {
@@ -120,41 +171,72 @@ func (r *listenRunner) afterWrite(key, dir, configPath string, acc config.Accept
 // afterWriteRun is afterWrite once the run (nil when there is none to read) is known and was not cut
 // off.
 func (r *listenRunner) afterWriteRun(key, dir, configPath string, acc config.AcceptanceConfig, line runResult, run *domain.Run) (bool, error) {
-	if run == nil || run.MR == nil || run.MR.State != domain.MRCreated {
+	head, reached := testsAt(run)
+	if !reached {
 		// No push, no merge request: the ticket ends as any run's. The run lives in the tests'
 		// service, so the entry does not name it as the ticket's run. Without a merge request
 		// afterRunIn neither watches a pipeline nor reads review threads (SPEC §11).
 		return true, r.afterRunIn(key, dir, line, false)
 	}
-	// From here on the run opened the tests' Draft merge request: it is never taken as the ticket's
-	// merge request, so whatever goes wrong ends here, failed, with Go's reason.
-	branch, base, sha := "", "", run.Commit
+	// From here on the run opened the tests' Draft merge request, or updated it (Q4), or left it as
+	// it was: it is never taken as the ticket's merge request, so whatever goes wrong ends here,
+	// failed, with Go's reason.
+	rewrite := rewriteOf(run)
+	recorded := r.entryOf(key).Acceptance
+	branch, base, sha, iid := "", "", head, run.MR.IID
 	if run.Worktree != nil {
 		branch, base = run.Worktree.Branch, run.Worktree.BaseRef
+	}
+	if rewrite != nil {
+		// The merge request's branch, and the base the tests were first written on: the earlier
+		// tests that stay are the ticket's too.
+		branch, iid = rewrite.Branch, rewrite.MR.IID
+		if recorded != nil && fullSHA(recorded.Base) {
+			base = recorded.Base
+		}
 	}
 	if !domain.ValidBranchName(branch) || !fullSHA(sha) || !fullSHA(base) {
 		return true, r.endWrite(key, line, run, listener.ResultFailed,
 			"the acceptance write run left no branch and commit to check its tests at")
 	}
-	repo := &repository.Repository{Dir: dir, Executor: r.osExec}
-	tests, problem := r.reportedTests(key, dir, configPath, repo, run)
-	if problem != "" {
-		r.logf("%s: the acceptance tests are refused: %s", key, problem)
-		return true, r.endWrite(key, line, run, listener.ResultFailed, "the acceptance tests the write run reported cannot be used: "+problem)
+	var tests []string
+	kept := rewrite != nil && unchanged(run) && recorded != nil && recorded.SHA == sha && len(recorded.Tests) > 0
+	if kept {
+		// The update changed nothing and the merge request's head is still the commit Go checked
+		// the recorded tests at: they still prove the ticket as it is now, and are kept. red_first
+		// runs again, as after any write step: an earlier one may have found them green.
+		tests = recorded.Tests
+	} else {
+		if rewrite != nil && unchanged(run) {
+			// The update changed nothing, but the branch moved since the tests were recorded (a
+			// person's push): the list the run reported is checked at its head, as a push's.
+			r.logf("%s: the update of its acceptance tests changed nothing; they are checked at the head of !%d", key, iid)
+		}
+		repo := &repository.Repository{Dir: dir, Executor: r.osExec}
+		var problem string
+		if tests, problem = r.reportedTests(key, dir, configPath, repo, run, base, sha); problem != "" {
+			r.logf("%s: the acceptance tests are refused: %s", key, problem)
+			return true, r.endWrite(key, line, run, listener.ResultFailed, "the acceptance tests the write run reported cannot be used: "+problem)
+		}
 	}
 	if err := r.update(key, func(e *listener.Entry) {
 		if e.Acceptance == nil {
 			e.Acceptance = &listener.Acceptance{Project: acc.Project, Service: acc.TestsService(), Phase: listener.AcceptanceWriting}
 		}
-		e.Acceptance.Branch, e.Acceptance.SHA, e.Acceptance.MRIID, e.Acceptance.Tests = branch, sha, run.MR.IID, tests
-		e.Acceptance.Base = base
+		next := *e.Acceptance
+		next.Branch, next.SHA, next.MRIID, next.Tests, next.Base = branch, sha, iid, tests, base
+		e.Acceptance = &next
 	}); err != nil {
 		return true, err
 	}
 	if err := saveAcceptanceTests(dir, run.ID, acc.Project, branch, sha, tests); err != nil {
 		r.logf("%s: %s is not written: %s", key, acceptanceTestsArtifact, firstLineOf(err.Error()))
 	}
-	r.logf("%s: %d acceptance test(s) written on %s (!%d)", key, len(tests), branch, run.MR.IID)
+	if kept {
+		r.logf("%s: the update of its acceptance tests on !%d changed nothing; the %d test(s) checked before are kept", key, iid, len(tests))
+	} else {
+		r.logf("%s: %d acceptance test(s) written on %s (!%d)", key, len(tests), branch, iid)
+	}
 
 	if acc.RedFirst {
 		if r.stopping() {
@@ -174,7 +256,11 @@ func (r *listenRunner) afterWriteRun(key, dir, configPath string, acc config.Acc
 		}
 		r.logf("%s: the acceptance tests are red without the change, as they should be", key)
 	}
-	if err := r.update(key, func(e *listener.Entry) { e.Acceptance.Phase = listener.AcceptanceChecking }); err != nil {
+	if err := r.update(key, func(e *listener.Entry) {
+		next := *e.Acceptance
+		next.Phase = listener.AcceptanceChecking
+		e.Acceptance = &next
+	}); err != nil {
 		return true, err
 	}
 	return false, nil
@@ -200,9 +286,36 @@ func (r *listenRunner) endWriteBody(key string, line runResult, run *domain.Run,
 		&outcome{run: run, line: line, body: body})
 }
 
+// rewriteOf is the revise source of the write step's update of the tests' open merge request (Q4),
+// nil for a write run.
+func rewriteOf(run *domain.Run) *domain.ReviseSource {
+	if run == nil || run.Task.Source == nil || run.Task.Source.Revise == nil || run.Task.Source.Revise.MR == nil {
+		return nil
+	}
+	return run.Task.Source.Revise
+}
+
+// testsAt is the commit the write step's run left the tests at, and whether it got as far as the
+// tests' Draft merge request: a write run's push that opened it, an update's push to it (Q4), or an
+// update that completed having changed nothing, which leaves them at the merge request's head it
+// started from. Its end is then Go's to judge (afterWriteRun), never a run's that delivered nothing.
+func testsAt(run *domain.Run) (sha string, reached bool) {
+	if run == nil || run.MR == nil {
+		return "", false
+	}
+	rewrite := rewriteOf(run)
+	switch {
+	case run.MR.State == domain.MRCreated, rewrite != nil && run.MR.State == domain.MRUpdated:
+		return run.Commit, true
+	case rewrite != nil && unchanged(run):
+		return rewrite.BaseRef, true
+	}
+	return "", false
+}
+
 // reportedTests reads the list the write run's last implementation reported and checks it against
-// the run's diff and head (SPEC §3); problem is why it is refused, "" when it is not.
-func (r *listenRunner) reportedTests(key, dir, configPath string, repo acceptanceRepo, run *domain.Run) (tests []string, problem string) {
+// the diff base..head (SPEC §3); problem is why it is refused, "" when it is not.
+func (r *listenRunner) reportedTests(key, dir, configPath string, repo acceptanceRepo, run *domain.Run, base, head string) (tests []string, problem string) {
 	d := &action.Dispatcher{}
 	if err := d.Restore(run, persistence.NewStore(filepath.Join(dir, runsBaseDir))); err != nil {
 		r.logf("%s: cannot read the implementation of run %s: %s", key, run.ID, firstLineOf(err.Error()))
@@ -216,7 +329,7 @@ func (r *listenRunner) reportedTests(key, dir, configPath string, repo acceptanc
 	if cfg, err := config.Load(configPath); err == nil {
 		extra = cfg.Context.ExtraDeny
 	}
-	return checkAcceptanceTests(r.bg, repo, run.Worktree.BaseRef, run.Commit, reported, projectctx.DenyMatcher(extra))
+	return checkAcceptanceTests(r.bg, repo, base, head, reported, projectctx.DenyMatcher(extra))
 }
 
 // acceptanceRepo is what checkAcceptanceTests reads of the tests' repository.

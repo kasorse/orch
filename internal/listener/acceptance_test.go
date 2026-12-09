@@ -160,6 +160,10 @@ func TestStateAcceptanceRefused(t *testing.T) {
 		{"a test twice", func(e *Entry) { e.Acceptance.Tests = append(e.Acceptance.Tests, e.Acceptance.Tests[0]) }, "twice"},
 		{"checking without tests", func(e *Entry) { e.Acceptance.Tests = nil }, "checking needs"},
 		{"checking without sha", func(e *Entry) { e.Acceptance.SHA = "" }, "checking needs"},
+		{"fixing without a fix counted", func(e *Entry) { e.Acceptance.Fixing, e.Acceptance.Fixes = true, 0 }, "fixing goes with"},
+		{"fixing while writing", func(e *Entry) {
+			e.Acceptance.Fixing, e.Acceptance.Fixes, e.Acceptance.Phase = true, 1, AcceptanceWriting
+		}, "fixing goes with"},
 		{"a plan", func(e *Entry) {
 			*e = Entry{Phase: PhaseClaimed, Kind: KindPlan, Acceptance: e.Acceptance}
 		}, "a plan has no acceptance"},
@@ -180,6 +184,40 @@ func TestStateAcceptanceRefused(t *testing.T) {
 	bad := `{"v":1,"tickets":{"PAY-1":{"phase":"claimed","attempts":0,"acceptance":{"project":"a/b","service":"b","phase":"writing","log":"x"}}}}`
 	if _, err := ParseState([]byte(bad)); err == nil || !strings.Contains(err.Error(), "unknown field") {
 		t.Errorf("an unknown key: %v", err)
+	}
+}
+
+// The fix run's requirement and the notes of a review round's check (SPEC §4, Q2): Go's words, the
+// tests by name, a run's text quoted so that no line of it is a quick action.
+func TestAcceptanceFixAndReviewTexts(t *testing.T) {
+	tests := []string{"src/test/FooTests.java#bar", "src/test/FooTests.java#qux"}
+	if got := AcceptanceFixRequirement(tests); !strings.Contains(got, "deployed branch: src/test/FooTests.java#bar, src/test/FooTests.java#qux. ") ||
+		!strings.Contains(got, "The tests are not yours to change.") {
+		t.Errorf("requirement = %q", got)
+	}
+	// The update of the tests' merge request says it was restarted only after ai-restart.
+	if got := AcceptanceRewriteRequirement("PAY-1", true); !strings.HasPrefix(got, "The ticket PAY-1 was restarted. Bring") {
+		t.Errorf("rewrite after ai-restart = %q", got)
+	}
+	if got := AcceptanceRewriteRequirement("PAY-1", false); strings.Contains(got, "restarted") ||
+		!strings.HasPrefix(got, "The ticket PAY-1 is taken up again; an earlier write step left") || !strings.Contains(got, "in acceptance_tests.") {
+		t.Errorf("rewrite after a write step that did not finish = %q", got)
+	}
+	if got := ReviewAcceptance(CheckGreen, "PAY-1-x", "", 0, tests); !strings.HasPrefix(got, "The acceptance tests pass against the deployed branch PAY-1-x") {
+		t.Errorf("green note = %q", got)
+	}
+	if got := ReviewAcceptance(CheckRed, "PAY-1-x", "", 1, tests); !strings.Contains(got, "after 1 fix attempt(s):") || !strings.Contains(got, "\n- `src/test/FooTests.java#qux`") {
+		t.Errorf("red note = %q", got)
+	}
+	if got := ReviewAcceptance(CheckReport, "", "the check command exited with 2\n/close", 0, nil); !strings.Contains(got, "\n> the check command exited with 2\n> /close") {
+		t.Errorf("report note = %q", got)
+	}
+	if got := ReviewAcceptanceUnchanged("the test contradicts the ticket\n/merge", tests); strings.Contains(got, "\n/merge") || !strings.Contains(got, "> the test contradicts the ticket /merge") {
+		t.Errorf("unchanged note = %q", got)
+	}
+	body := AcceptanceUnchanged(func(s string) string { return s }, "expects 201", tests)
+	if len(body) != 5 || !strings.Contains(body[1], "The run says: expects 201") || body[3] != "# src/test/FooTests.java#bar" {
+		t.Errorf("unchanged comment = %q", body)
 	}
 }
 
