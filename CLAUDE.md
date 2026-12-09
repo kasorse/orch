@@ -70,7 +70,23 @@ opened with update runs and notes, until it is merged or closed): MVP.md §51.16
 record in `specs/review-loop/`;
 the listener's progress comment (`listener.progress`: one comment on the ticket, edited while its
 run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
-MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`.
+MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
+the ticket's acceptance tests in another repository (`acceptance` in a service's run configuration,
+refused outside the listener; `listener.Acceptance`, `CheckVerdict`, `ParseTestID`): MVP.md §51.19,
+with its design record in `specs/acceptance/` (AC01 is the configuration, the state and
+the pure functions; AC02 the write step in `internal/app/listen_acceptance.go` - a run in the tests'
+service with `task.source.acceptance_write`, its Draft push, `acceptance_tests` checked by Go against
+the diff, the red-first check; AC03 in `internal/app/listen_check.go` the service's run with the tests'
+diff as `task.source.acceptance_tests`, fenced after the ticket and never in the description the
+decision reads, and the check after the green pipeline in a slot of the tests' service, the ticket's
+phase `checking`, ended by Go's verdict; AC04 the red check's fix run - made due by the check and
+started by the loop like any run, a `revise` update of the service's merge request with Go's
+requirement and the check's output and the tests' diff as data, bounded by `acceptance.max_fixes`
+alone, a fix that changed nothing `blocked` - the check after a review
+round said in the merge request, the write step's recovery in the tests' service, a retry that keeps
+the tests and `ai-restart` as a `revise` update of the tests' open Draft merge request, one that
+changes nothing keeping the tests; the claim carries the earlier tests, so a requeue keeps them; AC05
+the end-to-end scenarios, `test/integration/listen_acceptance_test.go`, and the invariants below).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -549,6 +565,30 @@ fallback: stacked on the same-repository task it
   answer ends its ticket `done` with the answer as the comment (`internal/app/listen_answer.go`,
   read from the run's artifacts, `secretscan.Redact`, then `listener.Answer`: escaped line by line,
   at most 24 KiB); there is no merge request, so nothing is watched or reviewed.
+- **Acceptance: two repositories, never in one call; the tests are Go's to run, never a fix's to
+  change** (MVP.md §51.19, `specs/acceptance/`). Only the listener reads `acceptance` (a run it did not
+  start refuses the section), and only a label of `acceptance.when.labels` picks a ticket, never a
+  model. **No call reads two repositories** (§48.8): the write run works in the tests' clone with the
+  ticket and the operator's instructions only (no `fetch_repository`); the service's run and its fix
+  runs get the tests' diff as text through `action.fence`, redacted and bounded, never a checkout, and
+  never in the description the decision reads. **The tests are never changed by a fix**: an
+  acceptance fix is a `revise` update of the service's merge request with Go's requirement; one that
+  changes nothing ends the ticket `blocked` with its summary, for a person (O3); only the write step
+  (and `ai-restart`'s update of the tests' Draft merge request) writes the tests. **The check is Go's
+  command**: `acceptance.check.command` is operator config, trusted like `test.command` and run like it
+  (`sh -c` in a detached worktree of the tests' clone at the recorded commit, `execution.TestEnv` with
+  the tests' `test.env_pass`, their sandbox, `check.timeout`), with `ORCH_ACCEPTANCE_TESTS`,
+  `ORCH_ACCEPTANCE_ENV` and `ORCH_TICKET` checked by pattern first; its exit code alone decides
+  (`listener.CheckVerdict`: 0 green, 1 red, anything else or the timeout report, no fix), and the
+  tests it runs are the model's list only after Go checked each `<path>#<method>` against the write
+  run's diff and head. Its output is untrusted: redacted, kept in the ticket's run, given to a fix run
+  as fenced data, never in a comment, the state or a log line. The tests' merge request opens as a
+  Draft by the push option of the push that exists (no new GitLab write) and is never watched or
+  reviewed. Acceptance fixes count in `acceptance.max_fixes` only, never in `listener.max_attempts` or
+  `listener.pipeline.max_fixes`. The scenarios (`test/integration/listen_acceptance_test.go`) serve the
+  tests' project over https (`git http-backend` behind a CONNECT proxy, `GIT_CONFIG_GLOBAL`), since the
+  listener accepts only an https origin for a project it names: keep that fixture for any new scenario
+  that clones a named project.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -659,6 +699,12 @@ has its own), `claude_auth` (`{requested, mode, decided_by, key_env, api_env}`, 
 holds variable names only; each
 `resumes[]` entry has its own; a record, never read back to decide), `allow_red_tests`, `pre_run_test` (with `checks`, `failed_check`, `failed_tests`),
 `review_base` and `worktree.existing_branch` (a revise update, MVP.md §54.6), `task.source.revise`,
+`task.source.acceptance_write {instructions}` (the listener's acceptance write run, MVP.md §51.19: its
+push opens a Draft, its implement artifact has `acceptance_tests`; the run directory then holds
+`artifacts/acceptance-tests.json` and `logs/acceptance-red-first.{stdout,stderr}.log`),
+`task.source.acceptance_tests {project, branch, diff}` (the service's run of such a ticket: the tests'
+diff, redacted and cut, fenced after the ticket; its run directory gets the end of each check's output,
+redacted, in `logs/acceptance-check.{stdout,stderr}.log`),
 `mr.state: updated` and `jira_write.description` (MVP.md §54.8, §54.9),
 `options` (`review_fix_medium` and `path_rules`, a copy of `policy.paths`, `jira_write`, a copy of
 `jira.write`, and `push: false`, a copy of a story task input's `no_push` (`story.push: false`), all recorded at run start and read by a resume instead of the config), `secret_scan_baseline`, `secret_findings` (never a
@@ -703,8 +749,9 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`),
-`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, base, tests, phase, fixes, fixing}` (§51.19)),
+`lock` (flocked, one listener per directory), `tasks/<KEY>.<attempt>.acceptance.json` (the acceptance
+write run's input, with `acceptance.instructions`, §51.19) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
@@ -712,7 +759,7 @@ value, in its own process; the file stays as the record, which `readListenerTask
 `listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
 plan`, `plan_dir`, `children` and `links`); a ticket whose run opened a merge request has, with `listener.pipeline`, the phase `watching` and
-`pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15); with `listener.review` a ticket done with its merge request open
+`pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15), and with acceptance tests the phase `checking` while they run against the deployed branch (§51.19); with `listener.review` a ticket done with its merge request open
 has the phase `reviewing` and `review {project, iid, seen, rounds, upto, threads, notes}` until the
 merge request is merged or closed (MVP.md §51.16);
 `heartbeat.json` (the listener's status, rewritten at every poll, run start and

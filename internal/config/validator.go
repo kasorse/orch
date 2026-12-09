@@ -154,6 +154,9 @@ func Validate(cfg Config) error {
 	if cfg.Story != nil {
 		problems = append(problems, validateStory(*cfg.Story)...)
 	}
+	if cfg.Acceptance != nil {
+		problems = append(problems, validateAcceptance(*cfg.Acceptance)...)
+	}
 
 	providers := map[string]string{}
 	for _, pm := range cfg.actionProviderModels() {

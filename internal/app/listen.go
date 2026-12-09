@@ -293,13 +293,26 @@ type listenRunner struct {
 	servicesDir string
 	stateFile   string
 	tasksDir    string
-	// logsDir holds <KEY>.<attempt>.log, the output of a run when more than one run goes at once.
+	// logsDir holds <KEY>.<attempt>.log (an acceptance fix's <KEY>.<attempt>.acceptance-fix.<n>.log),
+	// the output of a run when more than one run goes at once.
 	logsDir string
 	scrub   []string
 
 	jira     *jira.Client
 	bot      string
 	checkout *serviceCheckout
+	// runTaskFn, when set, stands in for runTask in the ticket's own run and its acceptance write
+	// run (runListenerTask): the tests' seam. nil in production.
+	runTaskFn func(ctx context.Context, dir, configPath string, task *listenerTask, out io.Writer) error
+	// checkFn, when set, stands in for the acceptance check after a green pipeline (acceptanceCheck):
+	// the tests' seam. nil in production.
+	checkFn func(key string, a listener.Acceptance, envBranch string, acc config.AcceptanceConfig) checkRun
+	// reviseFn, when set, stands in for runTask in an acceptance fix run and in the write step that
+	// updates the tests' merge request (runRevise): the tests' seam. nil in production.
+	reviseFn func(ctx context.Context, dir, configPath string, req *reviseRequest, out io.Writer) error
+	// resumeFn, when set, stands in for resumeRun in a run the listener resumes after a restart
+	// (resumeListenerRun): the tests' seam. nil in production.
+	resumeFn func(ctx context.Context, dir, configPath, id string, out io.Writer) error
 
 	// What an Epic's plan needs (specs/listener-story/SPEC.md §5–§7): the providers its calls run
 	// on, the GitLab catalog (nil without listener.story) and the directory its artifacts go to.
@@ -326,6 +339,13 @@ type listenRunner struct {
 	// runs are the runs in progress (a slot each, specs/listener-story/SPEC.md §3): ticket key to
 	// the service it runs in, "" until the service is known.
 	runs map[string]string
+	// tests are the tests' services whose slot a ticket holds beside its own during its acceptance
+	// write step (specs/acceptance/SPEC.md §2.1, A6): ticket key to the tests' service.
+	tests map[string]string
+	// checkTails are, by ticket key, the output of the red check whose acceptance fix is due, kept for
+	// the loop that starts it (dueAcceptanceFix, startAcceptanceFix): in memory only, never in the
+	// state (SPEC §7).
+	checkTails map[string]checkTail
 	// planning is the Epic whose plan is in progress, "" when none: the plan holds every slot (A12),
 	// so while it is set no slot is free and nothing starts.
 	planning string
@@ -475,7 +495,34 @@ func (r *listenRunner) holderLocked(service string) (string, bool) {
 			return key, true
 		}
 	}
+	for key, s := range r.tests {
+		if strings.EqualFold(s, service) {
+			return key, true
+		}
+	}
 	return "", false
+}
+
+// holdTests takes the slot of the tests' service for the ticket key, beside the one of its own
+// service: false when another run is in progress there.
+func (r *listenRunner) holdTests(key, service string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if holder, busy := r.holderLocked(service); busy && holder != key {
+		return false
+	}
+	if r.tests == nil {
+		r.tests = map[string]string{}
+	}
+	r.tests[key] = service
+	return true
+}
+
+// releaseTests gives the tests' slot of key back.
+func (r *listenRunner) releaseTests(key string) {
+	r.mu.Lock()
+	delete(r.tests, key)
+	r.mu.Unlock()
 }
 
 // canStart reports whether a run in service may start now: a slot is free and no run of the
@@ -491,6 +538,15 @@ func (r *listenRunner) canStart(service string) bool {
 	}
 	_, busy := r.holderLocked(service)
 	return !busy
+}
+
+// inSlot reports whether key holds a slot: a run, a check or a plan of it is in progress, or its
+// goroutine has not given the slot back yet. The loop starts nothing else for key until then.
+func (r *listenRunner) inSlot(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	_, held := r.runs[key]
+	return held
 }
 
 // bind records the service the run of key turned out to be in. It is false when another run is in
@@ -531,6 +587,7 @@ func (r *listenRunner) start(key, service string, exclusive bool, body func() er
 		defer func() {
 			r.mu.Lock()
 			delete(r.runs, key)
+			delete(r.tests, key)
 			if r.planning == key {
 				r.planning = ""
 			}
@@ -613,10 +670,17 @@ func (r *listenRunner) waitForSlot(service string) bool {
 // logs/<KEY>.<attempt>.log (appended to, so a resumed run goes on in it), whose path it returns. The
 // returned function closes the file.
 func (r *listenRunner) runLog(key string, attempt int) (io.Writer, string, func()) {
+	return r.runLogAs(key, fmt.Sprint(attempt))
+}
+
+// runLogAs is runLog with the file logs/<KEY>.<name>.log: an acceptance fix run's is
+// <attempt>.acceptance-fix.<n>, apart from the pipeline's fix runs, which are numbered after the
+// attempts.
+func (r *listenRunner) runLogAs(key, name string) (io.Writer, string, func()) {
 	if r.maxRuns() <= 1 {
 		return r.stderr, "", func() {}
 	}
-	path := filepath.Join(r.logsDir, fmt.Sprintf("%s.%d.log", key, attempt))
+	path := filepath.Join(r.logsDir, fmt.Sprintf("%s.%s.log", key, name))
 	if err := os.MkdirAll(r.logsDir, 0o755); err == nil {
 		if f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o644); err == nil {
 			return f, path, func() { _ = f.Close() }
@@ -1068,6 +1132,8 @@ func (r *listenRunner) dispatch(h domain.TicketHead) error {
 		e.Status = startStatus
 		if epic {
 			e.Kind = listener.KindPlan
+		} else {
+			carryAcceptance(e, prev)
 		}
 	}); err != nil {
 		return err
@@ -1122,6 +1188,37 @@ func (r *listenRunner) epicWaits(key string) {
 	}
 }
 
+// carryAcceptance gives the entry of a new claim the earlier cycle's acceptance tests, prev's, with
+// the service they were the tests of (specs/acceptance/SPEC.md §5, Q4): State.Begin drops them, and
+// until process records its decision on them (acceptancePlan) a ticket that goes back to the queue -
+// the tests' merge request unread, a checkout or a Jira read that failed - keeps them for the next
+// pick, which reads them as its prev. A fix that was due is not carried: a new cycle starts none.
+func carryAcceptance(e *listener.Entry, prev listener.Entry) {
+	if prev.Acceptance == nil || prev.Service == "" {
+		return
+	}
+	a := *prev.Acceptance
+	a.Fixing = false
+	e.Service, e.Acceptance = prev.Service, &a
+}
+
+// decidedAcceptance is what the entry records of the earlier tests once acceptancePlan decided on
+// them, so that a ticket that goes back to the queue before its write step or its service's run ends
+// is decided the same way at the next pick, ai-restart's label gone by then or not: the tests a retry
+// keeps; the tests whose open merge request the write step updates (Q4), as a write step not finished
+// (writing), which the next pick updates again; else none.
+func decidedAcceptance(kept, prior *listener.Acceptance) *listener.Acceptance {
+	switch {
+	case kept != nil:
+		return kept
+	case prior != nil:
+		p := *prior
+		p.Phase, p.Fixes, p.Fixing = listener.AcceptanceWriting, 0, false
+		return &p
+	}
+	return nil
+}
+
 // restore puts the entry of key back as it was before a claim that did not happen.
 func (r *listenRunner) restore(key string, prev listener.Entry, had bool) error {
 	r.mu.Lock()
@@ -1158,7 +1255,13 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err != nil {
 		return r.endBefore(key, listener.ResultBlocked, err.Error())
 	}
-	if err := r.update(key, func(e *listener.Entry) { e.Service = service }); err != nil {
+	if err := r.update(key, func(e *listener.Entry) {
+		if !strings.EqualFold(prev.Service, service) {
+			// The tests the claim carried were another service's.
+			e.Acceptance = nil
+		}
+		e.Service = service
+	}); err != nil {
 		return err
 	}
 	if went, err := r.continueWatch(h, prev, service); went || err != nil {
@@ -1173,13 +1276,34 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err != nil {
 		return r.endBefore(key, listener.ResultFailed, err.Error())
 	}
-
+	if reason := r.acceptanceProblem(configPath, service, project); reason != "" {
+		return r.endBefore(key, listener.ResultBlocked, reason)
+	}
 	ticket, err := r.jira.Fetch(r.ctx, key)
 	if err != nil {
 		return r.jiraProblem(key, err)
 	}
 	hash := r.ticketHash(ticket)
 	restart := slices.Contains(ticket.Labels, r.lc.Labels.Restart)
+	// The labels as the ticket was claimed decide (specs/acceptance/SPEC.md §2): nil goes as today. An
+	// earlier cycle's tests are kept by a retry, and rewritten by ai-restart (§5, Q4).
+	acc, kept, prior, err := r.acceptancePlan(key, configPath, h.Labels, prev, service, restart)
+	switch {
+	case r.halted():
+		return nil
+	case errors.Is(err, errTestsMRUnread):
+		// The ticket goes back to the queue with the earlier tests the claim carried, and the merge
+		// request is read again at the next pick.
+		return r.endInfra(key, err)
+	case err != nil:
+		return err
+	}
+	if err := r.update(key, func(e *listener.Entry) { e.Acceptance = decidedAcceptance(kept, prior) }); err != nil {
+		return err
+	}
+	if kept != nil {
+		r.logf("%s: its acceptance tests on %s are kept; the service's run starts", key, kept.Branch)
+	}
 	if run := r.previousRun(key, res.Dir, service, prev, hash, restart); run != nil {
 		if r.stopping() {
 			return nil
@@ -1198,6 +1322,11 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	stages, err := listener.Stages(ticket.Labels, r.lc.Labels.StageSets())
 	if err != nil {
 		return r.endBefore(key, listener.ResultBlocked, err.Error())
+	}
+	if acc != nil && stages != nil {
+		// The tests' run and the service's run each end in a push; a stage set may leave it out.
+		return r.endBefore(key, listener.ResultBlocked,
+			"An acceptance label cannot be combined with a label of listener.labels.stages: remove one of them.")
 	}
 	comments, err := r.jira.Comments(r.ctx, key)
 	if err != nil {
@@ -1224,8 +1353,32 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 			r.logf("%s: cannot remove the label %s: %s", key, r.lc.Labels.Restart, firstLineOf(err.Error()))
 		}
 	}
+	if acc != nil {
+		if kept == nil {
+			// The ticket's acceptance tests first, by a run in the tests' service (specs/acceptance/
+			// SPEC.md §2.1): a write step that ends the ticket leaves the service's run unstarted.
+			if ended, err := r.writeAcceptance(key, ticket, text, attempt, stages, *acc, prior, restart); ended || err != nil {
+				return err
+			}
+			if r.stopping() {
+				return nil
+			}
+		}
+		if task, err = r.serviceTask(key, configPath, task); err != nil || r.entryOf(key).Phase == listener.PhaseFinished {
+			return err
+		}
+	}
+	return r.runService(key, service, res.Dir, configPath, task, attempt, hash)
+}
+
+// errTestsMRUnread is acceptancePlan's: GitLab did not answer for the tests' merge request.
+var errTestsMRUnread = errors.New("its acceptance tests' merge request cannot be read")
+
+// runService is the service's run of the ticket's task, in dir under configPath: the last part of
+// the cycle, after the write step of its acceptance tests when it has them.
+func (r *listenRunner) runService(key, service, dir, configPath string, task listenerTask, attempt int, hash string) error {
 	if err := r.update(key, func(e *listener.Entry) {
-		e.Phase, e.StartedAt, e.TicketHash = listener.PhaseRunning, r.now().UTC(), hash
+		e.Phase, e.StartedAt, e.TicketHash, e.Interrupted = listener.PhaseRunning, r.now().UTC(), hash, false
 	}); err != nil {
 		return err
 	}
@@ -1233,10 +1386,111 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	out, logPath, closeLog := r.runLog(key, attempt)
 	defer closeLog()
 	r.logf("%s running in %s%s", key, service, logSuffix(logPath))
-	return r.execute(key, res.Dir, true, func(ctx context.Context) error {
-		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, task.Stages, false, "", domain.ModeAuto,
-			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
+	return r.execute(key, dir, true, func(ctx context.Context) error {
+		return r.runListenerTask(ctx, dir, configPath, &task, out)
 	})
+}
+
+// serviceTask is task with the acceptance tests the ticket's entry records (specs/acceptance/SPEC.md
+// §2.2): their diff after the ticket, as fenced data, the task file written again with it. Its
+// description, which the decision reads, stays the ticket's. A diff that cannot be read ends the
+// ticket failed (the entry's phase is then finished).
+func (r *listenRunner) serviceTask(key, configPath string, task listenerTask) (listenerTask, error) {
+	part, problem := r.acceptanceTestsPart(key, configPath)
+	if problem != "" {
+		return task, r.endBefore(key, listener.ResultFailed, problem)
+	}
+	ticket := domain.Ticket{Key: task.Key, URL: task.URL, FetchedAt: task.FetchedAt}
+	attempt := r.entryOf(key).Attempts + 1
+	next, err := r.writeTaskWith(ticket, task.Description, attempt, task.Stages, nil, part)
+	if err != nil {
+		return task, r.endInfra(key, err)
+	}
+	r.logf("%s: the service's run gets the acceptance tests' diff (%d bytes)", key, len(part.Diff))
+	return next, nil
+}
+
+// acceptancePlan is what the cycle does about the ticket's acceptance tests (specs/acceptance/SPEC.md
+// §2, §5, Q4). acc is the service's section when the ticket has tests: a label of when.labels as it
+// was claimed, or an earlier cycle's tests in the same service without ai-restart (the decision is
+// kept for the ticket's life); nil goes as today, the section removed included. kept, when set, is
+// the earlier cycle's tests a retry keeps: the write step is skipped and the service's run starts
+// with them. prior, when set, is an earlier cycle's tests whose Draft merge request is open: the
+// write step is a revise update of it (ai-restart, or a write step that pushed and did not finish);
+// a closed one is a new run. errTestsMRUnread says the merge request could not be read. prev is the
+// earlier cycle's entry as the claim found it; until process records the decision (decidedAcceptance)
+// the entry holds prev's tests (carryAcceptance), so a requeue before it decides the same at the next
+// pick.
+func (r *listenRunner) acceptancePlan(key, configPath string, labels []string, prev listener.Entry, service string, restart bool) (acc *config.AcceptanceConfig, kept, prior *listener.Acceptance, err error) {
+	acc = acceptanceFor(configPath, labels)
+	earlier := prev.Acceptance
+	if earlier == nil || !strings.EqualFold(prev.Service, service) {
+		return acc, nil, nil, nil
+	}
+	if acc == nil && !restart {
+		if svc, err := config.Load(configPath); err == nil && svc.Acceptance != nil {
+			a := *svc.Acceptance
+			acc = &a
+		}
+	}
+	if acc == nil || earlier.Project != acc.Project || earlier.Service != acc.TestsService() {
+		return acc, nil, nil, nil
+	}
+	if !restart && earlier.Phase == listener.AcceptanceChecking {
+		// A retry after the write step keeps the tests at their recorded commit (§5).
+		k := *earlier
+		k.Fixes, k.Fixing = 0, false
+		return acc, &k, nil, nil
+	}
+	if earlier.MRIID <= 0 || earlier.Branch == "" || r.pipelines == nil {
+		return acc, nil, nil, nil
+	}
+	mr, err := r.pipelines.MergeRequest(r.ctx, earlier.Project, earlier.MRIID)
+	if err != nil {
+		r.gitlabProblem(key, err)
+		return acc, nil, nil, errTestsMRUnread
+	}
+	if mr.State != domain.MRStateOpened {
+		r.logf("%s: its acceptance tests' merge request !%d is %s: a new write run starts", key, earlier.MRIID, mr.State)
+		return acc, nil, nil, nil
+	}
+	p := *earlier
+	if mr.SourceBranch != "" {
+		p.Branch = mr.SourceBranch
+	}
+	r.logf("%s: its acceptance tests' merge request !%d is open: the write step updates it", key, earlier.MRIID)
+	return acc, nil, &p, nil
+}
+
+// runListenerTask is the run of a ticket's task (its own run, or its acceptance write run) in dir
+// under configPath, --mode auto, its progress to out: runTask, or runTaskFn when a test set it.
+func (r *listenRunner) runListenerTask(ctx context.Context, dir, configPath string, task *listenerTask, out io.Writer) error {
+	if r.runTaskFn != nil {
+		return r.runTaskFn(ctx, dir, configPath, task, out)
+	}
+	return runTask(ctx, dir, configPath, "", "", "", task, nil, task.Stages, false, "", domain.ModeAuto,
+		r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
+}
+
+// runRevise is a revise update run the listener makes in dir under configPath (an acceptance fix
+// run, the write step's update of the tests' merge request), --mode auto, its progress to out:
+// runTask, or reviseFn when a test set it.
+func (r *listenRunner) runRevise(ctx context.Context, dir, configPath string, req *reviseRequest, out io.Writer) error {
+	if r.reviseFn != nil {
+		return r.reviseFn(ctx, dir, configPath, req, out)
+	}
+	return runTask(ctx, dir, configPath, "", "", "", nil, req, nil, false, "", domain.ModeAuto,
+		r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
+}
+
+// resumeListenerRun resumes the run id in dir under configPath, --mode auto, its progress to out: a
+// run a restart found cut off (resume, recoverWriting). resumeRun, or resumeFn when a test set it.
+func (r *listenRunner) resumeListenerRun(ctx context.Context, dir, configPath, id string, out io.Writer) error {
+	if r.resumeFn != nil {
+		return r.resumeFn(ctx, dir, configPath, id, out)
+	}
+	return resumeRun(ctx, dir, configPath, id, domain.ModeAuto, r.claudeAuth, r.codexAuth, false,
+		strings.NewReader(""), plainWriter{out}, out)
 }
 
 // configFor is the configuration file the run of a service loads, absolute: the service's own
@@ -1273,13 +1527,46 @@ func (r *listenRunner) configFor(serviceDir string) (string, error) {
 	return abs(def), nil
 }
 
+// acceptanceProblem is why the service's acceptance section cannot be used with this listener
+// (specs/acceptance/SPEC.md §1), "" when it can or the service has none: the checks that need the
+// listener's configuration, which the service's own Validate cannot make. service and project are
+// the ticket's ("" for a project the labels do not name). A configuration that does not load is the
+// run's to report, as before.
+func (r *listenRunner) acceptanceProblem(configPath, service, project string) string {
+	svc, err := config.Load(configPath)
+	if err != nil || svc.Acceptance == nil {
+		return ""
+	}
+	problems := config.AcceptanceListenerProblems(*svc.Acceptance, r.cfg, service, project)
+	if len(problems) == 0 {
+		return ""
+	}
+	return "The acceptance section of " + service + "'s configuration cannot be used: " + strings.Join(problems, "; ") + "."
+}
+
 // writeTask records the task of the run (SPEC §7.2) as tasks/<KEY>.<attempt>.json, the record and
 // the input a restart reads back, and returns it as the value the run takes (specs/embed/SPEC.md
 // §2.1). stages is what a label of listener.labels.stages chose, nil for a decided run.
 func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stages []domain.Stage) (listenerTask, error) {
+	return r.writeTaskAs(t, text, attempt, stages, nil)
+}
+
+// writeTaskAs is writeTask with the acceptance write run's part (specs/acceptance/SPEC.md §2.1), nil
+// for the ticket's own run; such a task is tasks/<KEY>.<attempt>.acceptance.json.
+func (r *listenRunner) writeTaskAs(t domain.Ticket, text string, attempt int, stages []domain.Stage, acc *listenerAcceptance) (listenerTask, error) {
+	return r.writeTaskWith(t, text, attempt, stages, acc, nil)
+}
+
+// writeTaskWith is writeTaskAs with the acceptance tests the service's run of the ticket is given
+// (specs/acceptance/SPEC.md §2.2), nil for none.
+func (r *listenRunner) writeTaskWith(t domain.Ticket, text string, attempt int, stages []domain.Stage, acc *listenerAcceptance, tests *domain.AcceptanceTests) (listenerTask, error) {
 	in := listenerTask{
 		V: listenerTaskVersion, Key: t.Key, URL: taskURL(t.URL), FetchedAt: t.FetchedAt.UTC(),
-		Description: text, ScrubEnv: r.scrub, Stages: stages,
+		Description: text, ScrubEnv: r.scrub, Stages: stages, Acceptance: acc, AcceptanceTests: tests,
+	}
+	name := fmt.Sprintf("%s.%d.json", t.Key, attempt)
+	if acc != nil {
+		name = fmt.Sprintf("%s.%d.acceptance.json", t.Key, attempt)
 	}
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -1294,7 +1581,7 @@ func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stag
 	if err := os.MkdirAll(r.tasksDir, 0o755); err != nil {
 		return listenerTask{}, fmt.Errorf("cannot create %s: %w", r.tasksDir, err)
 	}
-	file := filepath.Join(r.tasksDir, fmt.Sprintf("%s.%d.json", t.Key, attempt))
+	file := filepath.Join(r.tasksDir, name)
 	if err := persistence.ReplaceFile(file, data); err != nil {
 		return listenerTask{}, fmt.Errorf("cannot write %s: %w", file, err)
 	}

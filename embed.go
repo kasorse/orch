@@ -100,6 +100,9 @@ type Status struct {
 	// Reviewing are the tickets whose merge request's threads are read (listener.review), sorted;
 	// they hold no slot.
 	Reviewing []string
+	// Checking are the tickets whose acceptance tests are run against their deployed merge request
+	// (the service's acceptance section), sorted; each holds a slot, so it is in Running too.
+	Checking []string
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs
 	// and plans that ended since Listen was called.
 	Outcomes map[string]int

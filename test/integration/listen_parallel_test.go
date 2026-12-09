@@ -435,10 +435,19 @@ func TestListen_APanicInOneRunLeavesTheOtherRunning(t *testing.T) {
 	var opened sync.Once
 	open := func() { opened.Do(func() { close(release) }) }
 	defer open()
+	// PAY-12 panics only once PAY-13's run has begun: else, on a loaded machine, PAY-12 can end while
+	// PAY-13 is still checking its service out, and the test would see it claimed, not running.
+	inRun := make(chan struct{})
+	var entered sync.Once
 	defer app.SetListenRunHook(func(key string) {
 		if key == "PAY-12" {
+			select {
+			case <-inRun:
+			case <-time.After(20 * time.Second):
+			}
 			panic("injected failure")
 		}
+		entered.Do(func() { close(inRun) })
 		select {
 		case <-release:
 		case <-time.After(30 * time.Second):

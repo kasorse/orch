@@ -79,6 +79,11 @@ func goldenImplementation() *domain.ImplementationArtifact {
 	return &domain.ImplementationArtifact{Summary: "Added make() in NewStore and a test for Put on a fresh store."}
 }
 
+// goldenAcceptanceWrite is the task source's part of an acceptance write run (specs/acceptance).
+func goldenAcceptanceWrite() *domain.AcceptanceWrite {
+	return &domain.AcceptanceWrite{Instructions: "Tag every new test with ai-generated.\nNever weaken an existing test.\n"}
+}
+
 const goldenDiff = "diff --git a/internal/store/store.go b/internal/store/store.go\n+s.m = make(map[string]string)\n"
 
 const goldenRunDiffStat = " internal/store/store.go | 4 +++-\n 1 file changed, 3 insertions(+), 1 deletion(-)"
@@ -190,6 +195,16 @@ func TestPrompts_Golden(t *testing.T) {
 				Task: goldenTask, Implementation: goldenImplementation(),
 				TestResult: &domain.TestResult{Command: "go test ./...", Success: true}, GitDiff: goldenDiff,
 			})
+		}},
+		{"implement_acceptance", func() string {
+			return BuildImplementPrompt(ImplementPromptInput{Task: goldenTask, Plan: goldenPlan(), AcceptanceWrite: goldenAcceptanceWrite()})
+		}},
+		{"review_acceptance", func() string {
+			in := ReviewPromptInput{Task: goldenTask, Plan: goldenPlan(), Implementation: goldenImplementation(), GitDiff: goldenDiff}
+			in.TestResult = &domain.TestResult{Command: "go test ./...", Success: true}
+			in.AcceptanceWrite = goldenAcceptanceWrite()
+			in.AcceptanceTests = []string{"internal/store/store_test.go#TestPutFresh"}
+			return BuildReviewPrompt(in)
 		}},
 		{"review_partial_diff", func() string {
 			return BuildReviewPrompt(ReviewPromptInput{

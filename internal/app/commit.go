@@ -15,6 +15,10 @@ import (
 // commitHeaderMax is the longest first line of a proposed commit message, in runes.
 const commitHeaderMax = 72
 
+// commitNothingChanged is why a completed run made no commit when it changed nothing; a worktree
+// run records it as run.mr.skipped, which tells it from a change that was not committed.
+const commitNothingChanged = "the run changed nothing, so there is nothing to commit"
+
 // offerCommit asks, at the end of a completed run that implemented something, whether to
 // commit what it changed on the current branch (MVP.md §42). Nothing here can fail a run
 // that already completed: a refusal or a git error is reported and the changes stay in the
@@ -69,7 +73,7 @@ func offerCommit(ctx context.Context, s *session, canAsk bool) string {
 		return ""
 	}
 	if changes == "" {
-		s.noCommit = commitStop{why: "the run changed nothing, so there is nothing to commit"}
+		s.noCommit = commitStop{why: commitNothingChanged}
 		fmt.Fprintln(out, "\nNo changes to commit.")
 		return ""
 	}
