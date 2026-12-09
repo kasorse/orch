@@ -1,13 +1,13 @@
 # Acceptance: the ticket's tests in another repository, written first, run against the deployed change
 
-Status: **in progress** (approved 2026-12-09), 1 of 5 tasks done (AC01, 2026-12-09). The owner's
+Status: **in progress** (approved 2026-12-09), 2 of 5 tasks done (AC01, AC02, 2026-12-09). The owner's
 decisions O1–O8 and answers Q1–Q5 (the author's proposals, confirmed) are in SPEC.md §0.
 TODO.md: R13.
 
 | done | task | title | depends on |
 |---|---|---|---|
 | [x] | AC01 | `acceptance` config, validation, the entry, the verdict table, the comments | — |
-| [ ] | AC02 | The write step: the run in the tests' service, the Draft push, `acceptance_tests`, Go's check of the list, red first | AC01 |
+| [x] | AC02 | The write step: the run in the tests' service, the Draft push, `acceptance_tests`, Go's check of the list, red first | AC01 |
 | [ ] | AC03 | The service's run with the tests' diff; the check after the green pipeline | AC02 |
 | [ ] | AC04 | The fix run, restart, retry and `ai-restart` | AC03 |
 | [ ] | AC05 | Integration scenarios (fake GitLab, a fake check command), MVP.md section, CLAUDE.md invariants | AC04 |

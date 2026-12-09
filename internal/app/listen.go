@@ -300,6 +300,9 @@ type listenRunner struct {
 	jira     *jira.Client
 	bot      string
 	checkout *serviceCheckout
+	// runTaskFn, when set, stands in for runTask in the ticket's own run and its acceptance write
+	// run (runListenerTask): the tests' seam. nil in production.
+	runTaskFn func(ctx context.Context, dir, configPath string, task *listenerTask, out io.Writer) error
 
 	// What an Epic's plan needs (specs/listener-story/SPEC.md §5–§7): the providers its calls run
 	// on, the GitLab catalog (nil without listener.story) and the directory its artifacts go to.
@@ -326,6 +329,9 @@ type listenRunner struct {
 	// runs are the runs in progress (a slot each, specs/listener-story/SPEC.md §3): ticket key to
 	// the service it runs in, "" until the service is known.
 	runs map[string]string
+	// tests are the tests' services whose slot a ticket holds beside its own during its acceptance
+	// write step (specs/acceptance/SPEC.md §2.1, A6): ticket key to the tests' service.
+	tests map[string]string
 	// planning is the Epic whose plan is in progress, "" when none: the plan holds every slot (A12),
 	// so while it is set no slot is free and nothing starts.
 	planning string
@@ -475,7 +481,34 @@ func (r *listenRunner) holderLocked(service string) (string, bool) {
 			return key, true
 		}
 	}
+	for key, s := range r.tests {
+		if strings.EqualFold(s, service) {
+			return key, true
+		}
+	}
 	return "", false
+}
+
+// holdTests takes the slot of the tests' service for the ticket key, beside the one of its own
+// service: false when another run is in progress there.
+func (r *listenRunner) holdTests(key, service string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if holder, busy := r.holderLocked(service); busy && holder != key {
+		return false
+	}
+	if r.tests == nil {
+		r.tests = map[string]string{}
+	}
+	r.tests[key] = service
+	return true
+}
+
+// releaseTests gives the tests' slot of key back.
+func (r *listenRunner) releaseTests(key string) {
+	r.mu.Lock()
+	delete(r.tests, key)
+	r.mu.Unlock()
 }
 
 // canStart reports whether a run in service may start now: a slot is free and no run of the
@@ -531,6 +564,7 @@ func (r *listenRunner) start(key, service string, exclusive bool, body func() er
 		defer func() {
 			r.mu.Lock()
 			delete(r.runs, key)
+			delete(r.tests, key)
 			if r.planning == key {
 				r.planning = ""
 			}
@@ -1176,6 +1210,8 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if reason := r.acceptanceProblem(configPath, service, project); reason != "" {
 		return r.endBefore(key, listener.ResultBlocked, reason)
 	}
+	// The labels as the ticket was claimed decide (specs/acceptance/SPEC.md §2): nil goes as today.
+	acc := acceptanceFor(configPath, h.Labels)
 
 	ticket, err := r.jira.Fetch(r.ctx, key)
 	if err != nil {
@@ -1227,6 +1263,16 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 			r.logf("%s: cannot remove the label %s: %s", key, r.lc.Labels.Restart, firstLineOf(err.Error()))
 		}
 	}
+	if acc != nil {
+		// The ticket's acceptance tests first, by a run in the tests' service (specs/acceptance/SPEC.md
+		// §2.1): a write step that ends the ticket leaves the service's run unstarted.
+		if ended, err := r.writeAcceptance(key, ticket, text, attempt, stages, *acc); ended || err != nil {
+			return err
+		}
+		if r.stopping() {
+			return nil
+		}
+	}
 	if err := r.update(key, func(e *listener.Entry) {
 		e.Phase, e.StartedAt, e.TicketHash = listener.PhaseRunning, r.now().UTC(), hash
 	}); err != nil {
@@ -1237,9 +1283,18 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	defer closeLog()
 	r.logf("%s running in %s%s", key, service, logSuffix(logPath))
 	return r.execute(key, res.Dir, true, func(ctx context.Context) error {
-		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, task.Stages, false, "", domain.ModeAuto,
-			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
+		return r.runListenerTask(ctx, res.Dir, configPath, &task, out)
 	})
+}
+
+// runListenerTask is the run of a ticket's task (its own run, or its acceptance write run) in dir
+// under configPath, --mode auto, its progress to out: runTask, or runTaskFn when a test set it.
+func (r *listenRunner) runListenerTask(ctx context.Context, dir, configPath string, task *listenerTask, out io.Writer) error {
+	if r.runTaskFn != nil {
+		return r.runTaskFn(ctx, dir, configPath, task, out)
+	}
+	return runTask(ctx, dir, configPath, "", "", "", task, nil, task.Stages, false, "", domain.ModeAuto,
+		r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 }
 
 // configFor is the configuration file the run of a service loads, absolute: the service's own
@@ -1297,9 +1352,19 @@ func (r *listenRunner) acceptanceProblem(configPath, service, project string) st
 // the input a restart reads back, and returns it as the value the run takes (specs/embed/SPEC.md
 // §2.1). stages is what a label of listener.labels.stages chose, nil for a decided run.
 func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stages []domain.Stage) (listenerTask, error) {
+	return r.writeTaskAs(t, text, attempt, stages, nil)
+}
+
+// writeTaskAs is writeTask with the acceptance write run's part (specs/acceptance/SPEC.md §2.1), nil
+// for the ticket's own run; such a task is tasks/<KEY>.<attempt>.acceptance.json.
+func (r *listenRunner) writeTaskAs(t domain.Ticket, text string, attempt int, stages []domain.Stage, acc *listenerAcceptance) (listenerTask, error) {
 	in := listenerTask{
 		V: listenerTaskVersion, Key: t.Key, URL: taskURL(t.URL), FetchedAt: t.FetchedAt.UTC(),
-		Description: text, ScrubEnv: r.scrub, Stages: stages,
+		Description: text, ScrubEnv: r.scrub, Stages: stages, Acceptance: acc,
+	}
+	name := fmt.Sprintf("%s.%d.json", t.Key, attempt)
+	if acc != nil {
+		name = fmt.Sprintf("%s.%d.acceptance.json", t.Key, attempt)
 	}
 	data, err := json.Marshal(in)
 	if err != nil {
@@ -1314,7 +1379,7 @@ func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stag
 	if err := os.MkdirAll(r.tasksDir, 0o755); err != nil {
 		return listenerTask{}, fmt.Errorf("cannot create %s: %w", r.tasksDir, err)
 	}
-	file := filepath.Join(r.tasksDir, fmt.Sprintf("%s.%d.json", t.Key, attempt))
+	file := filepath.Join(r.tasksDir, name)
 	if err := persistence.ReplaceFile(file, data); err != nil {
 		return listenerTask{}, fmt.Errorf("cannot write %s: %w", file, err)
 	}

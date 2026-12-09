@@ -74,7 +74,9 @@ MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
 the ticket's acceptance tests in another repository (`acceptance` in a service's run configuration,
 refused outside the listener; `listener.Acceptance`, `CheckVerdict`, `ParseTestID`): MVP.md §51.19,
 with its design record in `specs/acceptance/` (being built: AC01 is the configuration, the state and
-the pure functions, nothing runs yet).
+the pure functions; AC02 the write step in `internal/app/listen_acceptance.go` - a run in the tests'
+service with `task.source.acceptance_write`, its Draft push, `acceptance_tests` checked by Go against
+the diff, the red-first check; the check after the pipeline is AC03's).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -663,6 +665,9 @@ has its own), `claude_auth` (`{requested, mode, decided_by, key_env, api_env}`, 
 holds variable names only; each
 `resumes[]` entry has its own; a record, never read back to decide), `allow_red_tests`, `pre_run_test` (with `checks`, `failed_check`, `failed_tests`),
 `review_base` and `worktree.existing_branch` (a revise update, MVP.md §54.6), `task.source.revise`,
+`task.source.acceptance_write {instructions}` (the listener's acceptance write run, MVP.md §51.19: its
+push opens a Draft, its implement artifact has `acceptance_tests`; the run directory then holds
+`artifacts/acceptance-tests.json` and `logs/acceptance-red-first.{stdout,stderr}.log`),
 `mr.state: updated` and `jira_write.description` (MVP.md §54.8, §54.9),
 `options` (`review_fix_medium` and `path_rules`, a copy of `policy.paths`, `jira_write`, a copy of
 `jira.write`, and `push: false`, a copy of a story task input's `no_push` (`story.push: false`), all recorded at run start and read by a resume instead of the config), `secret_scan_baseline`, `secret_findings` (never a
@@ -708,7 +713,8 @@ re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
 holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, tests, phase, fixes}` (§51.19)),
-`lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
+`lock` (flocked, one listener per directory), `tasks/<KEY>.<attempt>.acceptance.json` (the acceptance
+write run's input, with `acceptance.instructions`, §51.19) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has

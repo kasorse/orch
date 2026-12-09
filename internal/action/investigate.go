@@ -16,11 +16,12 @@ import (
 
 func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (workflow.StepOutcome, error) {
 	in := InvestigatePromptInput{
-		Task:          run.Task.Description,
-		Clarification: run.Task.Clarification.Render(),
-		Research:      d.lastResearch,
-		FinalAnswer:   isFinalReadOnlyStep(run, domain.ActionInvestigate),
-		Disputable:    run.Task.Source.Disputable(),
+		Task:            run.Task.Description,
+		Clarification:   run.Task.Clarification.Render(),
+		Research:        d.lastResearch,
+		FinalAnswer:     isFinalReadOnlyStep(run, domain.ActionInvestigate),
+		Disputable:      run.Task.Source.Disputable(),
+		AcceptanceWrite: run.Task.Source.AcceptanceWriteOf(),
 	}
 
 	// With a gitlab section the session gets fetch_repository from the orch server: a task
@@ -28,10 +29,13 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 	// investigated with that code, cloned into .orchestrator/deps by Go after its own URL
 	// check. A convenience like replace: when it cannot be set up the step warns and runs
 	// without it.
+	//
+	// The acceptance write run never gets it (specs/acceptance/SPEC.md §7): it sees the tests'
+	// repository and the ticket, and the service's project sits under the same allowed groups.
 	pm, source := d.route(run, domain.ActionInvestigate)
 	var builtin provider.Extensions
 	verifyDir := ""
-	if d.Config.GitLab != nil && d.Guard != nil && d.supportsMCP(pm) {
+	if d.Config.GitLab != nil && d.Guard != nil && !run.Task.Source.WritesAcceptance() && d.supportsMCP(pm) {
 		dir, err := os.MkdirTemp("", "orch-verify-")
 		if err != nil {
 			return workflow.StepOutcome{}, &apperr.WorkflowError{Msg: "failed to create the verify directory", Err: err}

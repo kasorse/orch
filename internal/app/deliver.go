@@ -278,12 +278,23 @@ func mergeRequestOptions(ctx context.Context, s *session, sha, target string) []
 		pattern = n.Title
 	}
 	title := cutBytes(pushOptionText(mergeRequestTitle(strings.Join(strings.Fields(subject), " "), ticketKey(s.run.Task.Source), pattern)), maxMRTitleBytes)
-	return []string{
+	options := []string{
 		"merge_request.create",
 		"merge_request.target=" + target,
 		"merge_request.title=" + title,
 		descriptionOption + mergeRequestDescription(*s.run, loadTrace(s.store, s.run.ID), mergeRequestTemplate(ctx, s), maxPushOptionBytes),
 	}
+	return append(options, draftOptions(s.run)...)
+}
+
+// draftOptions are the push options that open the merge request as a Draft: for the listener's
+// acceptance write run, whose tests a person marks ready (specs/acceptance/SPEC.md Q3), none for
+// any other run. It is the same push, with one more option: no new GitLab write.
+func draftOptions(run *domain.Run) []string {
+	if run == nil || !run.Task.Source.WritesAcceptance() {
+		return nil
+	}
+	return []string{"merge_request.draft"}
 }
 
 // mergeRequestTemplate is the project's template as the worktree's base commit holds it (never

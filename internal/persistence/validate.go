@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/provider"
@@ -364,6 +365,16 @@ func validateReport(t domain.TestResult) error {
 // are only displayed, never used to make a request, but the run directory is
 // model-writable, so they are validated like everything else read back.
 func validateTaskSource(src domain.TaskSource) error {
+	if a := src.AcceptanceWrite; a != nil {
+		// specs/acceptance/SPEC.md §2.1: only the listener's ticket run writes acceptance tests; the
+		// instructions are acceptance.instructions, at most 16 KiB of text.
+		switch {
+		case src.Kind != domain.TaskSourceJira || !src.Listener:
+			return fmt.Errorf("acceptance_write is only set on a listener's Jira task")
+		case len(a.Instructions) > domain.MaxAcceptanceInstructions || !utf8.ValidString(a.Instructions) || strings.ContainsRune(a.Instructions, 0):
+			return fmt.Errorf("acceptance_write.instructions is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceInstructions)
+		}
+	}
 	switch src.Kind {
 	case domain.TaskSourceJira:
 		return validateJiraSource(src)

@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/kasorse/orch/internal/apperr"
+	"github.com/kasorse/orch/internal/domain"
 )
 
 // The defaults and bounds of acceptance (SPEC §1).
@@ -27,8 +28,9 @@ const (
 	maxAcceptanceCheckTimeout     = 2 * time.Hour
 	// maxAcceptanceMaxFixes equals listener.MaxAcceptanceFixes, which bounds the state's count.
 	maxAcceptanceMaxFixes = 5
-	// MaxAcceptanceInstructions bounds the text of acceptance.instructions.
-	MaxAcceptanceInstructions = 16 << 10
+	// MaxAcceptanceInstructions bounds the text of acceptance.instructions; run.json's copy of it
+	// is bounded by the same constant.
+	MaxAcceptanceInstructions = domain.MaxAcceptanceInstructions
 	maxAcceptanceLabels       = 16
 )
 

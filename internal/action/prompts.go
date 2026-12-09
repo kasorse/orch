@@ -103,6 +103,53 @@ const reviewOperatorRule = `Implement can only read and edit files: it cannot ru
 
 `
 
+// AcceptanceWriteRule is Go's rule for the run that writes a ticket's acceptance tests in the
+// tests' repository (specs/acceptance/SPEC.md §2.1), written after the ticket in every stage
+// that takes the task.
+const AcceptanceWriteRule = "Write or change the end-to-end tests that prove this ticket. Do not change the service; " +
+	"you cannot see it. Report every test method you wrote or changed in `acceptance_tests`."
+
+// implementAcceptanceTestsRule is what "acceptance_tests" holds (specs/acceptance/SPEC.md §3); the
+// listener checks the same against the run's diff.
+const implementAcceptanceTestsRule = `"acceptance_tests" lists every test method this run wrote or changed, in this attempt and the earlier ones, ` +
+	`each as "<path>#<method>": the file's path from the repository root with / between its parts, "#", and the method's name ` +
+	`(letters, digits and _). Exactly these tests are run against the deployed change; the list is refused when a path is not ` +
+	`a file the run changed or the method is not in it, and when it is empty. "tests_added" stays a list of file paths.`
+
+// reviewAcceptanceRule asks a write run's review to check the list against the diff
+// (specs/acceptance/SPEC.md §3, O7).
+const reviewAcceptanceRule = `This run writes the ticket's acceptance tests, and exactly the methods listed above are run against the deployed change. ` +
+	`Check the list against the diff: a test method the diff adds or changes that the list lacks is a missed requirement of the task (high), ` +
+	`and so is an empty list. An existing test the diff weakens (an assertion removed, a matcher widened, a wait or retry added) is high.`
+
+// writeAcceptanceWrite writes the two parts a write run's task has after the ticket: the
+// operator's acceptance.instructions, as they are (configuration, not ticket text), and Go's
+// rule. Nothing for any other run.
+func writeAcceptanceWrite(b *strings.Builder, w *domain.AcceptanceWrite) {
+	if w == nil {
+		return
+	}
+	if text := strings.TrimSpace(w.Instructions); text != "" {
+		b.WriteString("The operator's instructions for the acceptance tests:\n" + text + "\n\n")
+	}
+	b.WriteString(AcceptanceWriteRule + "\n\n")
+}
+
+// writeAcceptanceTests writes the list a write run's implementation reported, and the rule its
+// review checks it by.
+func writeAcceptanceTests(b *strings.Builder, tests []string) {
+	if len(tests) == 0 {
+		b.WriteString("Acceptance tests the implementation reports: none\n\n")
+	} else {
+		b.WriteString("Acceptance tests the implementation reports:\n")
+		for _, t := range tests {
+			b.WriteString("- " + oneLine(t) + "\n")
+		}
+		b.WriteString("\n")
+	}
+	b.WriteString(reviewAcceptanceRule + "\n\n")
+}
+
 const finalAnswerRule = `This is the final step of the workflow and no code will be changed. In "answer", ` +
 	`write the complete reply to the user's request, in the language the request is written in.`
 
@@ -150,6 +197,8 @@ type InvestigatePromptInput struct {
 	Fetch *config.GitLabConfig
 	// Disputable offers "objections": a listener review run's (specs/review-loop/SPEC.md §6.1).
 	Disputable bool
+	// AcceptanceWrite is set for the listener's acceptance write run (specs/acceptance/SPEC.md §2.1).
+	AcceptanceWrite *domain.AcceptanceWrite
 }
 
 // objectionsRule is what a review run's investigation may object to, and what an objection costs.
@@ -198,6 +247,10 @@ func BuildInvestigatePrompt(in InvestigatePromptInput) string {
 	writeFetchRule(&b, in.Fetch)
 	b.WriteString("Task:\n" + taskBlock(in.Task))
 	writeClarificationAfterTask(&b, in.Clarification)
+	if in.AcceptanceWrite != nil {
+		b.WriteString("\n")
+		writeAcceptanceWrite(&b, in.AcceptanceWrite)
+	}
 	writeResearch(&b, in.Research)
 	return b.String()
 }
@@ -292,6 +345,9 @@ type ImplementPromptInput struct {
 	Verify, VerifyChecks bool
 	// Replace is true when the session has the orchestrator's replace tool.
 	Replace bool
+	// AcceptanceWrite is set for the listener's acceptance write run (specs/acceptance/SPEC.md
+	// §2.1): the task's two more parts, and "acceptance_tests" in the shape.
+	AcceptanceWrite *domain.AcceptanceWrite
 }
 
 // implementReplaceRule points a session with the replace tool at it for edits that repeat
@@ -315,9 +371,16 @@ func BuildImplementPrompt(in ImplementPromptInput) string {
 	var b strings.Builder
 	b.WriteString("ACTION: implement\n\n")
 	b.WriteString("Implement the following software engineering task by modifying the code in the current repository directly. Respond with a single JSON object, no markdown fences, no prose before or after it, matching exactly this shape:\n\n")
-	b.WriteString("{\n  \"summary\": \"...\",\n  \"summary_short\": \"...\",\n  \"commit_type\": \"...\",\n  \"changed_files\": [\"...\"],\n  \"tests_added\": [\"...\"]\n}\n\n")
+	acceptanceShape := ""
+	if in.AcceptanceWrite != nil {
+		acceptanceShape = ",\n  \"acceptance_tests\": [\"<path>#<method>\"]"
+	}
+	b.WriteString("{\n  \"summary\": \"...\",\n  \"summary_short\": \"...\",\n  \"commit_type\": \"...\",\n  \"changed_files\": [\"...\"],\n  \"tests_added\": [\"...\"]" + acceptanceShape + "\n}\n\n")
 	b.WriteString(implementSummaryShortRule + "\n\n")
 	b.WriteString(implementCommitTypeRule + "\n\n")
+	if in.AcceptanceWrite != nil {
+		b.WriteString(implementAcceptanceTestsRule + "\n\n")
+	}
 	b.WriteString(implementConventionsRule + "\n\n")
 	b.WriteString(implementOperatorRule + "\n\n")
 	b.WriteString(implementParallelRule + "\n\n")
@@ -332,6 +395,7 @@ func BuildImplementPrompt(in ImplementPromptInput) string {
 	if block := clarificationBlock(in.Clarification); block != "" {
 		b.WriteString(block + "\n")
 	}
+	writeAcceptanceWrite(&b, in.AcceptanceWrite)
 
 	if in.Plan != nil {
 		fmt.Fprintf(&b, "Plan:\n%s\n", in.Plan.Summary)
@@ -540,6 +604,11 @@ type ReviewPromptInput struct {
 	// DiffPartial is true when some changed file's content is not in GitDiff (summarized,
 	// withheld, binary, over the budget, or not listed).
 	DiffPartial bool
+	// AcceptanceWrite is set for the listener's acceptance write run, and AcceptanceTests is then
+	// the list its implementation reported (specs/acceptance/SPEC.md §3): the review checks it
+	// against the diff.
+	AcceptanceWrite *domain.AcceptanceWrite
+	AcceptanceTests []string
 }
 
 // reviewSeverityRubric tells the reviewer what each severity means and what it causes,
@@ -655,6 +724,7 @@ func BuildReviewPrompt(in ReviewPromptInput) string {
 	if block := clarificationBlock(in.Clarification); block != "" {
 		b.WriteString(block + "\n")
 	}
+	writeAcceptanceWrite(&b, in.AcceptanceWrite)
 
 	if in.Plan != nil {
 		fmt.Fprintf(&b, "Plan:\n%s\n", in.Plan.Summary)
@@ -674,6 +744,9 @@ func BuildReviewPrompt(in ReviewPromptInput) string {
 	}
 	if in.Implementation != nil {
 		fmt.Fprintf(&b, "Implementation summary:\n%s\n\n", in.Implementation.Summary)
+	}
+	if in.AcceptanceWrite != nil {
+		writeAcceptanceTests(&b, in.AcceptanceTests)
 	}
 	if in.TestResult != nil {
 		fmt.Fprintf(&b, "Latest test result:\ncommand: %s\nexit code: %d\nsuccess: %t\n\n",

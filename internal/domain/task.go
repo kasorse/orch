@@ -72,6 +72,33 @@ type TaskSource struct {
 
 	// Revise is set on a revise task (Kind TaskSourceRevise), whose Key is its Jira issue, if any.
 	Revise *ReviseSource `json:"revise,omitempty"`
+
+	// AcceptanceWrite is set on the listener's run that writes a ticket's acceptance tests in the
+	// tests' repository (specs/acceptance/SPEC.md §2.1): its stages get the operator's instructions
+	// and Go's rule after the ticket, implement reports acceptance_tests, and its push opens the
+	// merge request as a Draft. Recorded in run.json, so a resume does the same.
+	AcceptanceWrite *AcceptanceWrite `json:"acceptance_write,omitempty"`
+}
+
+// MaxAcceptanceInstructions bounds the operator's acceptance.instructions in bytes: the file the
+// configuration names, the listener's task file and task.source.acceptance_write in run.json.
+const MaxAcceptanceInstructions = 16 << 10
+
+// AcceptanceWrite is what a write run of acceptance tests knows beyond its ticket: the operator's
+// acceptance.instructions (configuration, not ticket text), "" when there are none.
+type AcceptanceWrite struct {
+	Instructions string `json:"instructions,omitempty"`
+}
+
+// WritesAcceptance reports whether the task is a listener's acceptance write run.
+func (s *TaskSource) WritesAcceptance() bool { return s != nil && s.AcceptanceWrite != nil }
+
+// AcceptanceWriteOf is the task's AcceptanceWrite, nil for any other task and a nil source.
+func (s *TaskSource) AcceptanceWriteOf() *AcceptanceWrite {
+	if s == nil {
+		return nil
+	}
+	return s.AcceptanceWrite
 }
 
 // Disputable reports whether the task is a listener review run's, whose investigation may object

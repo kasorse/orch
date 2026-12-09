@@ -4562,7 +4562,8 @@ it. The implement prompt names the tool. Design: `specs/quality/SPEC.md` §6.11,
 **Fetch a repository (investigate, with `gitlab:`).** When the configuration has a `gitlab`
 section (`base_url`, `allowed_groups`, the listener's) and the adapter speaks MCP, every
 investigate session gets `mcp__orch__fetch_repository` from the same `orch` server, with no
-further key. A task that links another repository of the organisation (the service whose API
+further key; the one exception is the acceptance write run (§51.19), which never sees the service's
+repository. A task that links another repository of the organisation (the service whose API
 it integrates, a library it names) is investigated with that code instead of a guess: the model
 passes the URL as the task gives it (a link into the project, `/-/blob/...`, `.git`, resolves to
 the project); Go requires the base URL's scheme and host and a project path under an allowed
@@ -7199,7 +7200,9 @@ A ticket whose behaviour only end-to-end tests in a repository of their own prov
 Go against the service's deployed branch after its pipeline is green; a red check is the service's
 to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0). This
 section grows with its tasks; AC01 built the pure part: the configuration, its checks, the state
-entry, the verdict table and the comments. Nothing runs yet.
+entry, the verdict table and the comments; AC02 the write step (below). The service's run with the
+tests' diff and the check after the green pipeline are AC03's; until then the tests are written and
+checked red, and the service's run goes as today.
 
 **Configuration** (§51.2). `acceptance` is in the service's run configuration (`config.AcceptanceConfig`,
 `internal/config/acceptance.go`), strict: an unknown key under `acceptance`, `when` or `check` is an
@@ -7250,6 +7253,58 @@ methods, the project, the branch, the Draft merge request, the tests), `Acceptan
 pass without the change), `AcceptanceRed` (red after N fix attempts, the tests named),
 `AcceptanceReport` (the check could not judge, Go's reason, no fix) and `AcceptanceDone` (both merge
 requests and the tests; the tests' one stays a Draft).
+
+**The write step** (SPEC §2.1, §3; `internal/app/listen_acceptance.go`). In `process`, after the
+listener's checks, a ticket that carried a label of `acceptance.when.labels` when it was claimed
+(`acceptanceFor`; any other ticket, and a service without the section, goes as before) is written
+first: `Entry.Acceptance {project, service, phase: writing}` is saved; the ticket takes the slot of
+the tests' service (`acceptance.project`'s last segment) beside its own (`holdTests`: busy is the
+queue again, `endInfra`); the tests' clone is made ready (`prepare`) and its configuration found as
+any service's (`configFor`); the task file `tasks/<KEY>.<attempt>.acceptance.json` carries
+`acceptance.instructions` as text; and `runTask` runs in the tests' clone with the tests'
+configuration. No call of it sees the service's repository: its investigate never gets
+`fetch_repository` (§44, which would otherwise clone a linked project of the allowed groups, the
+service's among them). The run records
+`task.source.acceptance_write {instructions}`: investigate, implement and review get, after the ticket
+(and its clarification), the operator's instructions as they are (configuration, not fenced) and Go's
+rule (`action.AcceptanceWriteRule`: write or change the end-to-end tests that prove the ticket, do not
+change the service, report every method in `acceptance_tests`). Only this run's implement is asked for
+`acceptance_tests: ["<path>#<method>", …]` (`ImplementationArtifact.AcceptanceTests`, recovered from a
+broken object like the other fields; `tests_added` stays file paths); its review gets the list and
+checks it against the diff (a test the diff adds or changes and the list lacks, an empty list, a
+weakened test: high). Its push is the push of §50.6 with one more option, `merge_request.draft`
+(`draftOptions`): the tests' merge request opens as a Draft.
+
+A write run that did not open its merge request (failed, needs input, an answer, no push) ends the
+ticket as any run does (`afterRunIn`, the run not recorded as the ticket's: it is the tests'
+service's; without a merge request nothing is watched), and the service's run does not start. One
+that did is never taken as the ticket's merge request (no pipeline watch, no review loop): one
+without the branch, base and commit to check at ends the ticket `failed` with Go's reason. Its list
+is checked by Go against
+the run's diff (`worktree.base_ref`..`commit`) and head (`checkAcceptanceTests`): the list is not
+empty and has at most 64 tests, none twice; each parses as `<path>#<method>`, its path is a file the
+diff changed and not on the deny list (`context.extra_deny` of the tests' configuration included),
+and its method occurs as a word in that file at the head. Go parses no test code. A wrong list ends
+the ticket `failed`, an attempt counted, the comment saying why. A good one is recorded:
+`Entry.Acceptance` gets `branch`, `sha`, `mr_iid` and `tests`, and the run's directory
+`artifacts/acceptance-tests.json` (`{project, branch, sha, tests}`, a record).
+
+**Red first** (Q1, with `acceptance.red_first`). Go makes a detached worktree of the tests' clone at
+the pushed `sha` (`<state>/orchestrator/worktrees/<repo-id>/<run-id>.acceptance`, under the worktrees
+lock, removed after) and runs `check.command` there by `sh -c`, as `test.command` runs: the
+`execution.TestEnv` allowlist with the tests' `test.env_pass`, under bwrap unless the tests'
+`test.sandbox` is `none` (no network inside it), bounded by `check.timeout`, with
+`ORCH_ACCEPTANCE_TESTS` (the tests joined by `,`), `ORCH_ACCEPTANCE_ENV` empty (the shared
+environment, without the change) and `ORCH_TICKET`. Its output, redacted, goes to the run's
+`logs/acceptance-red-first.{stdout,stderr}.log`, never to Jira. Go's table (`redFirstOutcome`, over
+`CheckVerdict`): exit 1 (red) goes on, the entry's phase becomes `checking` and the service's run
+starts; exit 0 ends the ticket `blocked` (`AcceptanceRedFirst`: the tests pass without the change,
+named); any other exit, a check that could not start or one past the timeout ends it `failed` with
+Go's reason. Each counts an attempt.
+
+Left to the later tasks: the tests' diff in the service's run and the check after its green pipeline
+(AC03); the restart of a write run cut off (it is marked interrupted, as any run, but its recovery in
+the tests' service is AC04's), a retry that keeps the tests and `ai-restart` (AC04).
 
 ---
 

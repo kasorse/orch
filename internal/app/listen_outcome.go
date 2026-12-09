@@ -59,6 +59,12 @@ func SetListenRunHook(hook func(key string)) (restore func()) {
 // listener.progress the context then carries the function its steps report to, and the ticket's
 // writer keeps the progress comment until the call returns (specs/listener-ticket/SPEC.md §1.3).
 func (r *listenRunner) execute(key, dir string, progress bool, call func(ctx context.Context) error) error {
+	return r.afterRun(key, dir, r.runCall(key, progress, call))
+}
+
+// runCall makes the call as execute does and returns its result, writing nothing: the acceptance
+// write step (listen_acceptance.go) decides what follows from it.
+func (r *listenRunner) runCall(key string, progress bool, call func(ctx context.Context) error) runResult {
 	ctx, rec := withResultRecorder(r.ctx)
 	var pw *progressWriter
 	if progress {
@@ -73,7 +79,7 @@ func (r *listenRunner) execute(key, dir string, progress bool, call func(ctx con
 		return call(ctx)
 	})
 	pw.stop()
-	return r.afterRun(key, dir, buildResult(rec, err))
+	return buildResult(rec, err)
 }
 
 // contained calls f and turns a panic in it into an error: "internal error: " and the first line of
@@ -93,13 +99,21 @@ func (r *listenRunner) contained(key string, f func() error) (err error) {
 
 // afterRun decides the outcome of a run that returned res, records it and writes it to Jira.
 func (r *listenRunner) afterRun(key, dir string, res runResult) error {
+	return r.afterRunIn(key, dir, res, true)
+}
+
+// afterRunIn is afterRun; own is false for a run in another service than the ticket's (the
+// acceptance write run in the tests' service), which the entry does not record as its run.
+func (r *listenRunner) afterRunIn(key, dir string, res runResult, own bool) error {
 	line, code := res, res.ExitCode
 	e := r.entryOf(key)
 	var run *domain.Run
 	if listener.ValidRunID(line.RunID) {
 		if loaded, err := persistence.NewStore(filepath.Join(dir, runsBaseDir)).LoadRun(line.RunID); err == nil {
 			run = loaded
-			e.RunID, e.RunDir = line.RunID, listener.RunDir(e.Service, line.RunID)
+			if own {
+				e.RunID, e.RunDir = line.RunID, listener.RunDir(e.Service, line.RunID)
+			}
 		} else {
 			r.logf("%s: cannot read run %s: %s", key, line.RunID, firstLineOf(err.Error()))
 		}

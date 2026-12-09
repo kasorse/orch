@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -488,5 +489,35 @@ func TestExecuteImplement_ReplaceSetupFailureIsAWarning(t *testing.T) {
 	}
 	if len(warnings) != 1 || !strings.Contains(warnings[0], "replace tool is not available") {
 		t.Errorf("warnings = %v", warnings)
+	}
+}
+
+// With a gitlab section an investigation gets fetch_repository; the acceptance write run's never
+// does (specs/acceptance/SPEC.md §7): it sees the tests' repository and the ticket, and the
+// service's project is under the same allowed groups.
+func TestExecuteInvestigate_NoFetchInTheAcceptanceWriteRun(t *testing.T) {
+	for _, write := range []bool{false, true} {
+		client := &mcpClient{}
+		d := newDispatcher(client)
+		d.VerifyExecutable = verifyTestExe
+		d.Guard = &verifyGuard{}
+		d.Config.GitLab = &config.GitLabConfig{BaseURL: "https://gitlab.example", AllowedGroups: []string{"HnBI/pim"}}
+		run := verifyRun()
+		run.Task.Source = &domain.TaskSource{Kind: domain.TaskSourceJira, Key: "PMC-1", Listener: true}
+		if write {
+			run.Task.Source.AcceptanceWrite = &domain.AcceptanceWrite{}
+		}
+		if _, err := d.Execute(context.Background(), domain.ActionInvestigate, run); err != nil {
+			t.Fatalf("write run %v: %v", write, err)
+		}
+		ext := client.lastReq.Extensions
+		offered := slices.Contains(ext.MCPTools, "mcp__orch__"+domain.VerifyToolFetchRepository)
+		inPrompt := strings.Contains(client.lastReq.Prompt, domain.VerifyToolFetchRepository)
+		if write && (offered || inPrompt || ext.MCPConfig != "") {
+			t.Errorf("the write run's investigation can fetch a repository: tools %v, in the prompt %v", ext.MCPTools, inPrompt)
+		}
+		if !write && (!offered || !inPrompt) {
+			t.Errorf("a ticket's own investigation lacks fetch_repository: tools %v, in the prompt %v", ext.MCPTools, inPrompt)
+		}
 	}
 }

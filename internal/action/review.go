@@ -74,15 +74,23 @@ func (d *Dispatcher) executeReview(ctx context.Context, run *domain.Run) (workfl
 	if diff.Truncated {
 		d.stepTruncated = append(d.stepTruncated, domain.PromptDiff)
 	}
+	// An acceptance write run's review gets the list its implementation reported, to check it
+	// against the diff (specs/acceptance/SPEC.md §3).
+	var acceptanceTests []string
+	if d.lastImpl != nil {
+		acceptanceTests = d.lastImpl.AcceptanceTests
+	}
 	prompt := BuildReviewPrompt(ReviewPromptInput{
-		Task:           run.Task.Description,
-		Clarification:  run.Task.Clarification.Render(),
-		Acceptance:     run.Task.Acceptance,
-		Plan:           d.lastInvestigation,
-		Implementation: d.lastImpl,
-		TestResult:     d.lastTest,
-		GitDiff:        diff.Text,
-		DiffPartial:    diff.Count(repository.TreatFull) < len(diff.Files) || diff.Unlisted > 0,
+		Task:            run.Task.Description,
+		Clarification:   run.Task.Clarification.Render(),
+		Acceptance:      run.Task.Acceptance,
+		Plan:            d.lastInvestigation,
+		Implementation:  d.lastImpl,
+		TestResult:      d.lastTest,
+		GitDiff:         diff.Text,
+		DiffPartial:     diff.Count(repository.TreatFull) < len(diff.Files) || diff.Unlisted > 0,
+		AcceptanceWrite: run.Task.Source.AcceptanceWriteOf(),
+		AcceptanceTests: acceptanceTests,
 	})
 
 	// The base model answers first, then each extra reviewer, one after another with the same

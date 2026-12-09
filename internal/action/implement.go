@@ -68,6 +68,7 @@ func (d *Dispatcher) executeImplement(ctx context.Context, run *domain.Run) (wor
 		UnmetCriteria:          d.pendingUnmetCriteria,
 		MediumIssues:           d.pendingMediumIssues,
 		MaxTestOutput:          d.Config.Limits.Prompt.TestOutputBytes(),
+		AcceptanceWrite:        run.Task.Source.AcceptanceWriteOf(),
 	}
 
 	// Fail closed: without a guard nothing would stop a write that turns into execution
@@ -255,8 +256,14 @@ func parseImplementation(output string) domain.ImplementationArtifact {
 	recoverField(output, "commit_type", &artifact.CommitType)
 	recoverField(output, "changed_files", &artifact.ChangedFiles)
 	recoverField(output, "tests_added", &artifact.TestsAdded)
+	recoverField(output, "acceptance_tests", &artifact.AcceptanceTests)
 	return artifact
 }
+
+// LastImplementation is the artifact of the last implement that completed, restored from the
+// artifacts on resume (Restore), or nil when none did: what an acceptance write run reports in
+// acceptance_tests is read from it (specs/acceptance/SPEC.md §3).
+func (d *Dispatcher) LastImplementation() *domain.ImplementationArtifact { return d.lastImpl }
 
 // preRunFailureForImplement is the red pre-run test implement should see: only until the
 // first test step has run, whose result then speaks for itself.
