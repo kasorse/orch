@@ -2656,7 +2656,9 @@ Do not implement:
 
 ```text
 HTTP provider APIs (except the Jev decision API, reading Jira issues, the Jira calls of the
-  listener, §2, §51, and claude's and codex's own APIs under `transport: api`, §52)
+  listener, §2, §51, Slack's Web API and Socket Mode for `jira listen` with `listener.slack` only
+  (and `auth.test` for `doctor --network`), §51.19, and claude's and codex's own APIs under
+  `transport: api`, §52)
 OpenRouter
 LiteLLM as a component (it is only an endpoint behind `providers.<p>.base_url`, §52)
 model benchmarking
@@ -7172,6 +7174,61 @@ files out of the step and `secretscan.Redact` the patterns it knows; a secret qu
 them is not caught (§41.8).
 
 **Not covered.** Review criteria from a label; a label that changes the mode or the models.
+
+## 51.19 Slack (specs/slack-listener)
+
+A message in Slack becomes a run of the listener: one `orchestrator jira listen` process takes
+tickets from Jira and messages from Slack, with the same slots, checkouts and state. This section
+grows with the tasks of `specs/slack-listener`; so far it has the configuration and the client
+(SL01). Nothing starts the client yet: with `listener.slack` the listener still polls Jira only.
+
+**Configuration** (SPEC §1). Slack is turned on by the section, like every listener feature, not
+by a flag:
+
+```yaml
+listener:
+  slack:
+    bot_token_env: SLACK_BOT_TOKEN   # xoxb-…, the Web API
+    app_token_env: SLACK_APP_TOKEN   # xapp-…, Socket Mode (connections:write)
+    users: [U0123456789]             # 1..200 user IDs (^[UW][A-Z0-9]+$): who may start a run and press a button
+    mode: approve                    # required, no default: auto (a message runs at once) | approve (Run and Cancel)
+    channels:                        # optional: a channel's messages go to this service
+      C0123456789: web               # keys ^[CDG][A-Z0-9]+$, values service names
+    services:                        # optional: a service not cloned yet, and its GitLab project
+      web: group/web                 # a project path under gitlab.allowed_groups
+    expire: 24h                      # 1h..7d, default 24h: how long a plan or a question waits
+```
+
+Validated in `config.Validate` with the rest (strict schema). The two `*_env` keys are upper-case
+variable names and differ; a literal `bot_token` or `app_token` is declared in the schema and
+refused with its own message, as `jira.api_token` is. `ValidateDependencies` with `Listener: true`
+(`jira listen`, and `doctor` with a `listener` section) requires both variables to be set. Both
+names join `Config.CredentialEnvNames` and `listenerScrubEnv` (the task file's list), so no
+provider CLI, test command or run sees them. Without `listener.slack` nothing changes.
+
+**The calls** (SPEC §2.1). `auth.test` (the bot's own user, whose messages are ignored), Socket Mode
+(`apps.connections.open`, then the WebSocket: the events `app_mention` and `message.im`, the
+interaction `block_actions`), `chat.postMessage` (a reply in the task's thread, the buttons),
+`chat.update` (a message's text replaced and its buttons removed) and `reactions.add`. Socket Mode
+is outbound: the listener still opens no port. The app's scopes are `app_mentions:read`,
+`chat:write`, `im:history`, `reactions:write`, with interactivity on;
+`examples/slack-app-manifest.yaml` is the manifest. `orchestrator doctor --network` adds a `slack`
+check: `auth.test` with the bot token, reporting the bot's user and team.
+
+**The client** (SPEC §2.2). `internal/slack` is the only package that imports
+`github.com/slack-go/slack`, and it imports nothing of the core but `domain` and `apperr` (both
+enforced by tests). Its API is values: `Client.Me`, `Client.Listen(ctx, func(Event))`, `Post`,
+`PostButtons` (`RunButton`, `CancelButton`, `ForceButton`: the action IDs `orch_run`, `orch_cancel`,
+`orch_force`), `Update`, `React`. An `Event` is a message (channel, ts, thread ts, user, text, and
+whether it is in a direct conversation) or an action (action ID, value, user, and the channel and ts
+of the message with the buttons). `Listen` acknowledges each envelope, then hands the event over,
+one at a time; it skips the bot's own messages, other bots', a message with a subtype and a
+channel message that is not a mention. Errors are `*apperr.SlackError` with a kind: `auth` for
+`invalid_auth`, `token_revoked`, `account_inactive` and `not_authed` (exit 2, and `Listen` returns
+it), `rate` for a 429, `other` for the rest; the tokens are redacted from every error and log line.
+A call is never repeated once it may have reached Slack; a 429, answered before the call is
+processed, is retried after its `Retry-After` (at most 3 times, the wait capped at a minute). Any
+other Socket Mode failure is a log line and a reconnection (1s doubling to a minute).
 
 ---
 

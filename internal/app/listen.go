@@ -136,7 +136,7 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	scrub := listenerScrubEnv(cfg)
 	for _, name := range scrub {
 		if !scrubEnvNameRE.MatchString(name) {
-			return &apperr.ConfigError{Msg: fmt.Sprintf("the variable name %q (a Jira or GitLab credential) is not an upper-case name the listener can hand to its runs", name)}
+			return &apperr.ConfigError{Msg: fmt.Sprintf("the variable name %q (a Jira, GitLab or Slack credential) is not an upper-case name the listener can hand to its runs", name)}
 		}
 	}
 
@@ -234,10 +234,11 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 }
 
 // listenerScrubEnv is the credential variables the listener names in every task file: the Jira
-// ones, the GitLab token and, when there is one, the read-only API token of the Epic's catalog.
+// ones, the GitLab token, when there is one, the read-only API token of the Epic's catalog and,
+// with listener.slack, the two Slack tokens (specs/slack-listener/SPEC.md §1).
 func listenerScrubEnv(cfg config.Config) []string {
 	var names []string
-	for _, n := range []string{cfg.Jira.TokenEnv, cfg.Jira.EmailEnv, cfg.GitLab.TokenEnv, cfg.GitLab.APITokenEnv} {
+	for _, n := range append([]string{cfg.Jira.TokenEnv, cfg.Jira.EmailEnv, cfg.GitLab.TokenEnv, cfg.GitLab.APITokenEnv}, cfg.Listener.SlackEnvNames()...) {
 		if n != "" && !slices.Contains(names, n) {
 			names = append(names, n)
 		}

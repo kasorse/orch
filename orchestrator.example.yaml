@@ -394,6 +394,17 @@ security:
 #     denied: [ci-bot]             # until the merge request is merged or closed, a thread comment by a project
 #     settle: 10m                  # Developer starts a run on the same merge request and gets a reply; denied
 #     max_rounds: 3                # usernames start nothing; settle 0s..24h; max_rounds 1..10 runs per merge request
+#   slack:                         # optional (MVP.md §51.19, specs/slack-listener): Slack as a second source of
+#                                  # tasks; the app is examples/slack-app-manifest.yaml (Socket Mode, no port)
+#     bot_token_env: SLACK_BOT_TOKEN   # xoxb-…, the Web API; env only, a literal bot_token is refused
+#     app_token_env: SLACK_APP_TOKEN   # xapp-…, Socket Mode (connections:write); a literal app_token is refused
+#     users: [U0123456789]         # required, 1..200 user IDs: who may start a run and press a button
+#     mode: approve                # required: auto (a message runs at once) or approve (the plan, then Run or Cancel)
+#     channels:                    # optional: a channel's messages go to this service
+#       C0123456789: web
+#     services:                    # optional: a service not cloned yet, and its project under gitlab.allowed_groups
+#       web: backend/web
+#     expire: 24h                  # 1h..7d: how long a plan or a question waits
 #   max_parallel: 1                # 1..8 runs at once, at most one per service; above 1 each run logs to
 #                                  # .orchestrator/listener/logs/<KEY>.<attempt>.log; size the pod for them
 #   query:

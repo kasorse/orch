@@ -124,6 +124,9 @@ type ListenerConfig struct {
 	// Review is listener.review; nil means the threads of a merge request are not read
 	// (specs/review-loop/SPEC.md).
 	Review *ListenerReview
+	// Slack is listener.slack; nil means the listener takes tasks from Jira only, as before
+	// (specs/slack-listener/SPEC.md §1).
+	Slack *ListenerSlack
 }
 
 // ListenerReview is listener.review: the listener answers the review threads of the merge
@@ -410,6 +413,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		Story       *ListenerStory      `yaml:"story"`
 		Pipeline    *ListenerPipeline   `yaml:"pipeline"`
 		Review      *ListenerReview     `yaml:"review"`
+		Slack       *ListenerSlack      `yaml:"slack"`
 	}
 	if err := unmarshal(&raw); err != nil {
 		return err
@@ -438,7 +442,7 @@ func (l *ListenerConfig) UnmarshalYAML(unmarshal func(interface{}) error) error 
 		retention = -1 // written out as zero: kept for Validate to refuse, absent is the way to turn it off
 	}
 	l.Retention = retention
-	l.Blockers, l.Story, l.Pipeline, l.Review = raw.Blockers, raw.Story, raw.Pipeline, raw.Review
+	l.Blockers, l.Story, l.Pipeline, l.Review, l.Slack = raw.Blockers, raw.Story, raw.Pipeline, raw.Review, raw.Slack
 	l.ConfigsDir = raw.ConfigsDir
 	l.Unsigned = raw.Signature != nil && !*raw.Signature
 	l.Progress = raw.Progress

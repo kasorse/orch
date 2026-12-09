@@ -174,6 +174,16 @@ security:
 - **`jira`** (optional) is where `run --jira` reads a ticket from. It is validated whenever
   present, but its credential variables are needed only by `run --jira` (and checked by
   `validate`). See [Taking the task from a Jira ticket](jira.md#taking-the-task-from-a-jira-ticket).
+- **`listener.slack`** (optional, for `orchestrator jira listen` only) makes Slack the listener's
+  second source of tasks (MVP.md §51.19): `bot_token_env` and `app_token_env` name the variables
+  holding the bot token (`xoxb-…`) and the app-level token (`xapp-…`, Socket Mode), env only (a
+  literal `bot_token` or `app_token` is refused); `users` (required, 1..200 user IDs) may start a
+  run and press a button; `mode` (required, no default) is `auto` or `approve`; `channels` maps a
+  channel ID to a service, `services` a service not cloned yet to its project under
+  `gitlab.allowed_groups`; `expire` (1h..7d, default 24h) is how long a plan or a question waits.
+  The two variables are checked by `jira listen` and `doctor`, never reach a run's processes, and
+  `doctor --network` calls `auth.test` with the bot token. The Slack app is
+  `examples/slack-app-manifest.yaml`. Without the section the listener is unchanged.
 
 ### Getting more from the same stages (opt-in)
 

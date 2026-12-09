@@ -70,7 +70,10 @@ opened with update runs and notes, until it is merged or closed): MVP.md §51.16
 record in `specs/review-loop/`;
 the listener's progress comment (`listener.progress`: one comment on the ticket, edited while its
 run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
-MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`.
+MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
+Slack as the listener's second source of tasks (`listener.slack`, the client `internal/slack`):
+MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the configuration and the
+client: nothing starts it yet).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -111,7 +114,15 @@ under `gitlab.allowed_groups`; it imports only `domain`,
 `apperr` and the standard library, both enforced by tests). The one write to GitLab's API, a note
 in a merge request's thread, is `internal/gitlabnote` (specs/review-loop: one POST, sent once,
 with `gitlab.token_env`). Jira's is isolated in `internal/jira` (unexported wire types; it imports only
-`domain`, `apperr` and the standard library, never `config`).
+`domain`, `apperr` and the standard library, never `config`). Slack's is isolated in
+`internal/slack` (specs/slack-listener §2.2): the only package that imports
+`github.com/slack-go/slack`, and it imports nothing of the core but `domain` and `apperr` (both
+enforced by tests, `internal/slack/boundary_test.go`); its API is values (`Client.Me`, `Listen`,
+`Post`, `PostButtons`, `Update`, `React`, `Event`), no slack-go type leaves it, its errors are
+`*apperr.SlackError` (`auth`, `rate`, `other`) with both tokens redacted, and a call that may have
+reached Slack is never repeated (only a 429, after its `Retry-After`). The tokens come from
+`listener.slack.bot_token_env` and `app_token_env` only (a literal is refused), are read in
+`app.newListenerSlack`, and join `CredentialEnvNames` and `listenerScrubEnv`.
 
 `internal/workflow` and `internal/policy` must never import anything but `domain` (the
 workflow package also defines its own `StepExecutor` interface). `internal/action` is the
@@ -558,8 +569,8 @@ fallback: stacked on the same-repository task it
 
 No HTTP provider APIs/OpenRouter/LiteLLM for the AI steps beyond claude's and codex's own under
 `transport: api` (MVP.md §52; LiteLLM only as an endpoint behind `base_url`; the other HTTP
-integrations are the Jev decision API, reading one Jira issue for `run --jira` and the listener's
-Jira calls), no model benchmarking in the core
+integrations are the Jev decision API, reading one Jira issue for `run --jira`, the listener's
+Jira calls and, with `listener.slack`, Slack's Web API and Socket Mode, MVP.md §51.19), no model benchmarking in the core
 (it lives in `bench/`, outside it, and never selects models) and no automatic
 model selection/routing/fallback, no parallel or multi-agent workflows (the two exceptions: a
 story's ready tasks run at once, each its own run with its own sequential workflow, MVP.md §48.6,
