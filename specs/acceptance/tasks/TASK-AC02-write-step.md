@@ -104,3 +104,8 @@ against the environment without the change.
   gofmt) passed in the run. The full `scripts/check.sh` (every package, `test/integration` and
   `test/docs` included) is the orchestrator's test step; the live check against PMC-1522 with
   sku-master and pim-qa (SPEC §10) is left to the operator.
+
+Run `b2bc6a9e-2e90-41d8-9d91-56504657b118` in orch: completed, 1 fix iteration, tests passed, review pass.
+Branch `story/acceptance/AC02` on `story/acceptance/AC01` @ ac2f40d, commit ecd4be8.
+Cost $14.84. Implementation summary: Keep the service out of the acceptance write run and test its step.
+Conflicts with spec/acceptance: none.

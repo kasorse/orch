@@ -94,3 +94,8 @@ verdict.
   the service's task file with the diff and without it in the description), `TestPrompts_AcceptanceDiff`
   in `internal/action`, `TestPhaseChecking` in `internal/listener`, `TestDiffNamesAndDiffCommits` in
   `internal/repository`. The full `scripts/check.sh` is the orchestrator's test step.
+
+Run `b0913c66-569b-4852-b411-19d59bc900a5` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/acceptance/AC03` on `story/acceptance/AC02` @ ecd4be8, commit 4d6f800.
+Cost $10.82. Implementation summary: Give the service run the tests' diff and check them after the pipeline.
+Conflicts with spec/acceptance: none.

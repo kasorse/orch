@@ -52,3 +52,8 @@ Read `specs/acceptance/SPEC.md` first. This task: The cycle of SPEC's PMC-1522 e
 - Gates: the run's test step is `scripts/check-changed.sh` with the scenarios passing; the full
   `scripts/check.sh` (`go vet`, the sharded integration run), the live check (SPEC §10) and
   `graphify update .` are left to the operator, so the task stays unticked in the README.
+
+Run `537879d7-613a-4dae-9ffe-52fb621feecf` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/acceptance/AC05` on `story/acceptance/AC04` @ fb58f44, commit 94cba80.
+Cost $7.98. Implementation summary: Add acceptance integration scenarios and complete docs.
+Conflicts with spec/acceptance: none.

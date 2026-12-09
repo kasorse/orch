@@ -130,3 +130,8 @@ request.
 - Gates: the test step of these runs is `scripts/check-changed.sh` (`go test ./...`); `go vet`,
   `gofmt -l` and the sharded integration run of the full `scripts/check.sh` are left to the operator,
   with the live check (SPEC §10) and `graphify update .` (CLAUDE.md), which a run cannot make.
+
+Run `6b9a3fc5-95f6-4b0e-b454-6ec9240ef259` in orch: completed, 2 fix iterations, tests passed, review pass.
+Branch `story/acceptance/AC04` on `story/acceptance/AC03` @ 4d6f800, commit fb58f44.
+Cost $21.73. Implementation summary: Add the acceptance fix run, restart, retry and ai-restart update.
+Conflicts with spec/acceptance: none.
