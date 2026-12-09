@@ -7200,9 +7200,9 @@ A message in Slack becomes a run of the listener: one `orchestrator jira listen`
 tickets from Jira and messages from Slack, with the same slots, checkouts and state. This section
 grows with the tasks of `specs/slack-listener`; so far it has the configuration and the client
 (SL01), the pure parts in `internal/listener`: the message, the entry and the texts (SL02), what
-the run needs: the Slack source, Run anyway and a plan without a question (SL03), and the listener
-taking Slack tasks with `mode: auto`: the loop, the slots, the thread and the restart (SL04).
-`mode: approve` is refused at start until SL05 builds the plan with Run and Cancel.
+the run needs: the Slack source, Run anyway and a plan without a question (SL03), the listener
+taking Slack tasks with `mode: auto`: the loop, the slots, the thread and the restart (SL04), and
+`mode: approve`: the plan posted with Run and Cancel, the click, the expiry (SL05).
 
 **Configuration** (SPEC §1). Slack is turned on by the section, like every listener feature, not
 by a flag:
@@ -7343,8 +7343,8 @@ thread of a task (SL06 reads those). Otherwise `ParseSlack` reads it (a refusal 
 why), a ticket the Jira flow has in progress is refused ("the listener is running PROJ-1 from
 Jira"), and under `r.mu` the entry is added `queued` with `queued_at` and saved; the message gets
 `:eyes:`, a reply "Queued for *billing*, 1 ahead." when it has to wait (a run of its service in
-progress, a task of it queued before, or no slot free), and the loop is woken (`r.wake`). With `mode:
-auto` no button is posted, so a click is a log line.
+progress, a task of it queued before, or no slot free), and the loop is woken (`r.wake`). A click
+from someone in `users` goes to the approval below; with `mode: auto` no button is posted.
 
 **The loop and the slots** (SPEC §4). `serve` calls `slackPass` before each `poll`: the queued Slack
 tasks in `queued_at` order (then by key) take the free slots, at most one run per service, with the
@@ -7362,8 +7362,8 @@ the message as the operator's notes (`jira.Render`); its labels and components n
 project when the message did not. Then `checkout.prepare(service, project)` (the project from
 `slack.services`, else the ticket's, else the allowed group's default), `configFor`, the task file
 `tasks/slack-<channel>-<ts>.<attempt>.json` (validated as the run takes it), the entry `running` with
-`started_at` and `attempts` saved, and `runTask` with the task as a value, `--mode auto`, in this
-process: with one slot its output goes to the listener's stderr, with more to
+`started_at` and `attempts` saved, and `runTask` with the task as a value, `--mode auto` (`--mode
+plan` with `mode: approve`, below), in this process: with one slot its output goes to the listener's stderr, with more to
 `logs/slack-<channel>-<ts>.<attempt>.log`. A panic in the run is the task's `failed` (`internal
 error: …`), never the listener's end. What goes wrong before the run maps as for a ticket: a
 checkout refused or a service the ticket does not name ends the task `blocked` or `failed` with one
@@ -7387,12 +7387,45 @@ never posted twice: an intent without a ts stays (a 429 alone clears it, since S
 processing). A merge request opened from Slack is not watched (A4): neither `listener.pipeline` nor
 `listener.review` takes it.
 
+**Approve** (SPEC §6, `internal/app/listen_slack_approve.go`; feat/slackbridge's `approve.go`, its
+in-memory `pending` map replaced by the entry's phases). With `mode: approve` every new run of a task
+is a plan: `processSlack` calls `runTask` with `--mode plan` and the approval given in advance (no
+question on stdin), clears an earlier `approved_by` (an approval is of one plan), and the run stops
+after its decision, `pending` and resumable, freeing the slot. `planSlack` saves the entry `planned`
+with the run and `expires_at = now + listener.slack.expire`, then posts `SlackPlanText` (the workflow,
+the complexity, each stage's probability and threshold from `decision.json`, the decision's cost, the
+run and until when it waits) in the thread with Run and Cancel, whose value is the entry's key, and
+records the message's ts as `prompt.ts`. A plan whose post failed has no buttons and waits for its
+expiry; it is never posted twice. A click, in the Socket Mode goroutine (`onSlackAction`, never a
+run):
+
+- **Run** by someone in `users`, on the plan's buttons of a `planned` entry: under `r.mu` the entry
+  becomes `queued` with `approved_by` and `queued_at`, is saved, the message is updated ("Approved by
+  @u; the run goes on.") and the loop woken. `slackPass` then takes it like any queued task, and
+  `processSlack` resumes that run (`resumeRun --mode auto`) in a slot, after `checkout.prepare`: the
+  progress message, the outcome and the reaction follow as in `mode: auto`.
+- **Cancel**: the entry ends `finished`, `cancelled` (reason "cancelled by U…"), the message says
+  "Cancelled by @u."; the plan's run stays `pending` and is never resumed.
+- **A second click**, or a click on a task already approved, cancelled, expired or finished, starts
+  nothing: the clicked message is updated to say so (`SlackClickRefused`: "This task is finished:
+  done.", "This task was cancelled.", "This task expired: …"). A click from anyone else is a log line
+  and changes nothing. Run anyway (`orch_force`) is SL06's and a log line until then.
+- **The expiry**: at each turn of the loop (before `slackPass`) `expireSlack` ends every `planned` and
+  `needs_input` entry past its `expires_at` `finished`, `expired`, saves, then replaces its buttons by
+  `SlackExpired`. Nothing is resumed.
+
+Only Run resumes a planned run: a run nobody approved is never continued (`previousSlackRun` returns
+none, and the next turn plans again), and a resume always follows an approval of that run.
+
 **The restart** (SPEC §8). After the tickets, the recovery walks `State.Slack`: a `running` task goes
 on in a slot of its own (waiting for one, one per service), the way a ticket's does: its run, the
 recorded one or the newest run of this message created since `started_at`, is resumed when it did
 not end or the stop cut it off (the same progress message edited), its outcome posted when it ended,
-and the task queued again when its run never began. A `queued` task stays queued for `slackPass`;
-`planned` and `needs_input` wait for their expiry (SL05, SL06). Without `listener.slack` the Slack
+and the task queued again when its run never began. With `mode: approve` a running task nobody
+approved is never resumed: a plan that stopped after its decision is posted (`planSlack`), one cut
+off before it is queued to plan again, and any other ending is its outcome. A `queued` task stays
+queued for `slackPass`; `planned` and `needs_input` wait for a click, a reply or their expiry: the
+buttons outlive a restart, since the entry is in the state. Without `listener.slack` the Slack
 entries wait in the state untouched. A message sent while the listener was down is not read (A8).
 
 **The status and the retention.** `heartbeat.json` and `Options.OnStatus` (`Status.Slack`) count the

@@ -313,13 +313,22 @@ listener:
     bot_token_env: SLACK_BOT_TOKEN
     app_token_env: SLACK_APP_TOKEN
     users: [U0123456789]       # who may start a run; anyone else gets one reply
-    mode: auto                 # a message runs at once
+    mode: auto                 # a message runs at once; approve: its plan waits for Run
     channels:
       C0123456789: billing     # this channel's messages go to billing
 ```
 
-`mode: approve` (the plan posted with Run and Cancel) is not built yet: the listener refuses it at
-start. A message names its service with a leading `billing: …`, else the channel's, else through the
+With `mode: approve` a message first gets a plan: the run decides its workflow and stops, and the
+thread gets the plan (the workflow, the complexity, each stage's probability and threshold, the
+decision's cost, the run ID) with **Run** and **Cancel**. Run, pressed by anyone in `users`, resumes
+that run in the service's slot as `mode: auto` would have run it, and the plan's message says who
+approved it; Cancel ends the task. A second click, or one on a task already decided, expired or
+finished, starts nothing and the message says so; a click from anyone else does nothing. A plan
+nobody decides within `expire` (24h by default) ends `expired` and loses its buttons. A planned task
+outlives a restart: its buttons still work. Only Run starts the planned run; the plan was fixed on
+the checkout as it was then, so a long wait resumes on an older base.
+
+A message names its service with a leading `billing: …`, else the channel's, else through the
 ticket it names (`PAY-12`, or a link to this listener's Jira), whose text the run then takes with the
 message as your notes; the listener only reads that ticket, and refuses one the Jira flow has in
 progress. A Slack task and a ticket of one service never run at once: the message waits for the

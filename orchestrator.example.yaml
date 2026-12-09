@@ -399,8 +399,8 @@ security:
 #     bot_token_env: SLACK_BOT_TOKEN   # xoxb-…, the Web API; env only, a literal bot_token is refused
 #     app_token_env: SLACK_APP_TOKEN   # xapp-…, Socket Mode (connections:write); a literal app_token is refused
 #     users: [U0123456789]         # required, 1..200 user IDs: who may start a run and press a button
-#     mode: auto                   # required: auto (a message runs at once) or approve (the plan, then Run or
-#                                  # Cancel; jira listen refuses approve until specs/slack-listener SL05)
+#     mode: auto                   # required: auto (a message runs at once) or approve (the plan is posted
+#                                  # with Run and Cancel; only Run resumes it)
 #     channels:                    # optional: a channel's messages go to this service
 #       C0123456789: web
 #     services:                    # optional: a service not cloned yet, and its project under gitlab.allowed_groups

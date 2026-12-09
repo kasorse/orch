@@ -119,9 +119,6 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	if cfg.Listener == nil || cfg.GitLab == nil || cfg.Jira == nil {
 		return &apperr.ConfigError{Msg: fmt.Sprintf("jira listen needs the listener, gitlab and jira sections in %s", opts.configPath)}
 	}
-	if err := checkSlackMode(cfg.Listener.Slack); err != nil {
-		return err
-	}
 	wd, err := filepath.Abs(dir)
 	if err != nil {
 		return fmt.Errorf("cannot resolve the working directory %s: %w", dir, err)
@@ -855,7 +852,9 @@ func (r *listenRunner) serve() error {
 			return err
 		}
 		// The queued Slack tasks take the free slots first, in the order they came (SPEC §4 of
-		// specs/slack-listener); the poll's tickets take what is left.
+		// specs/slack-listener); the poll's tickets take what is left. A plan or a question nobody
+		// answered in time ends first (§6.4): it never runs.
+		r.expireSlack()
 		r.slackPass()
 		err := r.poll()
 		if !isFatalListen(err) {

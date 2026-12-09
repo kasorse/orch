@@ -178,8 +178,8 @@ security:
   second source of tasks (MVP.md §51.19): `bot_token_env` and `app_token_env` name the variables
   holding the bot token (`xoxb-…`) and the app-level token (`xapp-…`, Socket Mode), env only (a
   literal `bot_token` or `app_token` is refused); `users` (required, 1..200 user IDs) may start a
-  run and press a button; `mode` (required, no default) is `auto` or `approve` (`jira listen`
-  refuses `approve` until it is built, specs/slack-listener SL05); `channels` maps a
+  run and press a button; `mode` (required, no default) is `auto` (a message runs at once) or
+  `approve` (the plan is posted with Run and Cancel, and only Run resumes it); `channels` maps a
   channel ID to a service, `services` a service not cloned yet to its project under
   `gitlab.allowed_groups`; `expire` (1h..7d, default 24h) is how long a plan or a question waits.
   The two variables are checked by `jira listen` and `doctor`, never reach a run's processes, and

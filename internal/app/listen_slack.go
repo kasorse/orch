@@ -23,7 +23,7 @@ import (
 )
 
 // Slack as the listener's second source of tasks (specs/slack-listener/SPEC.md §3.3, §4, §5, §8, §9;
-// MVP.md §51.19), mode auto. The Socket Mode goroutine hands each event to onSlack, which only
+// MVP.md §51.19). The Socket Mode goroutine hands each event to onSlack, which only
 // records a queued entry, saves the state and wakes the loop; the loop's slackPass, before each poll,
 // starts the queued tasks in the same slots as the tickets (at most one run per service, so a Slack
 // task and a ticket of one service never run at once); processSlack, in the slot's goroutine, makes
@@ -31,6 +31,12 @@ import (
 // thread gets Go's texts only: a reaction, the progress message (the same writer as a ticket's
 // progress comment, with Slack as its sink) and the outcome message, its intent saved first and
 // never posted twice. The run never learns of Slack: the task file holds the message's IDs.
+//
+// With mode approve (SPEC §6, listen_slack_approve.go) every new run is a plan: runTask with ModePlan
+// and the approval given by the caller, which stops after the decision, resumable, and frees the slot.
+// The plan is posted with Run and Cancel and the entry waits planned; only Run queues it again, and
+// the loop then resumes that run, --mode auto, in a slot. Cancel, the expiry and a second click never
+// start a run.
 
 // slackRunPrefix starts the slot key of a Slack task: "slack:<channel>/<ts>". A ticket's key never
 // starts with it, so the two share r.runs, and a ticket waiting for its service names the task.
@@ -98,15 +104,6 @@ func checkSlackNetwork(ctx context.Context, cfg config.Config) (checkOutcome, er
 		cfg.Listener.Slack.BotTokenEnv, id.User, id.UserID, id.Team, id.TeamID)}, nil
 }
 
-// checkSlackMode refuses what this listener does not do yet: mode approve is SL05's.
-func checkSlackMode(s *config.ListenerSlack) error {
-	if s == nil || s.Mode == config.SlackModeAuto {
-		return nil
-	}
-	return &apperr.ConfigError{Msg: fmt.Sprintf("listener.slack.mode %q: this listener runs Slack tasks with mode: auto only; "+
-		"approve (the plan with Run and Cancel) is not built yet (specs/slack-listener SL05)", s.Mode)}
-}
-
 // startSlack starts the Socket Mode goroutine (SPEC §4). It returns at once; waitSlack waits for the
 // goroutine's end, after the context was cancelled. Slack refusing a token stops the listener with
 // exit 2 (SPEC §9); any other failure is the client's log line and reconnection.
@@ -163,7 +160,8 @@ func (r *listenRunner) slackAllowed(user string) bool {
 
 // onSlack is the handler of the Socket Mode goroutine, one event at a time (SPEC §4): it never starts
 // a run. A message from a user in listener.slack.users becomes a queued entry and wakes the loop;
-// anyone else's gets one reply and a log line. mode auto posts no button, so an action is nobody's.
+// anyone else's gets one reply and a log line. A click by such a user decides a plan (onSlackAction);
+// anyone else's does nothing.
 func (r *listenRunner) onSlack(ev slack.Event) {
 	if r.halted() {
 		return
@@ -177,7 +175,7 @@ func (r *listenRunner) onSlack(ev slack.Event) {
 			r.logf("slack: a click by %s, who is not in listener.slack.users, is ignored", ev.User)
 			return
 		}
-		r.logf("slack: a click on %s in %s is ignored: mode auto posts no button", ev.ActionID, ev.Channel)
+		r.onSlackAction(ev)
 		return
 	}
 	if ev.Kind == slack.EventMessage {
@@ -418,7 +416,11 @@ func (r *listenRunner) processSlack(key string) error {
 		}); err != nil {
 			return err
 		}
-		r.logf("%s: resuming its earlier run %s", runKey, run.ID)
+		if e.ApprovedBy != "" && slackPlanWaits(run) {
+			r.logf("%s: resuming its plan %s, approved by %s", runKey, run.ID, e.ApprovedBy)
+		} else {
+			r.logf("%s: resuming its earlier run %s", runKey, run.ID)
+		}
 		return r.resumeSlack(key, res.Dir, configPath, run.ID)
 	}
 
@@ -438,9 +440,19 @@ func (r *listenRunner) processSlack(key string) error {
 	if r.stopping() {
 		return nil
 	}
+	// With mode approve every new run is a plan, approved in advance by this caller (no question on
+	// stdin): it stops after the decision, and only Run in the thread lets it go on (SPEC §6). An
+	// approval given to an earlier run is not this one's.
+	mode, what := domain.ModeAuto, "running"
+	if r.slackApprove() {
+		mode, what = domain.ModePlan, "planning"
+	}
 	if err := r.updateSlack(key, func(e *listener.SlackEntry) {
 		e.Phase, e.StartedAt, e.Attempts, e.Interrupted = listener.SlackRunning, r.now().UTC(), attempt, false
 		e.RunID, e.RunDir = "", ""
+		if mode == domain.ModePlan {
+			e.ApprovedBy = ""
+		}
 	}); err != nil {
 		return err
 	}
@@ -449,9 +461,9 @@ func (r *listenRunner) processSlack(key string) error {
 	r.mu.Unlock()
 	out, logPath, closeLog := r.runLog(slackFileName(e.Channel, e.TS), attempt)
 	defer closeLog()
-	r.logf("%s running in %s%s", runKey, service, logSuffix(logPath))
+	r.logf("%s %s in %s%s", runKey, what, service, logSuffix(logPath))
 	return r.executeSlack(key, res.Dir, func(ctx context.Context) error {
-		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, nil, false, "", domain.ModeAuto,
+		return runTask(ctx, res.Dir, configPath, "", "", "", &task, nil, nil, false, "", mode,
 			r.claudeAuth, r.codexAuth, false, strings.NewReader(""), plainWriter{out}, out)
 	})
 }
@@ -486,10 +498,11 @@ func (r *listenRunner) writeSlackTask(e listener.SlackEntry, ticket *domain.Tick
 }
 
 // previousSlackRun is the earlier run of the task that a new turn continues instead of starting
-// another: one the infrastructure stopped (a provider failure), with its worktree and steps. Not one
-// that needs input or opened its merge request.
+// another: the plan Run approved (SPEC §6), or one the infrastructure stopped (a provider failure),
+// with its worktree and steps. Not one that needs input or opened its merge request, and with mode
+// approve never one nobody approved: that task plans again.
 func (r *listenRunner) previousSlackRun(key, dir string, e listener.SlackEntry) *domain.Run {
-	if !listener.ValidRunID(e.RunID) {
+	if !listener.ValidRunID(e.RunID) || (r.slackApprove() && e.ApprovedBy == "") {
 		return nil
 	}
 	run, err := persistence.NewStore(filepath.Join(dir, runsBaseDir)).LoadRun(e.RunID)
@@ -497,7 +510,11 @@ func (r *listenRunner) previousSlackRun(key, dir string, e listener.SlackEntry) 
 		r.logf("%s: cannot read its earlier run %s, a new run starts: %s", slackRunKey(key), e.RunID, firstLineOf(err.Error()))
 		return nil
 	}
-	if !slackRunOf(run, e) || (run.Status != domain.RunStopped && run.Status != domain.RunFailed) {
+	if !slackRunOf(run, e) {
+		return nil
+	}
+	approvedPlan := e.ApprovedBy != "" && slackPlanWaits(run)
+	if !approvedPlan && run.Status != domain.RunStopped && run.Status != domain.RunFailed {
 		return nil
 	}
 	if run.FailureReason == domain.FailureTaskNeedsInput || (run.MR != nil && run.MR.State == domain.MRCreated) {
@@ -572,6 +589,10 @@ func (r *listenRunner) afterSlackRun(key, dir string, res runResult) error {
 		}
 		r.logf("%s: the run was interrupted; it is resumed when the listener starts again", runKey)
 		return nil
+	}
+	if code == listener.ExitOK && e.ApprovedBy == "" && run != nil && run.Mode == domain.ModePlan && slackPlanWaits(run) {
+		// The plan of mode approve stopped after its decision: posted with Run and Cancel (SPEC §6).
+		return r.planSlack(key, dir, run)
 	}
 	reason := firstNonEmpty(line.FailureReason)
 	if reason == "" && run != nil {
@@ -890,6 +911,20 @@ func (r *listenRunner) recoverSlackRunning(key string) error {
 	line := runResult{RunID: run.ID, Status: string(run.Status), ExitCode: code, FailureReason: run.FailureReason, FailureKind: kind}
 	resumable := run.Status == domain.RunPending || run.Status == domain.RunRunning || code == listener.ExitCancelled ||
 		(e.Interrupted && run.Status != domain.RunCompleted && run.FailureReason != domain.FailureTaskNeedsInput)
+	if r.slackApprove() && e.ApprovedBy == "" {
+		// Nobody approved this run (SPEC §6, §8): it is never resumed. A plan that stopped after its
+		// decision is posted; one cut off before it plans again; any other ending is its outcome.
+		switch {
+		case slackPlanWaits(run):
+			return r.planSlack(key, dir, run)
+		case resumable:
+			r.logf("%s: its plan %s was cut off before its decision; it plans again", runKey, run.ID)
+			return r.updateSlack(key, func(e *listener.SlackEntry) {
+				e.Phase, e.QueuedAt, e.Interrupted = listener.SlackQueued, r.now().UTC(), false
+			})
+		}
+		return r.afterSlackRun(key, dir, line)
+	}
 	if !resumable {
 		return r.afterSlackRun(key, dir, line)
 	}

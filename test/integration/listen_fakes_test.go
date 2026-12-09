@@ -544,6 +544,8 @@ type listenOptions struct {
 	// slack sets listener.slack, mode auto, with the channel listenSlackChannel going to billing
 	// (specs/slack-listener); the test points the listener at its fake Slack (listen_slack_test.go).
 	slack bool
+	// slackMode is listener.slack.mode, auto when empty.
+	slackMode string
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -593,14 +595,18 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 		blockers += "\n  progress: true"
 	}
 	if o.slack {
+		mode := o.slackMode
+		if mode == "" {
+			mode = "auto"
+		}
 		blockers += fmt.Sprintf(`
   slack:
     bot_token_env: SLACK_BOT_TOKEN
     app_token_env: SLACK_APP_TOKEN
     users: [%s]
-    mode: auto
+    mode: %s
     channels:
-      %s: billing`, listenSlackUser, listenSlackChannel)
+      %s: billing`, listenSlackUser, mode, listenSlackChannel)
 	}
 	if len(o.labelStages) > 0 {
 		blockers += "\n  labels:\n    stages:"

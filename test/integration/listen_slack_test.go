@@ -55,7 +55,14 @@ type slackStateItem struct {
 	Outcome  string `json:"outcome"`
 	RunID    string `json:"run_id"`
 	Attempts int    `json:"attempts"`
-	Progress struct {
+	// ApprovedBy, Prompt and ExpiresAt are a plan's, with mode approve.
+	ApprovedBy string `json:"approved_by"`
+	Prompt     *struct {
+		TS string `json:"ts"`
+	} `json:"prompt"`
+	ExpiresAt string `json:"expires_at"`
+	Reason    string `json:"reason"`
+	Progress  struct {
 		TS     string `json:"ts"`
 		Intent bool   `json:"intent"`
 	} `json:"progress"`

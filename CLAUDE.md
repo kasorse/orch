@@ -78,8 +78,9 @@ with `SlackEscape`; and the run's side: `task.source` kind `slack`, the task fil
 `clarify_override` (Run anyway: `task.clarification.status: overridden`, MVP.md §49.6), and the
 listener's plan approved in advance (`tailOptions.approved`); and the listener taking Slack tasks
 with `mode: auto`, `internal/app/listen_slack.go`: the Socket Mode handler, `slackPass` before
-`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart;
-`mode: approve` is refused at start until SL05).
+`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart; and
+`mode: approve`, `internal/app/listen_slack_approve.go`: the plan run, the plan posted with Run and
+Cancel, the click, the expiry).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -579,7 +580,13 @@ fallback: stacked on the same-repository task it
   outcome, its intent saved before the post and never posted twice; a failed Slack call is a log
   line, and Slack refusing a token stops the listener with exit 2. The restart resumes a `running`
   Slack task as a ticket's and leaves a `queued` one queued. No process of a run gets a Slack
-  variable, and the run never calls Slack.
+  variable, and the run never calls Slack. With `mode: approve` every new run is a plan (`--mode
+  plan`, the approval given by the caller), the entry waits `planned` with the plan's Run and Cancel,
+  and **only Run resumes a planned run**: a click by a user of `users` on the plan's buttons queues
+  the entry with `approved_by` (the handler never starts a run; `slackPass` resumes it `--mode
+  auto`); Cancel, the expiry (`expireSlack`, each turn of the loop), a second click and a click by
+  anyone else never start one, and a run nobody approved is never resumed, on a turn or on restart
+  (it plans again).
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
