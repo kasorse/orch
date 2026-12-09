@@ -305,10 +305,13 @@ func (e Entry) InDoubt() (tasks []string, links []Link) {
 	return tasks, links
 }
 
-// State is state.json: per ticket key, the Entry.
+// State is state.json: per ticket key, the Entry, and with listener.slack, per message that
+// started a task, the SlackEntry (specs/slack-listener/SPEC.md §3.2). A state without Slack tasks
+// has no "slack" key, as before.
 type State struct {
-	V       int              `json:"v"`
-	Tickets map[string]Entry `json:"tickets"`
+	V       int                   `json:"v"`
+	Tickets map[string]Entry      `json:"tickets"`
+	Slack   map[string]SlackEntry `json:"slack,omitempty"`
 }
 
 // NewState is an empty state.
@@ -403,7 +406,7 @@ func (s State) Validate() error {
 			return fmt.Errorf("%s: plan_dir %q is not plans/%s.<n>", key, e.PlanDir, key)
 		}
 	}
-	return nil
+	return s.validateSlack()
 }
 
 func (e Entry) validate() error {

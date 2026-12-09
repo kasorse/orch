@@ -7180,7 +7180,8 @@ them is not caught (§41.8).
 A message in Slack becomes a run of the listener: one `orchestrator jira listen` process takes
 tickets from Jira and messages from Slack, with the same slots, checkouts and state. This section
 grows with the tasks of `specs/slack-listener`; so far it has the configuration and the client
-(SL01). Nothing starts the client yet: with `listener.slack` the listener still polls Jira only.
+(SL01) and the pure parts in `internal/listener`: the message, the entry and the texts (SL02).
+Nothing starts the client yet: with `listener.slack` the listener still polls Jira only.
 
 **Configuration** (SPEC §1). Slack is turned on by the section, like every listener feature, not
 by a flag:
@@ -7229,6 +7230,55 @@ it), `rate` for a 429, `other` for the rest; the tokens are redacted from every 
 A call is never repeated once it may have reached Slack; a 429, answered before the call is
 processed, is retried after its `Retry-After` (at most 3 times, the wait capped at a minute). Any
 other Socket Mode failure is a log line and a reconnection (1s doubling to a minute).
+
+**The message** (SPEC §3.1). `listener.ParseSlack(text, channel, cfg)` (feat/slackbridge's
+`parse.go`, moved) removes the bot's mention, turns Slack's `<url|label>` and `<url>` into the URL,
+undoes Slack's escaping (`&lt;` `&gt;` `&amp;`, one pass), then reads:
+
+- **the service**: a leading `<service>:` naming a known service (a directory under
+  `services_dir` or a key of `slack.services`, compared folded, the known spelling kept), else the
+  channel's (`slack.channels`), else none, and the ticket's labels will name it;
+- **the ticket**: the first issue key or `/browse/` link, whichever comes first. The link is checked
+  by the function the caller passes (`jira.ParseRef` against `jira.base_url`, which the pure package
+  cannot import): a link to another instance is refused, never read as the same key on ours;
+- **the text**: the rest, empty when it is only the ticket's reference.
+
+It refuses an empty text with no ticket (`ErrSlackEmpty`), no service and no ticket
+(`ErrSlackNoService`, whose reply lists the known services), a refused link
+(`ErrSlackForeignTicket`) and a text over 16 KiB (`ErrSlackTooLong`). Who wrote the message, and
+whether they are in `users`, is the caller's.
+
+**The entry** (SPEC §3.2). `state.json` gains `slack`, a map keyed by `<channel>/<ts>` of the
+message that started the task (`listener.SlackKey`), absent when there are none, so an older state
+loads and is written back unchanged. A `SlackEntry` holds `channel`, `ts`, `user`, `text` (at most
+16 KiB, with the answers), `ticket`, `service`, `project`, `phase`, `attempts`, `rounds` (at most
+3), `run_id` and `run_dir` (derived, checked as a ticket's), `progress {ts, intent}`,
+`prompt {ts}`, `override`, `approved_by`, `writes.outcome {ts, intent}`, `outcome`, `reason`,
+`queued_at`, `expires_at` and `finished_at`. A message's intent is saved before its post and never
+posted again once it may exist. The phases are `queued` → `running` → `finished`, with `planned`
+and `needs_input` between a run and the next queue, and `running` → `queued` for a run to start
+again; nothing leaves `finished`. The outcomes are a ticket's (`done`, `blocked`, `failed`, `retry`,
+`none`) and `cancelled` and `expired`. `State.AddSlack` refuses a key already in the state (Slack
+delivers an event again when its acknowledgement was late), `SetSlack` refuses an illegal phase
+change. On load every entry is validated (the IDs' shapes, a running task's service, a planned or
+needs_input task's run and `expires_at`, a queued task's `queued_at`), at most 1000 of them.
+
+**The texts** (SPEC §5.1). Every text a thread shows is Go's, in `internal/listener/slack_text.go`
+and golden-tested: `SlackQueuedText` ("Queued for *web*, 2 ahead."), `SlackProgressBody` and
+`SlackProgressEnded` (`ProgressBody`'s lines in Slack's form), `SlackOutcome` for each row of
+`Decide` (the result's word, the merge request's link or why there is none, the review verdict, the
+answer of a run without `implement`, the failure, the cost and the run), `SlackReaction`
+(`white_check_mark`, `warning` for exit 6, `x`; `eyes` when queued), `SlackPlanText` (the workflow,
+the complexity, each stage's probability and threshold, the decision's cost, the run, until when it
+waits), `SlackQuestions` (the open points and the assumptions, and how many answers are left),
+`SlackWithAnswer` (a reply added under `Answer in the thread:`), the updates of the buttons
+(approved, cancelled, Run anyway, expired, a click on a task already decided) and the refusals.
+Each value from a person, a ticket or a model goes through `listener.SlackEscape` (`&` `<` `>`), so
+it can neither mention `@channel` nor make a link (a test feeds `<!channel>` and `<http://x|y>`
+through every text); a code value is in backticks with its own backticks removed; a user is
+mentioned only by a valid ID and a link made only of an http(s) URL with nothing that could close
+or relabel it. The answer, redacted by the caller (`secretscan.Redact`), is escaped line by line and
+cut at 3000 bytes, never inside an escape, with a line naming the run.
 
 ---
 

@@ -72,8 +72,9 @@ the listener's progress comment (`listener.progress`: one comment on the ticket,
 run goes) and the label that picks a ticket's stages (`listener.labels.stages`, `listener.Stages`):
 MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
 Slack as the listener's second source of tasks (`listener.slack`, the client `internal/slack`):
-MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the configuration and the
-client: nothing starts it yet).
+MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the configuration, the
+client and the pure parts in `internal/listener`: `ParseSlack`, `SlackEntry` and the texts, escaped
+with `SlackEscape`; nothing starts the client yet).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -714,7 +715,8 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`),
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`; with Slack tasks also
+`slack`, keyed by `<channel>/<ts>`: a `listener.SlackEntry` per message, absent in an older state, §51.19),
 `lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
 `stages` when a label of `listener.labels.stages` chose them: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a

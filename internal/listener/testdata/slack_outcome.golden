@@ -1,0 +1,47 @@
+*Done*: merge request <https://gitlab.example.com/g/web/-/merge_requests/7>.
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Done*: the answer (run `3b3001ed-2068-4e11-b487-665ab316098e`, stages: investigation):
+The login uses OAuth.
+See auth.go &amp; session.go.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: tests failed after 3 fixes
+Last failure: go test ./...
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+The task is not clear enough to start. Open points:
+1. Which browsers?
+Assumed, confirm or correct:
+1. Keep the API? Assumed: yes
+Answer in this thread (answer 1 of 3), or press Run anyway to run it with the assumptions.
+Run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: tests failed after 3 fixes
+Last failure: go test ./...
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: tests failed after 3 fixes
+Last failure: go test ./...
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Not finished*: the run stopped on a provider failure; it is tried again later.
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Interrupted*: the run was cut off; it is resumed when the listener starts again.
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run ended with an error: tests failed after 3 fixes
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Not finished*: a credential was refused; the listener stops, and the run is resumed when it starts again.
+Review: pass.
+Cost $1.23, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
