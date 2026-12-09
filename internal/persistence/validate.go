@@ -375,6 +375,20 @@ func validateTaskSource(src domain.TaskSource) error {
 			return fmt.Errorf("acceptance_write.instructions is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceInstructions)
 		}
 	}
+	if a := src.AcceptanceTests; a != nil {
+		// specs/acceptance/SPEC.md §2.2: only the listener's ticket run gets the tests' diff, and the
+		// write run never does.
+		switch {
+		case src.Kind != domain.TaskSourceJira || !src.Listener || src.AcceptanceWrite != nil:
+			return fmt.Errorf("acceptance_tests is only set on a listener's Jira task that does not write them")
+		case a.Project == "" || len(a.Project) > 255 || strings.ContainsFunc(a.Project, func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return fmt.Errorf("acceptance_tests.project %q is not a project path", a.Project)
+		case !domain.ValidBranchName(a.Branch):
+			return fmt.Errorf("acceptance_tests.branch %q is not a branch name", a.Branch)
+		case len(a.Diff) > domain.MaxAcceptanceDiff || !utf8.ValidString(a.Diff) || strings.ContainsRune(a.Diff, 0):
+			return fmt.Errorf("acceptance_tests.diff is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceDiff)
+		}
+	}
 	switch src.Kind {
 	case domain.TaskSourceJira:
 		return validateJiraSource(src)

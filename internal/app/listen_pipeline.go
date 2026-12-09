@@ -186,6 +186,14 @@ func (r *listenRunner) watchOne(key string) error {
 		}
 		return nil
 	case listener.PipelineGreen:
+		if a := e.Acceptance; a != nil && a.Phase == listener.AcceptanceChecking && !reviewed(e) {
+			if e.Outcome != "" {
+				// A check decided before the listener stopped, and its writes begun: what is left.
+				return r.endWatch(key, e.Outcome, e.Reason, nil)
+			}
+			// The change is deployed: its acceptance tests are checked against it (specs/acceptance §2.3).
+			return r.startCheck(key, mr, note)
+		}
 		return r.endWatch(key, listener.ResultDone, note, nil)
 	case listener.PipelineReport:
 		return r.endWatch(key, listener.ResultFailed, note, nil)
@@ -326,6 +334,26 @@ func (r *listenRunner) endWatch(key string, result listener.Result, note string,
 	if reviewed(r.entryOf(key)) {
 		return r.endRoundWatch(key, result, note, jobs)
 	}
+	return r.endWatchWith(key, result, note, func(e listener.Entry, w listener.Watch, run *domain.Run) []string {
+		if result == listener.ResultDone {
+			body := r.mergeRequestBody(e.Service, run)
+			if line := listener.PipelineLine(w.Fixes, note); line != "" {
+				body = append(body, line)
+			}
+			return body
+		}
+		lines := make([]listener.JobLine, len(jobs))
+		for i, j := range jobs {
+			lines[i] = listener.JobLine{Job: j, URL: gitlab.JobURL(r.gitlabBase, w.Project, j.ID)}
+		}
+		return listener.PipelineRed(jira.Escape, r.mrLink(w), w.Fixes, note, lines)
+	})
+}
+
+// endWatchWith ends a watching (or checking) ticket with result: the outcome and its note in the
+// entry, then the comment body gives and the transition by write, which repeats neither. A done
+// ticket with listener.review goes on reviewing its merge request.
+func (r *listenRunner) endWatchWith(key string, result listener.Result, note string, body func(e listener.Entry, w listener.Watch, run *domain.Run) []string) error {
 	if err := r.update(key, func(e *listener.Entry) {
 		e.Outcome, e.Reason = result, note
 		if result == listener.ResultDone && r.lc.Review != nil && r.notes != nil {
@@ -344,25 +372,17 @@ func (r *listenRunner) endWatch(key string, result listener.Result, note string,
 		}
 	}
 	d := listener.Decision{Comment: listener.CommentMergeRequest, Transition: result}
-	var body []string
-	if result == listener.ResultDone {
-		body = r.mergeRequestBody(e.Service, run)
-		if line := listener.PipelineLine(w.Fixes, note); line != "" {
-			body = append(body, line)
-		}
-	} else {
+	if result != listener.ResultDone {
 		d.Comment = listener.CommentFailure
-		lines := make([]listener.JobLine, len(jobs))
-		for i, j := range jobs {
-			lines[i] = listener.JobLine{Job: j, URL: gitlab.JobURL(r.gitlabBase, w.Project, j.ID)}
-		}
-		body = listener.PipelineRed(jira.Escape, r.mrLink(w), w.Fixes, note, lines)
 	}
-	if err := r.write(key, d, &outcome{run: run, line: runResult{RunID: e.RunID}, body: body}); err != nil {
+	if err := r.write(key, d, &outcome{run: run, line: runResult{RunID: e.RunID}, body: body(e, w, run)}); err != nil {
 		return err
 	}
 	r.mu.Lock()
-	r.endedLocked(key)
+	// A ticket ended in a slot (a fix run's, a check's) is counted when it leaves the slot.
+	if _, inSlot := r.runs[key]; !inSlot {
+		r.endedLocked(key)
+	}
 	r.mu.Unlock()
 	return nil
 }

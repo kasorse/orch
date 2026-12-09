@@ -147,6 +147,7 @@ func (r *listenRunner) afterWriteRun(key, dir, configPath string, acc config.Acc
 			e.Acceptance = &listener.Acceptance{Project: acc.Project, Service: acc.TestsService(), Phase: listener.AcceptanceWriting}
 		}
 		e.Acceptance.Branch, e.Acceptance.SHA, e.Acceptance.MRIID, e.Acceptance.Tests = branch, sha, run.MR.IID, tests
+		e.Acceptance.Base = base
 	}); err != nil {
 		return true, err
 	}
@@ -327,15 +328,49 @@ func saveAcceptanceTests(dir, runID, project, branch, sha string, tests []string
 // of the tests' clone at sha, by Go. result is "" when the tests are red (exit 1), what is wanted;
 // blocked when they pass (exit 0); failed for anything else, with reason.
 func (r *listenRunner) redFirst(key, dir, configPath, runID, sha string, tests []string, acc config.AcceptanceConfig) (listener.Result, string) {
+	c := r.runCheckAt(key, "the red-first check", dir, configPath, runID+".acceptance", sha, acceptanceCheckEnv(tests, "", key), acc)
+	if c.ran {
+		store := persistence.NewStore(filepath.Join(dir, runsBaseDir))
+		// The output is untrusted, like a test's: redacted before it is stored, never in a comment (§7).
+		_ = store.AppendCallLog(runID, redFirstLog, "stdout", secretscan.Redact(c.result.Stdout))
+		_ = store.AppendCallLog(runID, redFirstLog, "stderr", secretscan.Redact(c.result.Stderr))
+	}
+	switch {
+	case c.cut:
+		return "", ""
+	case c.problem != "":
+		return listener.ResultFailed, "the red-first check " + c.problem
+	}
+	return redFirstOutcome(c.result.ExitCode, c.timedOut, acc.CheckTimeout)
+}
+
+// checkRun is what one run of acceptance.check.command came to.
+type checkRun struct {
+	result   domain.TestResult
+	timedOut bool
+	// ran is true once the command was started: its output is to be kept.
+	ran bool
+	// problem is why the check could not judge before any exit code, as Go words it after "the
+	// check " ("cannot run: …", "could not run its command"); "" when it ran to its end.
+	problem string
+	// cut is true when the listener's stop cut it off: nothing was decided.
+	cut bool
+}
+
+// runCheckAt runs acc.check.command by Go in a worktree of the tests' clone dir at sha, named name
+// beside the runs' worktrees, as test.command runs under the tests' configuration at configPath: its
+// test.env_pass and its test.sandbox (SPEC §1). env is what the command gets beside the test
+// environment; what names the check in the log.
+func (r *listenRunner) runCheckAt(key, what, dir, configPath, name, sha string, env []string, acc config.AcceptanceConfig) checkRun {
 	cfg, err := config.Load(configPath)
 	if err != nil {
-		return listener.ResultFailed, "the red-first check cannot run: the tests' configuration does not load"
+		return checkRun{problem: "cannot run: the tests' configuration does not load"}
 	}
 	repo := &repository.Repository{Dir: dir, Executor: r.osExec}
-	wt, cleanup, err := acceptanceWorktree(r.ctx, repo, runID, sha)
+	wt, cleanup, err := acceptanceWorktree(r.ctx, repo, name, sha)
 	if err != nil {
 		r.logf("%s: %s", key, firstLineOf(err.Error()))
-		return listener.ResultFailed, "the red-first check cannot run: its worktree of the tests cannot be made"
+		return checkRun{problem: "cannot run: its worktree of the tests cannot be made", cut: r.stopping()}
 	}
 	defer cleanup()
 	// What the check gets is what test.command gets in the tests' configuration (SPEC §1).
@@ -345,24 +380,21 @@ func (r *listenRunner) redFirst(key, dir, configPath, runID, sha string, tests [
 		wtRepo := &repository.Repository{Dir: wt, Executor: r.osExec}
 		sandbox, err := testSandbox(r.ctx, wtRepo, cfg.Test, []string{filepath.Join(wt, ".git")})
 		if err != nil {
-			return listener.ResultFailed, "the red-first check cannot run: its sandbox cannot be set up"
+			return checkRun{problem: "cannot run: its sandbox cannot be set up", cut: r.stopping()}
 		}
 		runner.Sandbox = sandbox
 	}
-	env := acceptanceCheckEnv(tests, "", key)
 	result, timedOut, runErr := runAcceptanceCheck(r.ctx, runner, acc.CheckCommand, wt, env, acc.CheckTimeout)
-	store := persistence.NewStore(filepath.Join(dir, runsBaseDir))
-	// The output is untrusted, like a test's: redacted before it is stored, never in a comment (§7).
-	_ = store.AppendCallLog(runID, redFirstLog, "stdout", secretscan.Redact(result.Stdout))
-	_ = store.AppendCallLog(runID, redFirstLog, "stderr", secretscan.Redact(result.Stderr))
+	c := checkRun{result: result, timedOut: timedOut, ran: true}
 	if runErr != nil && !timedOut {
 		if r.stopping() {
-			return "", ""
+			c.cut = true
+			return c
 		}
-		r.logf("%s: the red-first check did not run: %s", key, firstLineOf(runErr.Error()))
-		return listener.ResultFailed, "the red-first check could not run its command"
+		r.logf("%s: %s did not run: %s", key, what, firstLineOf(runErr.Error()))
+		c.problem = "could not run its command"
 	}
-	return redFirstOutcome(result.ExitCode, timedOut, acc.CheckTimeout)
+	return c
 }
 
 // redFirstOutcome is Go's table for the red-first check (SPEC §2.1): exit 1, red, goes on (""); exit

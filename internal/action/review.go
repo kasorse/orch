@@ -91,6 +91,7 @@ func (d *Dispatcher) executeReview(ctx context.Context, run *domain.Run) (workfl
 		DiffPartial:     diff.Count(repository.TreatFull) < len(diff.Files) || diff.Unlisted > 0,
 		AcceptanceWrite: run.Task.Source.AcceptanceWriteOf(),
 		AcceptanceTests: acceptanceTests,
+		AcceptanceDiff:  run.Task.Source.AcceptanceTestsOf(),
 	})
 
 	// The base model answers first, then each extra reviewer, one after another with the same

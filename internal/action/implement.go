@@ -69,6 +69,7 @@ func (d *Dispatcher) executeImplement(ctx context.Context, run *domain.Run) (wor
 		MediumIssues:           d.pendingMediumIssues,
 		MaxTestOutput:          d.Config.Limits.Prompt.TestOutputBytes(),
 		AcceptanceWrite:        run.Task.Source.AcceptanceWriteOf(),
+		AcceptanceDiff:         run.Task.Source.AcceptanceTestsOf(),
 	}
 
 	// Fail closed: without a guard nothing would stop a write that turns into execution

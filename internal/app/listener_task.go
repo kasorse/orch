@@ -23,7 +23,8 @@ import (
 
 const (
 	// maxListenerTaskFileBytes bounds the task file read: a description of 1 MiB, which JSON can
-	// spell in up to six times as many bytes, is cut off well before that.
+	// spell in up to six times as many bytes, is cut off well before that; the acceptance tests' diff
+	// (at most domain.MaxAcceptanceDiff) has room beside an ordinary ticket.
 	maxListenerTaskFileBytes = 2 << 20
 	// maxListenerDescriptionBytes bounds the rendered ticket in the task file.
 	maxListenerDescriptionBytes = 1 << 20
@@ -58,6 +59,12 @@ type listenerTask struct {
 	// (specs/acceptance/SPEC.md §2.1): its task gets the operator's instructions and Go's rule after
 	// the ticket (action.AcceptanceWriteRule), and its push opens a Draft merge request.
 	Acceptance *listenerAcceptance `json:"acceptance,omitempty"`
+	// AcceptanceTests is set on the service's run of a ticket whose acceptance tests were written
+	// first (specs/acceptance/SPEC.md §2.2): the tests' project, branch and diff against their base,
+	// read from the tests' clone, redacted and cut at its end to the service's limits.prompt. Its
+	// stages get it after the ticket as fenced data; the description, which the decision reads,
+	// does not hold it.
+	AcceptanceTests *domain.AcceptanceTests `json:"acceptance_tests,omitempty"`
 }
 
 // listenerAcceptance is a write run's part of the task file: acceptance.instructions of the
@@ -169,6 +176,18 @@ func parseListenerTask(data []byte) (listenerTask, error) {
 			return listenerTask{}, fmt.Errorf("the listener task: acceptance.instructions is not UTF-8 text of at most %d bytes", config.MaxAcceptanceInstructions)
 		}
 	}
+	if a := in.AcceptanceTests; a != nil {
+		switch {
+		case in.Acceptance != nil:
+			return listenerTask{}, errors.New("the listener task: acceptance and acceptance_tests do not go together (the write run does not see its own tests as data)")
+		case a.Project == "" || len(a.Project) > 255 || strings.ContainsFunc(a.Project, func(r rune) bool { return r <= ' ' || r == 0x7f }):
+			return listenerTask{}, fmt.Errorf("the listener task: acceptance_tests.project %q is not a project path", a.Project)
+		case !domain.ValidBranchName(a.Branch):
+			return listenerTask{}, fmt.Errorf("the listener task: acceptance_tests.branch %q is not a branch name", a.Branch)
+		case len(a.Diff) > domain.MaxAcceptanceDiff || !utf8.ValidString(a.Diff) || strings.ContainsRune(a.Diff, 0):
+			return listenerTask{}, fmt.Errorf("the listener task: acceptance_tests.diff is not UTF-8 text of at most %d bytes", domain.MaxAcceptanceDiff)
+		}
+	}
 	return in, nil
 }
 
@@ -184,6 +203,10 @@ func listenerTaskSource(in listenerTask) *domain.TaskSource {
 	src := &domain.TaskSource{Kind: domain.TaskSourceJira, Key: in.Key, URL: in.URL, FetchedAt: in.FetchedAt, Listener: true}
 	if a := in.Acceptance; a != nil {
 		src.AcceptanceWrite = &domain.AcceptanceWrite{Instructions: a.Instructions}
+	}
+	if a := in.AcceptanceTests; a != nil {
+		t := *a
+		src.AcceptanceTests = &t
 	}
 	return src
 }

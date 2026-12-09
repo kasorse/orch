@@ -150,6 +150,18 @@ func writeAcceptanceTests(b *strings.Builder, tests []string) {
 	b.WriteString(reviewAcceptanceRule + "\n\n")
 }
 
+// writeAcceptanceDiff writes the part the service's run of a ticket with acceptance tests has after
+// the ticket (specs/acceptance/SPEC.md §2.2): where the tests are, and their diff as fenced data,
+// which the listener cut to limits.prompt. Nothing for any other run.
+func writeAcceptanceDiff(b *strings.Builder, t *domain.AcceptanceTests) {
+	if t == nil {
+		return
+	}
+	fmt.Fprintf(b, "Acceptance tests (in %s, branch %s; read-only for you; the change must make them pass):\n", oneLine(t.Project), oneLine(t.Branch))
+	b.WriteString(fence("acceptance-tests", "the acceptance tests' diff against their base, from the tests' repository", t.Diff))
+	b.WriteString("\n")
+}
+
 const finalAnswerRule = `This is the final step of the workflow and no code will be changed. In "answer", ` +
 	`write the complete reply to the user's request, in the language the request is written in.`
 
@@ -199,6 +211,9 @@ type InvestigatePromptInput struct {
 	Disputable bool
 	// AcceptanceWrite is set for the listener's acceptance write run (specs/acceptance/SPEC.md §2.1).
 	AcceptanceWrite *domain.AcceptanceWrite
+	// AcceptanceDiff is set for the service's run of a ticket whose acceptance tests were written
+	// first (specs/acceptance/SPEC.md §2.2).
+	AcceptanceDiff *domain.AcceptanceTests
 }
 
 // objectionsRule is what a review run's investigation may object to, and what an objection costs.
@@ -250,6 +265,10 @@ func BuildInvestigatePrompt(in InvestigatePromptInput) string {
 	if in.AcceptanceWrite != nil {
 		b.WriteString("\n")
 		writeAcceptanceWrite(&b, in.AcceptanceWrite)
+	}
+	if in.AcceptanceDiff != nil {
+		b.WriteString("\n")
+		writeAcceptanceDiff(&b, in.AcceptanceDiff)
 	}
 	writeResearch(&b, in.Research)
 	return b.String()
@@ -348,6 +367,9 @@ type ImplementPromptInput struct {
 	// AcceptanceWrite is set for the listener's acceptance write run (specs/acceptance/SPEC.md
 	// §2.1): the task's two more parts, and "acceptance_tests" in the shape.
 	AcceptanceWrite *domain.AcceptanceWrite
+	// AcceptanceDiff is set for the service's run of a ticket whose acceptance tests were written
+	// first (specs/acceptance/SPEC.md §2.2).
+	AcceptanceDiff *domain.AcceptanceTests
 }
 
 // implementReplaceRule points a session with the replace tool at it for edits that repeat
@@ -396,6 +418,7 @@ func BuildImplementPrompt(in ImplementPromptInput) string {
 		b.WriteString(block + "\n")
 	}
 	writeAcceptanceWrite(&b, in.AcceptanceWrite)
+	writeAcceptanceDiff(&b, in.AcceptanceDiff)
 
 	if in.Plan != nil {
 		fmt.Fprintf(&b, "Plan:\n%s\n", in.Plan.Summary)
@@ -609,6 +632,9 @@ type ReviewPromptInput struct {
 	// against the diff.
 	AcceptanceWrite *domain.AcceptanceWrite
 	AcceptanceTests []string
+	// AcceptanceDiff is set for the service's run of a ticket whose acceptance tests were written
+	// first (specs/acceptance/SPEC.md §2.2).
+	AcceptanceDiff *domain.AcceptanceTests
 }
 
 // reviewSeverityRubric tells the reviewer what each severity means and what it causes,
@@ -725,6 +751,7 @@ func BuildReviewPrompt(in ReviewPromptInput) string {
 		b.WriteString(block + "\n")
 	}
 	writeAcceptanceWrite(&b, in.AcceptanceWrite)
+	writeAcceptanceDiff(&b, in.AcceptanceDiff)
 
 	if in.Plan != nil {
 		fmt.Fprintf(&b, "Plan:\n%s\n", in.Plan.Summary)

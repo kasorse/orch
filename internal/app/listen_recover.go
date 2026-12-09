@@ -83,6 +83,8 @@ func (r *listenRunner) recoverEntry(key string) error {
 		return r.recoverClaimed(key, e)
 	case listener.PhaseRunning:
 		return r.recoverRunning(key, e)
+	case listener.PhaseChecking:
+		return r.recoverChecking(key)
 	}
 	return nil
 }

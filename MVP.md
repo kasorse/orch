@@ -7200,9 +7200,9 @@ A ticket whose behaviour only end-to-end tests in a repository of their own prov
 Go against the service's deployed branch after its pipeline is green; a red check is the service's
 to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0). This
 section grows with its tasks; AC01 built the pure part: the configuration, its checks, the state
-entry, the verdict table and the comments; AC02 the write step (below). The service's run with the
-tests' diff and the check after the green pipeline are AC03's; until then the tests are written and
-checked red, and the service's run goes as today.
+entry, the verdict table and the comments; AC02 the write step; AC03 the service's run with the
+tests' diff and the check after the green pipeline (below). A red check's fix run is AC04's; until
+then a red check ends the ticket `blocked`.
 
 **Configuration** (§51.2). `acceptance` is in the service's run configuration (`config.AcceptanceConfig`,
 `internal/config/acceptance.go`), strict: an unknown key under `acceptance`, `when` or `check` is an
@@ -7226,11 +7226,14 @@ segment is the service); each of `acceptance.when.labels` not `listener.query.la
 before the run (`endBefore`, no attempt counted), the comment listing them. A configuration that
 does not load is the run's to report, as before.
 
-**State.** `Entry.Acceptance` (`listener.Acceptance`): `{project, service, branch, sha, mr_iid, tests,
-phase, fixes}`, `phase` `writing` or `checking`. Validated strictly on load: the project as above,
-the service a service name and not the ticket's own, the branch a branch name, `sha` 40 or 64 hex
+**State.** `Entry.Acceptance` (`listener.Acceptance`): `{project, service, branch, sha, mr_iid, base,
+tests, phase, fixes}`, `phase` `writing` or `checking`, `base` the commit the write run started from.
+Validated strictly on load: the project as above,
+the service a service name and not the ticket's own, the branch a branch name, `sha` and `base` 40 or 64 hex
 digits, `fixes` 0..5 (`MaxAcceptanceFixes`), at most 64 tests, each a valid test name and none
-twice; `checking` needs the branch, the `sha` and at least one test; a plan has none. `StateVersion`
+twice; `checking` needs the branch, the `sha` and at least one test; a plan has none. The ticket's
+phase `checking` (`listener.PhaseChecking`) is a check in progress: it comes from `watching` and
+needs the pipeline, the service and the entry in its `checking` phase. `StateVersion`
 is unchanged: an older state has no entry and loads as before; an older binary refuses a state with
 one (an unknown key).
 
@@ -7302,9 +7305,46 @@ starts; exit 0 ends the ticket `blocked` (`AcceptanceRedFirst`: the tests pass w
 named); any other exit, a check that could not start or one past the timeout ends it `failed` with
 Go's reason. Each counts an attempt.
 
-Left to the later tasks: the tests' diff in the service's run and the check after its green pipeline
-(AC03); the restart of a write run cut off (it is marked interrupted, as any run, but its recovery in
-the tests' service is AC04's), a retry that keeps the tests and `ai-restart` (AC04).
+**The service's run** (SPEC §2.2; `internal/app/listen_check.go`). After the write step, `process`
+reads the tests' diff `base..sha` from the tests' clone (`acceptanceTestsPart`, `acceptanceDiff`:
+`git diff --no-renames`, a file on the tests' deny list by name only and left out of the diff, the rest
+through `secretscan.Redact`, made valid UTF-8, cut at its end to the service's
+`limits.prompt.max_diff_bytes` and at most 256 KiB, `domain.MaxAcceptanceDiff`, with a line that says
+so) and writes the ticket's task file again with `acceptance_tests {project, branch, diff}`. The run
+records it as `task.source.acceptance_tests` (validated on load: a listener's Jira task, never with
+`acceptance_write`); investigate, implement and review get, after the ticket and its clarification,
+"Acceptance tests (in <project>, branch <branch>; read-only for you; the change must make them
+pass):" and the diff through `action.fence`. The description, which the decision, the clarify step
+and the branch name read, stays the ticket's: the diff never reaches the decision. A diff that cannot
+be read ends the ticket `failed` before the run. The merge request and its pipeline are watched as
+any (§51.15).
+
+**The check** (SPEC §2.3). The pipeline loop's `green` on a ticket whose entry is `checking` (not in a
+review round) goes to the check instead of `done` (`startCheck`); a `report` pipeline ends the ticket
+as before, with no check. The service's configuration is read again: without `acceptance` the ticket
+ends `done` as before (SPEC §5). The check takes a slot and the tests' service (`startRun` in the
+tests' service; busy or no slot: a later pass, the pipeline still green); the ticket's phase is
+`checking`. It runs as the red-first check does (`runCheckAt`: a detached worktree
+`acceptance-<KEY>` of the tests' clone at the recorded `sha`, the tests' configuration's
+`test.env_pass` and `test.sandbox`, `check.timeout`), with `ORCH_ACCEPTANCE_TESTS`,
+`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`, each checked by
+pattern first (`checkValuesProblem`: a branch that is not a plain name ends the ticket `failed`).
+The end of its output (64 KiB of each stream, `gitlab.TraceTail`), redacted, is appended to the
+ticket's run as `logs/acceptance-check.{stdout,stderr}.log`, one header line per check; it never
+reaches a comment, the state or a log line. The verdict: `green` ends the ticket `done` with the
+merge request comment and `AcceptanceDone` (both merge requests, the tests; the tests' stays a
+Draft), then `reviewing` as any done ticket with `listener.review`; `red` ends it `blocked` with
+`AcceptanceRed` (the deployed branch and the tests named); `report` (an unknown exit, the timeout, a
+check that could not start) `failed` with `AcceptanceReport` and Go's reason. A check cut off by the
+listener's stop decides nothing; on restart (`recoverChecking`) the ticket goes back to `watching`
+and the green pipeline runs the check again; an outcome whose comment or transition was begun is
+kept and only what is left of it is written. The status (`heartbeat.json`, `Status`) lists the
+tickets being checked in `checking` (they hold a slot, so they are in `running` too).
+
+Left to the later tasks: a red check's fix run (AC04, until then `blocked`); the check after a review
+round's green pipeline (Q2: today a review round's pipeline ends the round as before, unchecked); the
+restart of a write run cut off (it is marked interrupted, as any run, but its recovery in the tests'
+service is AC04's), a retry that keeps the tests and `ai-restart` (AC04).
 
 ---
 

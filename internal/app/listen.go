@@ -303,6 +303,9 @@ type listenRunner struct {
 	// runTaskFn, when set, stands in for runTask in the ticket's own run and its acceptance write
 	// run (runListenerTask): the tests' seam. nil in production.
 	runTaskFn func(ctx context.Context, dir, configPath string, task *listenerTask, out io.Writer) error
+	// checkFn, when set, stands in for the acceptance check after a green pipeline (acceptanceCheck):
+	// the tests' seam. nil in production.
+	checkFn func(key string, a listener.Acceptance, envBranch string, acc config.AcceptanceConfig) checkRun
 
 	// What an Epic's plan needs (specs/listener-story/SPEC.md §5–§7): the providers its calls run
 	// on, the GitLab catalog (nil without listener.story) and the directory its artifacts go to.
@@ -1272,6 +1275,16 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 		if r.stopping() {
 			return nil
 		}
+		// The service's run gets the tests' diff after the ticket, as fenced data (SPEC §2.2): the task
+		// is written again with it. Its description, which the decision reads, stays the ticket's.
+		part, problem := r.acceptanceTestsPart(key, configPath)
+		if problem != "" {
+			return r.endBefore(key, listener.ResultFailed, problem)
+		}
+		if task, err = r.writeTaskWith(ticket, text, attempt, stages, nil, part); err != nil {
+			return r.endInfra(key, err)
+		}
+		r.logf("%s: the service's run gets the acceptance tests' diff (%d bytes)", key, len(part.Diff))
 	}
 	if err := r.update(key, func(e *listener.Entry) {
 		e.Phase, e.StartedAt, e.TicketHash = listener.PhaseRunning, r.now().UTC(), hash
@@ -1358,9 +1371,15 @@ func (r *listenRunner) writeTask(t domain.Ticket, text string, attempt int, stag
 // writeTaskAs is writeTask with the acceptance write run's part (specs/acceptance/SPEC.md §2.1), nil
 // for the ticket's own run; such a task is tasks/<KEY>.<attempt>.acceptance.json.
 func (r *listenRunner) writeTaskAs(t domain.Ticket, text string, attempt int, stages []domain.Stage, acc *listenerAcceptance) (listenerTask, error) {
+	return r.writeTaskWith(t, text, attempt, stages, acc, nil)
+}
+
+// writeTaskWith is writeTaskAs with the acceptance tests the service's run of the ticket is given
+// (specs/acceptance/SPEC.md §2.2), nil for none.
+func (r *listenRunner) writeTaskWith(t domain.Ticket, text string, attempt int, stages []domain.Stage, acc *listenerAcceptance, tests *domain.AcceptanceTests) (listenerTask, error) {
 	in := listenerTask{
 		V: listenerTaskVersion, Key: t.Key, URL: taskURL(t.URL), FetchedAt: t.FetchedAt.UTC(),
-		Description: text, ScrubEnv: r.scrub, Stages: stages, Acceptance: acc,
+		Description: text, ScrubEnv: r.scrub, Stages: stages, Acceptance: acc, AcceptanceTests: tests,
 	}
 	name := fmt.Sprintf("%s.%d.json", t.Key, attempt)
 	if acc != nil {

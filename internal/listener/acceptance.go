@@ -42,6 +42,9 @@ type Acceptance struct {
 	Branch string `json:"branch,omitempty"`
 	SHA    string `json:"sha,omitempty"`
 	MRIID  int    `json:"mr_iid,omitempty"`
+	// Base is the commit the write run started from: the tests' diff the service's run is given is
+	// Base..SHA (SPEC §2.2). "" in an entry written before it was kept.
+	Base string `json:"base,omitempty"`
 	// Tests are the methods the write run reported and Go checked, each <path>#<method> (SPEC §3).
 	Tests []string        `json:"tests,omitempty"`
 	Phase AcceptancePhase `json:"phase"`
@@ -63,6 +66,8 @@ func (a Acceptance) validate() error {
 		return fmt.Errorf("branch %q is not a branch name", a.Branch)
 	case a.SHA != "" && !shaPattern.MatchString(a.SHA):
 		return fmt.Errorf("sha %q is not a commit id", a.SHA)
+	case a.Base != "" && !shaPattern.MatchString(a.Base):
+		return fmt.Errorf("base %q is not a commit id", a.Base)
 	case a.MRIID < 0:
 		return errors.New("mr_iid is negative")
 	case a.Fixes < 0 || a.Fixes > MaxAcceptanceFixes:

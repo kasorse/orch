@@ -22,6 +22,7 @@ func (d *Dispatcher) executeInvestigate(ctx context.Context, run *domain.Run) (w
 		FinalAnswer:     isFinalReadOnlyStep(run, domain.ActionInvestigate),
 		Disputable:      run.Task.Source.Disputable(),
 		AcceptanceWrite: run.Task.Source.AcceptanceWriteOf(),
+		AcceptanceDiff:  run.Task.Source.AcceptanceTestsOf(),
 	}
 
 	// With a gitlab section the session gets fetch_repository from the orch server: a task

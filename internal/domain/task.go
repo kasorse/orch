@@ -78,6 +78,33 @@ type TaskSource struct {
 	// and Go's rule after the ticket, implement reports acceptance_tests, and its push opens the
 	// merge request as a Draft. Recorded in run.json, so a resume does the same.
 	AcceptanceWrite *AcceptanceWrite `json:"acceptance_write,omitempty"`
+
+	// AcceptanceTests is set on the listener's run of a ticket whose acceptance tests were written
+	// first (specs/acceptance/SPEC.md §2.2): the stages that take the task get the tests' diff after
+	// it, as fenced data. Recorded in run.json, so a resume gives the same; never part of the task's
+	// description, so the decision never sees it.
+	AcceptanceTests *AcceptanceTests `json:"acceptance_tests,omitempty"`
+}
+
+// MaxAcceptanceDiff bounds AcceptanceTests.Diff in bytes, the cut's note included: the bound the
+// listener cuts the tests' diff to when limits.prompt.max_diff_bytes is larger.
+const MaxAcceptanceDiff = 256 << 10
+
+// AcceptanceTests are the ticket's acceptance tests as the service's run sees them: where they are,
+// and their diff against their base as text (no checkout of the other repository, SPEC A5), cut at
+// its end to fit limits.prompt.max_diff_bytes.
+type AcceptanceTests struct {
+	Project string `json:"project"`
+	Branch  string `json:"branch"`
+	Diff    string `json:"diff"`
+}
+
+// AcceptanceTestsOf is the task's AcceptanceTests, nil for any other task and a nil source.
+func (s *TaskSource) AcceptanceTestsOf() *AcceptanceTests {
+	if s == nil {
+		return nil
+	}
+	return s.AcceptanceTests
 }
 
 // MaxAcceptanceInstructions bounds the operator's acceptance.instructions in bytes: the file the
