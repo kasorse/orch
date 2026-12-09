@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +244,9 @@ func TestListenAcceptance_GreenFirstTime(t *testing.T) {
 		t.Fatalf("checks = %q, want the second against the service's branch %s", checks, a.branch)
 	}
 	comments := a.jira.botComments("PAY-12")
+	if !slices.ContainsFunc(comments, func(c string) bool { return strings.Contains(c, "Acceptance tests written: 1 method(s)") }) {
+		t.Errorf("no comment at the write step's end: %q", comments)
+	}
 	last := comments[len(comments)-1]
 	assertContains(t, "the final comment", last, "the acceptance tests pass against its deployed branch", "stays a Draft",
 		a.project+"/-/merge_requests/1", a.qaProject+"/-/merge_requests/1", acceptanceTest)

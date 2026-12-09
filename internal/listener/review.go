@@ -187,6 +187,13 @@ func ReviewNotDelivered(reason string) string {
 	return cutNote("The run for the review comments pushed nothing:\n\n" + quoteNote(reason) + "\n\nReply in a comment's thread to ask again.")
 }
 
+// ReviewAcceptanceFixNotDelivered is the note of a round whose acceptance fix run (specs/acceptance
+// §4) pushed nothing: why; the acceptance tests stay red and a person decides.
+func ReviewAcceptanceFixNotDelivered(reason string) string {
+	return cutNote("The acceptance fix run for this merge request pushed nothing:\n\n" + quoteNote(reason) +
+		"\n\nThe acceptance tests stay red; a person decides.")
+}
+
 // ReviewLimit is the note that ends the loop: the rounds are spent.
 func ReviewLimit(max int) string {
 	return fmt.Sprintf("This merge request had its %d runs for review comments (listener.review.max_rounds). Further comments are for a person.", max)

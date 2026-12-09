@@ -7321,7 +7321,12 @@ environment, without the change) and `ORCH_TICKET`. Its output, redacted, goes t
 `CheckVerdict`): exit 1 (red) goes on, the entry's phase becomes `checking` and the service's run
 starts; exit 0 ends the ticket `blocked` (`AcceptanceRedFirst`: the tests pass without the change,
 named); any other exit, a check that could not start or one past the timeout ends it `failed` with
-Go's reason. Each counts an attempt.
+Go's reason. Each counts an attempt. A write step that goes on to the service's run (not an unchanged
+update of the tests) comments once (`AcceptanceWritten`, `writes.written`): how many methods, the
+branch, the Draft merge request and the tests by name.
+
+An acceptance label together with a label of `listener.labels.stages` is `blocked` before any run:
+a stage set may leave out the push the write step and the service's run each end in.
 
 **The service's run** (SPEC §2.2; `internal/app/listen_check.go`). After the write step, `process`
 reads the tests' diff `base..sha` from the tests' clone (`acceptanceTestsPart`, `acceptanceDiff`:
@@ -7338,8 +7343,11 @@ be read ends the ticket `failed` before the run. The merge request and its pipel
 any (§51.15).
 
 **The check** (SPEC §2.3). The pipeline loop's `green` on a ticket whose entry is `checking` (after a
-review round's push too, Q2) goes to the check instead of `done` (`startCheck`); a `report` pipeline ends the ticket
-as before, with no check. The service's configuration is read again: without `acceptance` the ticket
+review round's push too, Q2) goes to the check instead of `done` (`startCheck`), only for a
+pipeline that succeeded: one green by the table alone (`canceled`, `skipped`, `manual`, no pipeline,
+still running past the timeout) may have deployed nothing, so the ticket ends `failed` with
+`AcceptanceReport` ("the pipeline did not succeed" and its status) and no check runs; a `report`
+pipeline ends the ticket as before, with no check. The service's configuration is read again: without `acceptance` the ticket
 ends `done` as before (SPEC §5). The check takes a slot and the tests' service (`startRun` in the
 tests' service; busy or no slot: a later pass, the pipeline still green); the ticket's phase is
 `checking`. It runs as the red-first check does (`runCheckAt`: a detached worktree
@@ -7357,7 +7365,8 @@ the fixes made and the tests named); `report` (an unknown exit, the timeout, a c
 start) `failed` with `AcceptanceReport` and Go's reason. A check cut off by the
 listener's stop decides nothing; on restart (`recoverChecking`) the ticket goes back to `watching`
 and the green pipeline runs the check again; an outcome whose comment or transition was begun is
-kept and only what is left of it is written. The status (`heartbeat.json`, `Status`) lists the
+kept and only what is left of it is written, with the acceptance comment (`endDecidedCheck`: the done
+one with both merge requests, the red one with the tests, else the reason kept). The status (`heartbeat.json`, `Status`) lists the
 tickets being checked in `checking` (they hold a slot, so they are in `running` too).
 
 **The fix run** (SPEC §4; `dueAcceptanceFix`, `startAcceptanceFix`, `afterAcceptanceFix` in
@@ -7390,7 +7399,7 @@ before a due fix starts (the merge request closed) clears `fixing`.
 
 **After a review round** (Q2). The green pipeline of a review run's push is checked too. Its verdict is
 said in the merge request, never in Jira (`listener.ReviewAcceptance`, `ReviewAcceptanceUnchanged`,
-`ReviewNotDelivered`: Go's text, the tests by name, a run's text quoted line by line) and the ticket
+`ReviewAcceptanceFixNotDelivered`: Go's text, the tests by name, a run's text quoted line by line) and the ticket
 goes back to `reviewing` (`endRoundWatchNote`); a red check's fix run belongs to that round (no round
 is counted for it) and counts in `acceptance.max_fixes` like any.
 
@@ -7401,7 +7410,8 @@ merge request) is resumed as any run, or its end taken as it was, and a write st
 the tests' slot back and goes on to the service's run with the ticket's task as recorded in
 `tasks/<KEY>.<attempt>.json`; no run found is the queue again (`endInfra`), and an outcome decided
 before the stop is only written. An acceptance fix run cut off is resumed as a fix run (`fixing` says
-so); one that never began is `watching` again, the green pipeline checked again; one that was due is
+so); one that never began is `watching` again, the fix not counted, the green pipeline checked
+again; one that was due is
 started by the loop as before the stop. A ticket back in the
 queue keeps its tests: with its merge request open it watches again (`continueWatch` carries the
 entry, its fixes counted); otherwise a retry after the write step (`acceptancePlan`) keeps the tests at

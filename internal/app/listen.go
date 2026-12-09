@@ -1323,6 +1323,11 @@ func (r *listenRunner) process(h domain.TicketHead, prev listener.Entry, named s
 	if err != nil {
 		return r.endBefore(key, listener.ResultBlocked, err.Error())
 	}
+	if acc != nil && stages != nil {
+		// The tests' run and the service's run each end in a push; a stage set may leave it out.
+		return r.endBefore(key, listener.ResultBlocked,
+			"An acceptance label cannot be combined with a label of listener.labels.stages: remove one of them.")
+	}
 	comments, err := r.jira.Comments(r.ctx, key)
 	if err != nil {
 		return r.jiraProblem(key, err)

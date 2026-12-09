@@ -125,7 +125,8 @@ removed later changes nothing until `ai-restart`).
   records `acceptance {project, service, branch, sha, mr_iid, tests}`.
 * Red first (Q1): Go runs `check.command` with the tests of §3 and `ORCH_ACCEPTANCE_ENV` empty.
   Exit 1 (red) is what is wanted; exit 0 → `blocked`, "the tests pass without the change"; any
-  other exit → `failed` with the output's tail.
+  other exit → `failed` with Go's reason (the output's tail stays in the run's logs, never in Jira,
+  §7).
 * A write run that ends without a push (needs input, failed, nothing written) ends the ticket as
   any run would; the service's run does not start.
 
@@ -139,7 +140,10 @@ removed later changes nothing until `ai-restart`).
 ### 2.3 Check
 
 * The pipeline loop's `green` verdict on a ticket with `acceptance` goes to the check instead of
-  `done`. A pipeline that is `report` ends the ticket as today: no check.
+  `done`, only for a pipeline that succeeded: green by the verdict's table alone (`canceled`,
+  `skipped`, `manual`, no pipeline, still running past the timeout) may mean nothing was deployed,
+  so the ticket ends `report` with the pipeline's status and no check runs. A pipeline that is
+  `report` ends the ticket as today: no check.
 * Go makes a worktree of the tests' clone at the recorded `sha` and runs `check.command` there,
   holding a slot of the tests' service, with (all plain values, checked by pattern):
 

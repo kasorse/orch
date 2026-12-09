@@ -119,6 +119,12 @@ func (r *listenRunner) recoverRunning(key string, e listener.Entry) error {
 	if run == nil && e.Pipeline != nil {
 		// A fix run that never began: the pipeline is still red, and the next pass starts it again.
 		e.Pipeline.Judged = 0
+		if a := e.Acceptance; a != nil && a.Fixing {
+			// An acceptance fix counted when it was due: the check runs again and counts it anew.
+			next := *a
+			next.Fixes = max(0, next.Fixes-1)
+			e.Acceptance = &next
+		}
 		return r.startWatch(key, e, e.Pipeline.Project, e.Pipeline.IID)
 	}
 	if run == nil && reviewed(e) {

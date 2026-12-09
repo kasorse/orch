@@ -199,6 +199,25 @@ func TestCheck_SkippedWithoutAGreenPipelineOrTheSection(t *testing.T) {
 	}
 }
 
+// Green only by the verdict's table (canceled, skipped, manual): the branch may not be deployed, so
+// the tests are not run and the ticket fails with the pipeline's status as the reason.
+func TestCheck_NotRunWithoutASuccessfulPipeline(t *testing.T) {
+	for _, status := range []string{"canceled", "skipped", "manual"} {
+		var out bytes.Buffer
+		r, fake, p, seen := checkRunner(t, &out, ran(0))
+		p.mr.Pipeline = &domain.Pipeline{ID: 61, Status: status}
+		pass(t, r)
+		e := r.entryOf("PAY-1")
+		if len(*seen) != 0 || e.Phase != listener.PhaseFinished || e.Outcome != listener.ResultFailed ||
+			!strings.Contains(e.Reason, "the pipeline did not succeed") || !strings.Contains(e.Reason, status) {
+			t.Errorf("%s: %d check(s), entry %+v", status, len(*seen), e)
+		}
+		if posts := fake.posted(); len(posts) != 3 || !strings.Contains(posts[1], "did not succeed") {
+			t.Errorf("%s: posts = %q", status, posts)
+		}
+	}
+}
+
 // The check holds a slot of the tests' service: while it runs the ticket is checking, in Running and
 // Checking; with the tests' service busy it waits, still watching.
 func TestCheck_HoldsTheTestsSlot(t *testing.T) {
@@ -315,6 +334,25 @@ func TestCheck_CutOffAndRecovered(t *testing.T) {
 	if e := r.entryOf("PAY-1"); len(*seen) != 0 || e.Phase != listener.PhaseFinished || e.Outcome != listener.ResultBlocked ||
 		len(posts) != 2 || !strings.Contains(posts[1], "/transitions") {
 		t.Errorf("what is left: %d check(s), entry %+v, posts %q", len(*seen), e, posts)
+	}
+
+	// Decided red, its comment failed and cleared, its transition begun: the comment written after the
+	// restart is the acceptance one with the tests, not the pipeline's.
+	r, fake, _, seen = checkRunner(t, &out, ran(0))
+	if err := r.update("PAY-1", func(e *listener.Entry) {
+		e.Phase, e.Outcome, e.Reason = listener.PhaseChecking, listener.ResultBlocked, acceptanceRedReason
+		e.Writes.Transition = listener.Write{State: listener.WriteIntent}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.recoverEntry("PAY-1"); err != nil {
+		t.Fatal(err)
+	}
+	pass(t, r)
+	posts = fake.posted()
+	if len(*seen) != 0 || len(posts) < 2 || !strings.Contains(posts[1], "The acceptance tests failed against the deployed branch") ||
+		!strings.Contains(posts[1], "createsAttribute") || strings.Contains(posts[1], "pipeline") {
+		t.Errorf("the comment after the restart: %d check(s), posts %q", len(*seen), posts)
 	}
 }
 

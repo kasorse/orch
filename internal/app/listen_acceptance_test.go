@@ -449,6 +449,22 @@ func TestProcess_WithoutTheLabelRunsAsToday(t *testing.T) {
 	}
 }
 
+// An acceptance label with a stage-set label is blocked before any run: a stage set may leave out the
+// push the write step and the service's run each end in.
+func TestProcess_AnAcceptanceLabelWithAStagesLabelIsBlocked(t *testing.T) {
+	env := newAcceptanceEnv(t, "ai-qa", "ai-review-only", "gitlab:g/pim/sku-master")
+	env.r.lc.Labels.Stages = map[string][]string{"ai-review-only": {"review"}}
+	env.process(t)
+
+	if len(env.calls) != 0 {
+		t.Fatalf("%d run(s) started\n%s", len(env.calls), env.out.String())
+	}
+	if e := env.r.entryOf("PMC-1"); e.Phase != listener.PhaseFinished || e.Outcome != listener.ResultBlocked ||
+		!strings.Contains(e.Reason, "cannot be combined") {
+		t.Errorf("entry = %+v, want blocked", e)
+	}
+}
+
 // With a run in progress in the tests' service, the ticket goes back to the queue: no run starts, no
 // attempt is counted and no acceptance entry is written.
 func TestProcess_ABusyTestsServiceSendsTheTicketBack(t *testing.T) {

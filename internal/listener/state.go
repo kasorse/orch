@@ -139,6 +139,8 @@ type Writes struct {
 	Comment    Write `json:"comment,omitzero"`
 	Transition Write `json:"transition,omitzero"`
 	Watching   Write `json:"watching,omitzero"`
+	// Written is the comment at the acceptance write step's end (specs/acceptance §6).
+	Written Write `json:"written,omitzero"`
 }
 
 // ProgressWrite is the record of the creation of a progress comment. Intent is saved before the
@@ -546,6 +548,9 @@ func (e Entry) validate() error {
 	}
 	if e.Progress != (ProgressWrite{}) && e.Kind == KindPlan {
 		return errors.New("a plan has no progress comment")
+	}
+	if err := e.Writes.Written.validate(true); err != nil {
+		return fmt.Errorf("writes.written: %w", err)
 	}
 	if err := e.Writes.Watching.validate(true); err != nil {
 		return fmt.Errorf("writes.watching: %w", err)

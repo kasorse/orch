@@ -263,6 +263,16 @@ func (r *listenRunner) afterWriteRun(key, dir, configPath string, acc config.Acc
 	}); err != nil {
 		return true, err
 	}
+	if e := r.entryOf(key); !kept && e.Writes.Written.State == "" && !r.jiraAuth.Load() {
+		link := ""
+		if iid > 0 {
+			link = listener.MRLink(iid, gitlab.MergeRequestURL(r.gitlabBase, acc.Project, iid))
+		}
+		text := r.compose(listener.AcceptanceWritten(jira.Escape, acc.Project, branch, link, tests), run.ID)
+		if err := r.commentOnce(key, func(e *listener.Entry) *listener.Write { return &e.Writes.Written }, text); err != nil {
+			return true, err
+		}
+	}
 	return false, nil
 }
 
@@ -475,7 +485,7 @@ type checkRun struct {
 // test.env_pass and its test.sandbox (SPEC §1). env is what the command gets beside the test
 // environment; what names the check in the log.
 func (r *listenRunner) runCheckAt(key, what, dir, configPath, name, sha string, env []string, acc config.AcceptanceConfig) checkRun {
-	cfg, err := config.Load(configPath)
+	cfg, err := loadServiceConfig(configPath)
 	if err != nil {
 		return checkRun{problem: "cannot run: the tests' configuration does not load"}
 	}
@@ -545,7 +555,7 @@ func runAcceptanceCheck(ctx context.Context, runner *testexec.Runner, command, d
 
 // acceptanceWorktree makes a detached worktree of repo at sha for the check, beside the runs'
 // worktrees (under the same lock), and returns its path and the function that removes it.
-func acceptanceWorktree(ctx context.Context, repo *repository.Repository, runID, sha string) (string, func(), error) {
+func acceptanceWorktree(ctx context.Context, repo *repository.Repository, name, sha string) (string, func(), error) {
 	common, err := repo.CommonDir(ctx)
 	if err != nil {
 		return "", nil, err
@@ -554,7 +564,7 @@ func acceptanceWorktree(ctx context.Context, repo *repository.Repository, runID,
 	if err != nil {
 		return "", nil, err
 	}
-	path := persistence.WorktreePath(state, common, runID+".acceptance")
+	path := persistence.WorktreePath(state, common, name)
 	if err := os.RemoveAll(path); err != nil {
 		return "", nil, fmt.Errorf("cannot clear %s: %w", path, err)
 	}

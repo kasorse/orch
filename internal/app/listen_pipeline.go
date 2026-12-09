@@ -68,14 +68,21 @@ func (r *listenRunner) startWatch(key string, e listener.Entry, project string, 
 		return nil
 	}
 	text := r.compose(listener.PipelineWaiting(r.mrLink(*e.Pipeline)), e.RunID)
-	if err := r.update(key, func(e *listener.Entry) { e.Writes.Watching = listener.Write{State: listener.WriteIntent} }); err != nil {
+	return r.commentOnce(key, func(e *listener.Entry) *listener.Write { return &e.Writes.Watching }, text)
+}
+
+// commentOnce posts text as a comment of key once in the cycle: the intent in the write slot of
+// the entry first, then the id; a comment that may exist is never posted again, one that surely
+// failed clears the slot.
+func (r *listenRunner) commentOnce(key string, slot func(*listener.Entry) *listener.Write, text string) error {
+	if err := r.update(key, func(e *listener.Entry) { *slot(e) = listener.Write{State: listener.WriteIntent} }); err != nil {
 		return err
 	}
 	id, err := r.jira.Comment(r.bg, key, text)
 	switch {
 	case err == nil:
 		return r.update(key, func(e *listener.Entry) {
-			e.Writes.Watching = listener.Write{State: listener.WriteDone, ID: id}
+			*slot(e) = listener.Write{State: listener.WriteDone, ID: id}
 			r.own(e, id)
 		})
 	case jira.MayExist(err):
@@ -85,7 +92,7 @@ func (r *listenRunner) startWatch(key string, e listener.Entry, project string, 
 	}
 	r.isAuth(err)
 	r.logf("%s: cannot comment: %s", key, firstLineOf(err.Error()))
-	return r.update(key, func(e *listener.Entry) { e.Writes.Watching = listener.Write{} })
+	return r.update(key, func(e *listener.Entry) { *slot(e) = listener.Write{} })
 }
 
 // continueWatch takes a ticket that came back to the queue with its merge request still open to
@@ -204,6 +211,9 @@ func (r *listenRunner) watchOne(key string) error {
 	case listener.PipelineWait:
 		if e.Outcome != "" && !reviewed(e) {
 			// Decided before the listener stopped: what is left of it is written.
+			if a := e.Acceptance; a != nil && a.Phase == listener.AcceptanceChecking {
+				return r.endDecidedCheck(key, mr)
+			}
 			return r.endWatch(key, e.Outcome, e.Reason, nil)
 		}
 		return nil
@@ -211,7 +221,7 @@ func (r *listenRunner) watchOne(key string) error {
 		if a := e.Acceptance; a != nil && a.Phase == listener.AcceptanceChecking {
 			if e.Outcome != "" && !reviewed(e) {
 				// A check decided before the listener stopped, and its writes begun: what is left.
-				return r.endWatch(key, e.Outcome, e.Reason, nil)
+				return r.endDecidedCheck(key, mr)
 			}
 			// The change is deployed: its acceptance tests are checked against it (specs/acceptance
 			// §2.3), after a review round's push too (Q2).
@@ -387,7 +397,7 @@ func (r *listenRunner) startAcceptanceFix(key string) error {
 	configPath, err := r.configFor(dir)
 	if err != nil {
 		reason := firstLineOf(err.Error())
-		return r.endCheck(key, listener.ResultFailed, reason, listener.Failure(jira.Escape, reason, ""), listener.ReviewNotDelivered(reason))
+		return r.endCheck(key, listener.ResultFailed, reason, listener.Failure(jira.Escape, reason, ""), listener.ReviewAcceptanceFixNotDelivered(reason))
 	}
 	req := reviseRequest{
 		Target:      gitlab.MergeRequestURL(r.gitlabBase, w.Project, w.IID),
@@ -540,7 +550,7 @@ func (r *listenRunner) afterAcceptanceFix(key string, e listener.Entry, run *dom
 			return err
 		}
 		text := oneLineText(listener.FixBlocked(paths), 600)
-		return r.endCheck(key, listener.ResultBlocked, text, listener.Blocked(jira.Escape, text), listener.ReviewNotDelivered(text))
+		return r.endCheck(key, listener.ResultBlocked, text, listener.Blocked(jira.Escape, text), listener.ReviewAcceptanceFixNotDelivered(text))
 	}
 	if unchanged(run) {
 		// No change: the run found a test it would not make pass; a person decides (O3).
@@ -562,7 +572,7 @@ func (r *listenRunner) afterAcceptanceFix(key string, e listener.Entry, run *dom
 	}
 	reason = r.scrubText(reason)
 	text := "The acceptance fix run did not deliver: " + reason
-	return r.endCheck(key, listener.ResultFailed, text, listener.Blocked(jira.Escape, text), listener.ReviewNotDelivered(reason))
+	return r.endCheck(key, listener.ResultFailed, text, listener.Blocked(jira.Escape, text), listener.ReviewAcceptanceFixNotDelivered(reason))
 }
 
 // unchanged reports whether the run completed having changed nothing: no commit, and the commit was

@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -134,6 +135,11 @@ func (r *listenRunner) startCheck(key string, mr domain.MergeRequest, note strin
 		// acceptance was taken out of the service's configuration: the ticket goes on without it (SPEC §5).
 		r.logf("%s: its service has no acceptance section any more; its tests are not checked", key)
 		return r.endWatch(key, listener.ResultDone, note, nil)
+	}
+	if note != "" {
+		// Green only by the verdict's table (canceled, skipped, manual, none, still running): the
+		// branch may not be deployed, so the tests are not run against it.
+		return r.endCheckReport(key, "the acceptance tests were not checked: the pipeline did not succeed ("+note+")")
 	}
 	if r.inSlot(key) || !r.canStart(a.Service) {
 		// The ticket's run (a fix's given back to watching) has not given its slot back yet, or the
@@ -272,7 +278,7 @@ func (r *listenRunner) afterCheck(key, envBranch, note string, pipelineID int, a
 		if limit := min(acc.MaxFixes, listener.MaxAcceptanceFixes); a.Fixes < limit {
 			return r.dueAcceptanceFix(key, envBranch, pipelineID, limit, c)
 		}
-		return r.endCheck(key, listener.ResultBlocked, "the acceptance tests failed against the deployed branch",
+		return r.endCheck(key, listener.ResultBlocked, acceptanceRedReason,
 			listener.AcceptanceRed(jira.Escape, envBranch, a.Fixes, a.Tests), listener.ReviewAcceptance(state, envBranch, "", a.Fixes, a.Tests))
 	}
 	r.logf("%s: its acceptance check could not judge: %s", key, reason)
@@ -349,5 +355,39 @@ func (r *listenRunner) recoverChecking(key string) error {
 				e.Review = nil
 			}
 		}
+	})
+}
+
+// loadServiceConfig loads a service's configuration as a run does (chain.go's checkConfig): the org
+// layer merged, then validated, so test.env_pass and test.sandbox set by the org reach the check.
+func loadServiceConfig(path string) (config.Config, error) {
+	orgPath, _ := config.FindOrgConfig(orgConfigEtcPath, os.Getenv)
+	cfg, _, err := config.LoadLayered(path, orgPath)
+	if err != nil {
+		return config.Config{}, err
+	}
+	return cfg, config.Validate(cfg)
+}
+
+// acceptanceRedReason is the reason of a ticket whose acceptance tests stay red (SPEC §2.3).
+const acceptanceRedReason = "the acceptance tests failed against the deployed branch"
+
+// endDecidedCheck finishes the writes of a check (or acceptance fix) decided before the listener
+// stopped, whose outcome recoverChecking kept, with an acceptance comment rather than the pipeline's:
+// the done one with both merge requests, the red one with the tests, else the reason as it was kept.
+func (r *listenRunner) endDecidedCheck(key string, mr domain.MergeRequest) error {
+	e := r.entryOf(key)
+	a := *e.Acceptance
+	result, reason := e.Outcome, e.Reason
+	return r.endWatchWith(key, result, reason, func(e listener.Entry, w listener.Watch, run *domain.Run) []string {
+		switch {
+		case result == listener.ResultDone:
+			return append(r.mergeRequestBody(e.Service, run), listener.AcceptanceDone(jira.Escape, r.mrLink(w), r.testsLink(a), a.Tests)...)
+		case reason == acceptanceRedReason:
+			return listener.AcceptanceRed(jira.Escape, mr.SourceBranch, a.Fixes, a.Tests)
+		case result == listener.ResultFailed:
+			return listener.Failure(jira.Escape, reason, "")
+		}
+		return listener.Blocked(jira.Escape, reason)
 	})
 }

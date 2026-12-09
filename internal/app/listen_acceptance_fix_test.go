@@ -293,8 +293,9 @@ func TestAcceptanceFix_GuardAndProvider(t *testing.T) {
 	}
 }
 
-// A restart while a fix run was starting (no run found) watches again; the pipeline is checked again.
-// A fix run cut off and found is judged as an acceptance fix when it ends.
+// A restart while a fix run was starting (no run found) watches again, the fix that never ran not
+// counted; the pipeline is checked again. A fix run cut off and found is judged as an acceptance fix
+// when it ends.
 func TestAcceptanceFix_Restart(t *testing.T) {
 	var out bytes.Buffer
 	r, _, _, seen := checkRunner(t, &out, ran(0))
@@ -303,7 +304,7 @@ func TestAcceptanceFix_Restart(t *testing.T) {
 		t.Fatal(err)
 	}
 	e := r.entryOf("PAY-1")
-	if e.Phase != listener.PhaseWatching || e.Acceptance.Fixing || e.Acceptance.Fixes != 1 || e.Pipeline.Judged != 0 {
+	if e.Phase != listener.PhaseWatching || e.Acceptance.Fixing || e.Acceptance.Fixes != 0 || e.Pipeline.Judged != 0 {
 		t.Fatalf("recovered: %+v, acceptance %+v", e, e.Acceptance)
 	}
 	pass(t, r)
