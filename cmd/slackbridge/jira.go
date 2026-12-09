@@ -2,27 +2,24 @@ package main
 
 import (
 	"context"
-	"encoding/json"
-	"fmt"
-	"net/http"
-	"net/url"
 	"os"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/kasorse/orch/internal/domain"
+	"github.com/kasorse/orch/internal/jira"
 )
 
-// Ticket is what the bridge reads of a Jira issue to choose a project.
-type Ticket struct {
-	Key, Summary, Description string
-	Components, Labels        []string
-}
+// Ticket is the issue as internal/jira reads it for run --jira.
+type Ticket = domain.Ticket
 
 // TicketReader reads a ticket; a fake in tests.
 type TicketReader func(ctx context.Context, key string) (Ticket, error)
 
+// jiraReader reads tickets with the core's client: no redirects, retries, a strictly validated
+// answer, and credentials that never print.
 func jiraReader(j *JiraConfig) TicketReader {
-	hc := &http.Client{Timeout: 15 * time.Second}
 	return func(ctx context.Context, key string) (Ticket, error) {
 		env := os.Environ()
 		if j.EnvCommand != "" {
@@ -40,36 +37,11 @@ func jiraReader(j *JiraConfig) TicketReader {
 			}
 			return ""
 		}
-		u := strings.TrimRight(j.BaseURL, "/") + "/rest/api/2/issue/" + url.PathEscape(key) + "?fields=summary,description,components,labels"
-		req, _ := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-		req.SetBasicAuth(get(j.EmailEnv), get(j.TokenEnv))
-		resp, err := hc.Do(req)
-		if err != nil {
-			return Ticket{}, err
-		}
-		defer resp.Body.Close()
-		if resp.StatusCode != http.StatusOK {
-			return Ticket{}, fmt.Errorf("jira %s: HTTP %d", key, resp.StatusCode)
-		}
-		var body struct {
-			Key    string `json:"key"`
-			Fields struct {
-				Summary     string   `json:"summary"`
-				Description string   `json:"description"`
-				Labels      []string `json:"labels"`
-				Components  []struct {
-					Name string `json:"name"`
-				} `json:"components"`
-			} `json:"fields"`
-		}
-		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
-			return Ticket{}, err
-		}
-		t := Ticket{Key: body.Key, Summary: body.Fields.Summary, Description: body.Fields.Description, Labels: body.Fields.Labels}
-		for _, c := range body.Fields.Components {
-			t.Components = append(t.Components, c.Name)
-		}
-		return t, nil
+		c := jira.NewHTTPClient(jira.Options{
+			BaseURL: j.BaseURL, Auth: jira.AuthBasic, EmailEnv: j.EmailEnv, TokenEnv: j.TokenEnv,
+			Timeout: 15 * time.Second, MaxRetries: 1, UserAgent: "slackbridge",
+		}, jira.NewCredentials(jira.AuthBasic, get(j.EmailEnv), get(j.TokenEnv)))
+		return c.Fetch(ctx, key)
 	}
 }
 

@@ -31,6 +31,7 @@ type Runner interface {
 
 // orchResult is the one line `orchestrator --output json` prints on stdout (MVP.md §50.10).
 type orchResult struct {
+	V             int      `json:"v"`
 	RunID         string   `json:"run_id"`
 	Status        string   `json:"status"`
 	ExitCode      int      `json:"exit_code"`
@@ -61,7 +62,9 @@ func (r *LocalRunner) command(req Request) []string {
 }
 
 // forcedConfig writes a copy of the orchestrator config whose clarity threshold lets any task
-// through, for "Run anyway": the model's clarify step still records its assumptions.
+// through, for "Run anyway": the model's clarify step still records its assumptions. The guard
+// protects the config file only inside the repository, so the copy, which is outside it, lists
+// the original among its protected paths.
 func (r *LocalRunner) forcedConfig() (string, func(), error) {
 	path := r.cfg.Config
 	if path == "" {
@@ -89,6 +92,15 @@ func (r *LocalRunner) forcedConfig() (string, func(), error) {
 		policy["clarify"] = clarify
 	}
 	clarify["threshold"] = 0.01
+	if rel := repoRel(r.cfg.Dir, path); rel != "" {
+		sec, _ := doc["security"].(map[string]any)
+		if sec == nil {
+			sec = map[string]any{}
+			doc["security"] = sec
+		}
+		pp, _ := sec["protected_paths"].([]any)
+		sec["protected_paths"] = append(pp, "/"+rel)
+	}
 	out, err := yaml.Marshal(doc)
 	if err != nil {
 		return "", nil, err
@@ -104,6 +116,26 @@ func (r *LocalRunner) forcedConfig() (string, func(), error) {
 	}
 	f.Close()
 	return f.Name(), func() { os.Remove(f.Name()) }, nil
+}
+
+// repoRel is path relative to the top of dir's repository, slash-separated; "" outside it.
+func repoRel(dir, path string) string {
+	out, err := exec.Command("git", "-C", dir, "rev-parse", "--show-toplevel").Output()
+	if err != nil {
+		return ""
+	}
+	top := strings.TrimSpace(string(out))
+	if t, err := filepath.EvalSymlinks(top); err == nil {
+		top = t
+	}
+	if p, err := filepath.EvalSymlinks(path); err == nil {
+		path = p
+	}
+	rel, err := filepath.Rel(top, path)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return ""
+	}
+	return filepath.ToSlash(rel)
 }
 
 // withForce runs fn with r's config switched to the forced copy when req.Force is set.
@@ -230,8 +262,9 @@ func (r *LocalRunner) exec(ctx context.Context, argv []string, plan bool, progre
 	}
 	show(false)
 	done := make(chan struct{})
+	every := progressEvery // read here: the goroutine may outlive this call
 	go func() {
-		t := time.NewTicker(progressEvery)
+		t := time.NewTicker(every)
 		defer t.Stop()
 		for {
 			select {
@@ -249,7 +282,7 @@ func (r *LocalRunner) exec(ctx context.Context, argv []string, plan bool, progre
 
 	res, perr := lastJSON(stdout.Bytes())
 	if perr != nil {
-		msg := "the orchestrator gave no result"
+		msg := "the orchestrator gave no result: " + perr.Error()
 		if err != nil {
 			msg += " (" + err.Error() + ")"
 		}
@@ -337,6 +370,9 @@ func formatPlan(res orchResult) string {
 	return b.String()
 }
 
+// resultVersion is the --output json line's "v" this bridge understands.
+const resultVersion = 1
+
 // lastJSON finds the last line of out that is a JSON object.
 func lastJSON(out []byte) (orchResult, error) {
 	lines := strings.Split(strings.TrimSpace(string(out)), "\n")
@@ -345,6 +381,9 @@ func lastJSON(out []byte) (orchResult, error) {
 		if strings.HasPrefix(l, "{") {
 			var r orchResult
 			if err := json.Unmarshal([]byte(l), &r); err == nil {
+				if r.V != resultVersion {
+					return r, fmt.Errorf("its result line has version %d, this bridge reads %d", r.V, resultVersion)
+				}
 				return r, nil
 			}
 		}

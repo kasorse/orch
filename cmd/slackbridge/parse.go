@@ -4,6 +4,8 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+
+	"github.com/kasorse/orch/internal/jira"
 )
 
 var mentionRE = regexp.MustCompile(`<@[A-Z0-9]+>`)
@@ -17,7 +19,9 @@ type Request struct {
 	// Task is the message without the ticket: with Jira, extra instructions and context that
 	// go along with the ticket (may be empty).
 	Task string
-	Jira string // an issue key; the orchestrator reads the ticket
+	// Jira is an issue key, or its /browse/ URL when the bridge has no jira section: the
+	// orchestrator's run --jira then checks the URL's host against its own jira.base_url.
+	Jira string
 	// Force: "Run anyway" - go on even though the orchestrator rated the task unclear.
 	Force bool
 	// ticketText is the ticket's summary and description, read by the bridge (for api_spec).
@@ -28,8 +32,9 @@ type Request struct {
 	projectSet bool
 }
 
-// ticketRE finds a ticket anywhere in the text: a /browse/KEY URL or a KEY-123.
-var ticketRE = regexp.MustCompile(`(?:https://[^\s/>|]+/browse/)?\b([A-Z][A-Z0-9]+-[0-9]+)\b`)
+// ticketRE finds a ticket anywhere in the text: a /browse/KEY URL (with a Data Center context
+// path) or a KEY-123.
+var ticketRE = regexp.MustCompile(`(https?://[^\s>|]+?/browse/)?\b([A-Z][A-Z0-9]+-[0-9]+)\b`)
 
 // shortTicketRE is a bare number at the start, "15230" or "#15230", expanded with
 // jira.default_project_key.
@@ -54,7 +59,17 @@ func (c *Config) Parse(text, channel string) (Request, error) {
 	}
 	t = strings.TrimSpace(t)
 	if loc := ticketRE.FindStringSubmatchIndex(t); loc != nil {
-		req.Jira = t[loc[2]:loc[3]]
+		req.Jira = t[loc[4]:loc[5]]
+		if loc[2] >= 0 { // a URL names a key on one instance: never read the same key from another
+			req.Jira = t[loc[0]:loc[1]]
+			if c.Jira != nil {
+				key, err := jira.ParseRef(req.Jira, c.Jira.BaseURL)
+				if err != nil {
+					return req, err
+				}
+				req.Jira = key
+			}
+		}
 		t = t[:loc[0]] + " " + t[loc[1]:]
 	} else if m := shortTicketRE.FindStringSubmatch(t); m != nil && c.Jira != nil && c.Jira.DefaultProjectKey != "" {
 		req.Jira = c.Jira.DefaultProjectKey + "-" + m[1]

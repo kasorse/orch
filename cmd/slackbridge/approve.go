@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// Planner is a runner that can preview a task and run the previewed run later (T6). Only the
+// Planner is a runner that can preview a task and run the previewed run later. Only the
 // local runner is one: the orchestrator's --mode plan stops after the decision, and resume
 // runs the same persisted run.
 type Planner interface {
@@ -108,18 +108,23 @@ func (b *Bridge) Force(user, key, channel, msgTS string) {
 // the task or its ticket names to the task, so even the steps without tools see it.
 func (b *Bridge) addAPIContract(project string, j *job) {
 	p := b.cfg.Projects[project]
-	if p.APISpec == nil || p.Local == nil || j.req.apiDone {
+	if p.APISpec == nil || j.req.apiDone {
 		return
 	}
 	j.req.apiDone = true
-	fresh, err := p.APISpec.Refresh(b.ctx, p.Local.Dir)
+	path, err := apiSpecCache(project)
+	if err != nil {
+		log.Printf("%s: api_spec: %v", project, err)
+		return
+	}
+	fresh, err := p.APISpec.Refresh(b.ctx, path)
 	if err != nil {
 		log.Printf("%s: api_spec refresh: %v", project, err)
 		b.out.Post(j.channel, j.ts, fmt.Sprintf(":warning: could not refresh the API spec (%v); using the cached copy", err))
 	} else if fresh {
 		log.Printf("%s: api_spec refreshed", project)
 	}
-	contract, err := p.APISpec.Contract(p.Local.Dir, j.req.Task+"\n"+j.req.ticketText)
+	contract, err := p.APISpec.Contract(path, j.req.Task+"\n"+j.req.ticketText)
 	if err != nil {
 		log.Printf("%s: api_spec contract: %v", project, err)
 		return

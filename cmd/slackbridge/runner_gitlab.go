@@ -12,8 +12,8 @@ import (
 	"time"
 )
 
-// GitLabRunner triggers a pipeline that runs the orchestrator in CI (specs/slack-gitlab
-// T2), then follows it until it ends. The job itself opens the merge request.
+// GitLabRunner triggers a pipeline that runs the orchestrator in CI (README: "The CI job"),
+// then follows it until it ends. The job itself opens the merge request.
 type GitLabRunner struct {
 	cfg   *GitLab
 	http  *http.Client
@@ -57,7 +57,7 @@ func (r *GitLabRunner) Run(ctx context.Context, in Request, progress func(string
 	form := url.Values{}
 	form.Set("token", trig)
 	form.Set("ref", r.cfg.Ref)
-	form.Set("variables[ORCH_TASK]", task)
+	form.Set("variables[ORCH_TASK]", safeTask(task)) // the job passes it as one argument, never a flag
 	if in.Jira != "" {
 		form.Set("variables[ORCH_JIRA]", in.Jira) // the job passes it as --jira
 	}

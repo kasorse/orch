@@ -1,6 +1,6 @@
 // slackbridge takes a task from a Slack message and runs the orchestrator on it, then
-// answers in the message's thread (specs/slack-gitlab). It is a separate module: it starts
-// `orchestrator` as a program and reads only its `--output json` line, like bench/.
+// answers in the message's thread. It starts `orchestrator` as a program and reads only its
+// `--output json` line; from the core it imports only the Jira client and the secret rules.
 package main
 
 import (
@@ -28,7 +28,7 @@ type Poster interface {
 	// Post returns the new message ts ("" on failure).
 	Post(channel, threadTS, text string) string
 	React(channel, ts, emoji string)
-	// PostApproval posts text with Run and Cancel buttons whose value is key (T6).
+	// PostApproval posts text with Run and Cancel buttons whose value is key .
 	PostApproval(channel, threadTS, text, key string)
 	// PostAsk posts the orchestrator's questions with a Run anyway button whose value is key.
 	PostAsk(channel, threadTS, text, key string)

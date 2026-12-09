@@ -6,6 +6,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -37,9 +38,9 @@ type Project struct {
 	// (case-insensitive) belongs to this project, e.g. [proj-web, web].
 	JiraMatch []string `yaml:"jira_match"`
 	// APISpec: refresh this OpenAPI document before each run and add the contract of the
-	// endpoints the task or ticket names to the task (local runner only).
+	// endpoints the task or ticket names to the task.
 	APISpec *APISpec `yaml:"api_spec"`
-	// Approve plans first (--mode plan) and asks in Slack before running (T6). local only.
+	// Approve plans first (--mode plan) and asks in Slack before running. local only.
 	Approve bool    `yaml:"approve"`
 	Local   *Local  `yaml:"local"`
 	GitLab  *GitLab `yaml:"gitlab"`
@@ -57,7 +58,7 @@ type Local struct {
 	Timeout    string `yaml:"timeout"` // Go duration, default 60m
 }
 
-// GitLab triggers a pipeline that runs the orchestrator in CI (specs/slack-gitlab T2).
+// GitLab triggers a pipeline that runs the orchestrator in CI (README: "The CI job").
 type GitLab struct {
 	BaseURL         string `yaml:"base_url"`   // default https://gitlab.com
 	ProjectID       string `yaml:"project_id"` // numeric id or url-encoded path
@@ -134,13 +135,18 @@ func (c *Config) Validate() error {
 			p = append(p, fmt.Sprintf("projects.%s: empty", name))
 			continue
 		}
-		if a := pr.APISpec; a != nil && (a.URL == "" || a.Path == "") {
-			p = append(p, fmt.Sprintf("projects.%s.api_spec needs url and path", name))
+		if a := pr.APISpec; a != nil {
+			if a.URL == "" {
+				p = append(p, fmt.Sprintf("projects.%s.api_spec needs url", name))
+			}
+			p = appendDuration(p, "projects."+name+".api_spec.max_age", a.MaxAge)
 		}
 		switch pr.Runner {
 		case "local":
 			if pr.Local == nil || pr.Local.Dir == "" {
 				p = append(p, fmt.Sprintf("projects.%s.local.dir is required", name))
+			} else {
+				p = appendDuration(p, "projects."+name+".local.timeout", pr.Local.Timeout)
 			}
 		case "gitlab":
 			if pr.Approve {
@@ -149,6 +155,8 @@ func (c *Config) Validate() error {
 			g := pr.GitLab
 			if g == nil || g.ProjectID == "" || g.Ref == "" || g.TriggerTokenEnv == "" {
 				p = append(p, fmt.Sprintf("projects.%s.gitlab needs project_id, ref and trigger_token_env", name))
+			} else {
+				p = appendDuration(p, "projects."+name+".gitlab.timeout", g.Timeout)
 			}
 		default:
 			p = append(p, fmt.Sprintf("projects.%s.runner must be local or gitlab, got %q", name, pr.Runner))
@@ -167,6 +175,17 @@ func (c *Config) Validate() error {
 		return fmt.Errorf("invalid configuration:\n  %s", strings.Join(p, "\n  "))
 	}
 	return nil
+}
+
+// appendDuration adds a problem when v is set but not a positive Go duration ("90m").
+func appendDuration(p []string, key, v string) []string {
+	if v == "" {
+		return p
+	}
+	if d, err := time.ParseDuration(v); err != nil || d <= 0 {
+		return append(p, fmt.Sprintf("%s: %q is not a duration such as 90m", key, v))
+	}
+	return p
 }
 
 func (c *Config) Allowed(user string) bool {

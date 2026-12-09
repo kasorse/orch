@@ -28,14 +28,13 @@ channels: {}
 
 projects:
   # Runs on this machine with ANTHROPIC_API_KEY from the bridge's environment.
-  # approve: plan first, then Run/Cancel buttons in the thread (T6).
+  # approve: plan first, then Run/Cancel buttons in the thread.
   orchestrator:
     runner: local
     approve: true
     # jira_match: [proj-web, web]
     # api_spec:                         # refresh before each run, add the named endpoints' contract
-    #   url: https://…/swagger.json
-    #   path: swagger-cache/swagger.json  # relative to local.dir, keep it git-ignored
+    #   url: https://…/swagger.json       # cached in the user cache dir, never in the repository
     #   max_age: 1h
     local:
       dir: /Users/you/src/orch
@@ -46,7 +45,7 @@ projects:
       # env_command: ...
       timeout: 60m
 
-  # Triggers the orchestrator job in GitLab CI (specs/slack-gitlab T2); the job opens the MR.
+  # Triggers the orchestrator job in GitLab CI (README: "The CI job"); the job opens the MR.
   # web:
   #   runner: gitlab
   #   gitlab:

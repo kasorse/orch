@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -64,8 +65,9 @@ func TestValidate(t *testing.T) {
 	c.AllowedUsers = nil
 	c.Projects["x"] = &Project{Runner: "ssh"}
 	c.Channels["C2"] = "nope"
+	c.Projects["web"].Local.Timeout = "an hour"
 	err := c.Validate()
-	for _, want := range []string{"allowed_users is required", "runner must be local or gitlab", `project "nope"`} {
+	for _, want := range []string{"allowed_users is required", "runner must be local or gitlab", `project "nope"`, `local.timeout: "an hour"`} {
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("want %q in %v", want, err)
 		}
@@ -116,6 +118,15 @@ echo '{"v":1,"run_id":"r1","status":"completed","exit_code":0,"workflow":["imple
 	os.WriteFile(fake, []byte("#!/bin/sh\necho boom >&2\nexit 2\n"), 0o755)
 	o = r.Run(context.Background(), Request{Task: "t"}, func(string) {})
 	if o.OK || !strings.Contains(o.Text, "boom") {
+		t.Fatalf("%+v", o)
+	}
+
+	// A result line of another version is not read as this one.
+	os.WriteFile(fake, []byte(`#!/bin/sh
+echo '{"v":2,"run_id":"r1","status":"completed","exit_code":0}'
+`), 0o755)
+	o = r.Run(context.Background(), Request{Task: "t"}, func(string) {})
+	if o.OK || !strings.Contains(o.Text, "version 2") {
 		t.Fatalf("%+v", o)
 	}
 }
@@ -336,7 +347,7 @@ func TestLocalRunnerStreamsLog(t *testing.T) {
 	defer func() { progressEvery = old }()
 	dir := t.TempDir()
 	fake := filepath.Join(dir, "orch")
-	os.WriteFile(fake, []byte("#!/bin/sh\necho step-one >&2\nsleep 0.2\necho step-two >&2\necho '{\"run_id\":\"r\",\"status\":\"completed\",\"exit_code\":0}'\n"), 0o755)
+	os.WriteFile(fake, []byte("#!/bin/sh\necho step-one >&2\nsleep 0.2\necho step-two >&2\necho '{\"v\":1,\"run_id\":\"r\",\"status\":\"completed\",\"exit_code\":0}'\n"), 0o755)
 	var mu sync.Mutex
 	var seen []string
 	r := &LocalRunner{cfg: &Local{Dir: dir, Orchestrator: fake}}
@@ -349,10 +360,10 @@ func TestLocalRunnerStreamsLog(t *testing.T) {
 
 func TestParseJira(t *testing.T) {
 	c := testConfig()
-	c.Jira = &JiraConfig{DefaultProjectKey: "PROJ"}
+	c.Jira = &JiraConfig{BaseURL: "https://example.atlassian.net", DefaultProjectKey: "PROJ"}
 	cases := []struct{ text, project, jira, task string }{
 		{"<https://example.atlassian.net/browse/PROJ-15230>", "", "PROJ-15230", ""},
-		{"<@UBOT> api: https://x.atlassian.net/browse/PROJ-1 only the header, please", "api", "PROJ-1", "only the header, please"},
+		{"<@UBOT> api: https://example.atlassian.net/browse/PROJ-1 only the header, please", "api", "PROJ-1", "only the header, please"},
 		{"PROJ-15230: skip the backend part", "", "PROJ-15230", "skip the backend part"},
 		{"please do PROJ-15230; the endpoint returns {id, items}", "", "PROJ-15230", "please do ; the endpoint returns {id, items}"},
 		{"15230 use the table from Orders", "", "PROJ-15230", "use the table from Orders"},
@@ -366,9 +377,17 @@ func TestParseJira(t *testing.T) {
 			t.Errorf("%q: %+v %v", tc.text, r, err)
 		}
 	}
+	// A link to another instance would read the same key from ours: refused.
+	if _, err := c.Parse("https://other.atlassian.net/browse/PROJ-1 x", "C9"); err == nil || !strings.Contains(err.Error(), "does not match") {
+		t.Errorf("foreign host: %v", err)
+	}
 	c.Jira = nil
 	if r, _ := c.Parse("15230 x", "C9"); r.Jira != "" || r.Task != "15230 x" {
 		t.Errorf("no default key: %+v", r)
+	}
+	// Without a jira section the URL goes to run --jira as written, which checks its host.
+	if r, _ := c.Parse("https://jira.corp/jira/browse/PROJ-7 x", "C9"); r.Jira != "https://jira.corp/jira/browse/PROJ-7" || r.Task != "x" {
+		t.Errorf("url passthrough: %+v", r)
 	}
 	lr := &LocalRunner{cfg: &Local{}}
 	got := fmt.Sprint(lr.command(Request{Jira: "PROJ-1", Task: "notes"}))
@@ -467,7 +486,10 @@ func TestNeedsInputReplyAndForce(t *testing.T) {
 
 func TestForcedConfigLowersThreshold(t *testing.T) {
 	dir := t.TempDir()
-	os.WriteFile(filepath.Join(dir, "o.yaml"), []byte("version: 2\npolicy:\n  clarify:\n    threshold: 0.8\n  stages: {x: 1}\n"), 0o644)
+	if out, err := exec.Command("git", "-C", dir, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v %s", err, out)
+	}
+	os.WriteFile(filepath.Join(dir, "o.yaml"), []byte("version: 2\npolicy:\n  clarify:\n    threshold: 0.8\n  stages: {x: 1}\nsecurity:\n  protected_paths: [/Makefile]\n"), 0o644)
 	r := &LocalRunner{cfg: &Local{Dir: dir, Config: "o.yaml"}}
 	path, cleanup, err := r.forcedConfig()
 	if err != nil {
@@ -477,6 +499,10 @@ func TestForcedConfigLowersThreshold(t *testing.T) {
 	cleanup()
 	if !strings.Contains(string(b), "threshold: 0.01") || !strings.Contains(string(b), "version: 2") || !strings.Contains(string(b), "x: 1") {
 		t.Fatalf("%s", b)
+	}
+	// The copy is outside the repository, so it protects the original by name.
+	if !strings.Contains(string(b), "- /Makefile\n") || !strings.Contains(string(b), "- /o.yaml\n") {
+		t.Fatalf("protected_paths: %s", b)
 	}
 	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Error("temp config left behind")
@@ -494,14 +520,15 @@ func TestAPISpecContract(t *testing.T) {
 	  "Res":{"type":"object","properties":{"status":{"type":"string","description":"Possible values: Ok; Error"}}}}}}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, doc) }))
 	defer srv.Close()
-	a := &APISpec{URL: srv.URL, Path: "cache/swagger.json"}
-	if fresh, err := a.Refresh(context.Background(), dir); err != nil || !fresh {
+	a := &APISpec{URL: srv.URL}
+	path := filepath.Join(dir, "cache", "openapi.json")
+	if fresh, err := a.Refresh(context.Background(), path); err != nil || !fresh {
 		t.Fatal(fresh, err)
 	}
-	if fresh, _ := a.Refresh(context.Background(), dir); fresh {
+	if fresh, _ := a.Refresh(context.Background(), path); fresh {
 		t.Error("a fresh copy is not downloaded again")
 	}
-	got, err := a.Contract(dir, "create items by {{shop/orders/item/query}}, see https://x.io/a/b")
+	got, err := a.Contract(path, "create items by {{shop/orders/item/query}}, see https://x.io/a/b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -513,7 +540,7 @@ func TestAPISpecContract(t *testing.T) {
 	if strings.Contains(got, "/api/v1/other") {
 		t.Error("only the named endpoints")
 	}
-	if got, _ := a.Contract(dir, "no endpoints here"); got != "" {
+	if got, _ := a.Contract(path, "no endpoints here"); got != "" {
 		t.Errorf("%q", got)
 	}
 }

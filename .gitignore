@@ -3,5 +3,5 @@
 orchestrator.yaml
 /bin
 graphify-out
-/slackbridge/slackbridge
-/slackbridge/slackbridge.yaml
+/cmd/slackbridge/slackbridge
+/cmd/slackbridge/slackbridge.yaml

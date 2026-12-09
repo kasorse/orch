@@ -112,6 +112,11 @@ it (`internal/report` imports only `domain`), and it never selects or routes a m
 shortcut that shares code between the two modules; if `bench/` needs a field, the orchestrator
 must write it for an operator's sake too.
 
+`cmd/slackbridge` (the Slack bot, `cmd/slackbridge/README.md`) is a client of the orchestrator in
+the same module: it starts `orchestrator` as a program, reads only its `--output json` line, and
+from the core imports only `internal/jira`, `internal/domain` and `internal/secretscan`; it is the
+only package that imports the Slack library (both enforced by `cmd/slackbridge/imports_test.go`).
+
 ## Decision flow (MVP.md §8–§9)
 
 ```

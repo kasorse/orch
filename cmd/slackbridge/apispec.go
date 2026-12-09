@@ -16,31 +16,31 @@ import (
 
 // APISpec keeps a project's OpenAPI document fresh and gives the agents the part a task needs.
 // The decision and clarify steps have no tools, so the contract of every endpoint the task or
-// its ticket names goes into the task text; the full file stays in the repository (Path) for
-// the steps that read code.
+// its ticket names goes into the task text. The cached document lives outside the repository:
+// a worktree run would not see it there, and in the tree it would make the run refuse to start.
 type APISpec struct {
 	URL    string `yaml:"url"`
-	Path   string `yaml:"path"`    // relative to local.dir, git-ignored, e.g. swagger-cache/swagger.json
 	MaxAge string `yaml:"max_age"` // refresh when older, default 1h
 	// MaxBytes caps the contract added to a task, default 12000.
 	MaxBytes int `yaml:"max_bytes"`
 }
 
-func (a *APISpec) file(dir string) string {
-	if filepath.IsAbs(a.Path) {
-		return a.Path
+// apiSpecCache is where the project's document is kept.
+func apiSpecCache(project string) (string, error) {
+	dir, err := os.UserCacheDir()
+	if err != nil {
+		return "", err
 	}
-	return filepath.Join(dir, a.Path)
+	return filepath.Join(dir, "slackbridge", project, "openapi.json"), nil
 }
 
 // Refresh downloads the document when the copy is older than MaxAge. A failed download keeps
 // the old copy and is reported, not fatal.
-func (a *APISpec) Refresh(ctx context.Context, dir string) (fresh bool, err error) {
+func (a *APISpec) Refresh(ctx context.Context, path string) (fresh bool, err error) {
 	maxAge := time.Hour
 	if d, err := time.ParseDuration(a.MaxAge); err == nil {
 		maxAge = d
 	}
-	path := a.file(dir)
 	if st, err := os.Stat(path); err == nil && time.Since(st.ModTime()) < maxAge {
 		return false, nil
 	}
@@ -81,8 +81,8 @@ var endpointRE = regexp.MustCompile(`[A-Za-z0-9_{}.-]+(?:/[A-Za-z0-9_{}.-]+)+`)
 
 // Contract renders the operations whose path ends with an endpoint named in text, with their
 // schemas resolved, as Markdown for the task. "" when none matches.
-func (a *APISpec) Contract(dir, text string) (string, error) {
-	raw, err := os.ReadFile(a.file(dir))
+func (a *APISpec) Contract(path, text string) (string, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", err
 	}
@@ -115,7 +115,7 @@ func (a *APISpec) Contract(dir, text string) (string, error) {
 	sort.Strings(wanted)
 	r := schemaRenderer{schemas: doc.Components.Schemas}
 	var b strings.Builder
-	fmt.Fprintf(&b, "API contract (from %s, the full OpenAPI document is %s):\n", a.URL, a.Path)
+	fmt.Fprintf(&b, "API contract (from %s):\n", a.URL)
 	for _, p := range wanted {
 		for _, method := range []string{"get", "post", "put", "patch", "delete"} {
 			op, ok := doc.Paths[p][method]
@@ -162,7 +162,7 @@ func (a *APISpec) Contract(dir, text string) (string, error) {
 		limit = 12000
 	}
 	if len(out) > limit {
-		out = out[:limit] + "\n… (cut; see " + a.Path + ")\n"
+		out = out[:limit] + "\n… (cut)\n"
 	}
 	return out, nil
 }
