@@ -7344,7 +7344,9 @@ any (§51.15).
 
 **The check** (SPEC §2.3). The pipeline loop's `green` on a ticket whose entry is `checking` (after a
 review round's push too, Q2) goes to the check instead of `done` (`startCheck`), only for a
-pipeline that succeeded: one green by the table alone (`canceled`, `skipped`, `manual`, no pipeline,
+pipeline that succeeded or is `manual` (only manual jobs left, as a branch environment's on_stop
+leaves every sku-master pipeline; PMC-1522's first live run ended `failed` on it): one green by the
+table alone (`canceled`, `skipped`, no pipeline,
 still running past the timeout) may have deployed nothing, so the ticket ends `failed` with
 `AcceptanceReport` ("the pipeline did not succeed" and its status) and no check runs; a `report`
 pipeline ends the ticket as before, with no check. The service's configuration is read again: without `acceptance` the ticket

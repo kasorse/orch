@@ -10,7 +10,8 @@ proposals, confirmed) are in SPEC.md §0. TODO.md: R13.
 Follow-ups of the tasks' reviews (2026-12-09, by hand after the story):
 
 - The check runs only after a pipeline that succeeded: green by the verdict's table alone
-  (`canceled`, `skipped`, `manual`, none, still running) ends the ticket `failed`, no check (SPEC §2.3).
+  (`canceled`, `skipped`, none, still running) ends the ticket `failed`, no check (SPEC §2.3). A
+  `manual` pipeline is checked (v0.5.9): sku-master's ends so on its environment's on_stop jobs.
 - An acceptance label with a `listener.labels.stages` label is `blocked` before any run.
 - The red-first check and the check load the tests' configuration as a run does: the org layer
   merged, then validated (`loadServiceConfig`).
