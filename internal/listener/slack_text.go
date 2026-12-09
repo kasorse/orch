@@ -223,6 +223,15 @@ func SlackOutcome(r SlackResult) string {
 	return strings.Join(lines, "\n")
 }
 
+// SlackNotRun is the outcome message of a task that ended before any run: the result's word and why
+// (the service or the project is not named, the checkout is refused, the ticket is too long).
+func SlackNotRun(r Result, reason string) string {
+	if strings.TrimSpace(reason) == "" {
+		reason = "no reason was recorded"
+	}
+	return slackWord(r) + ": the task did not run: " + slackText(reason)
+}
+
 // slackCostLine is the last line of an outcome: its cost and its run.
 func slackCostLine(cost float64, runID string) string {
 	return fmt.Sprintf("Cost $%.2f, run %s.", cost, slackRun(runID))

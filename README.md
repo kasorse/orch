@@ -52,7 +52,8 @@ and every process's output in `logs/`. A failed or stopped run continues with
 - [Security](docs/security.md): the threat model, the permission of each step, the guard, the test
   sandbox, extensions, what leaves the machine, what is not protected.
 - [Delivery](docs/delivery.md): the commit, the branch and the merge request.
-- [Jira](docs/jira.md): a ticket as the task, stories across services, the Jira listener.
+- [Jira](docs/jira.md): a ticket as the task, stories across services, the Jira listener and
+  Slack as its second source of tasks.
 - [CI and exit codes](docs/ci.md), [the API transport](docs/api-transport.md),
   [developing the orchestrator](docs/testing.md).
 

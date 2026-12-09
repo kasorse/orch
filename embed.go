@@ -101,8 +101,11 @@ type Status struct {
 	// they hold no slot.
 	Reviewing []string
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs
-	// and plans that ended since Listen was called.
+	// and plans that ended since Listen was called, a Slack task's included.
 	Outcomes map[string]int
+	// Slack counts the Slack tasks not finished by phase (queued, running, planned, needs_input),
+	// with listener.slack; a Slack task in a slot is in Running as slack:<channel>/<ts>.
+	Slack map[string]int
 }
 
 // Listen is `orchestrator jira listen` as a call: the fail-fast chain, the flock, GET /myself,

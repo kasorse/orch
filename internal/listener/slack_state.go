@@ -111,6 +111,11 @@ type SlackEntry struct {
 	// RunID and RunDir are the run in progress or the last one; RunDir is derived, checked on load.
 	RunID  string `json:"run_id,omitempty"`
 	RunDir string `json:"run_dir,omitempty"`
+	// StartedAt is when the last run was about to start: a restart finds the run by it when RunID is
+	// not known yet. Interrupted says the listener's stop cut that run off: it is resumed on restart
+	// whatever its run.json shows (a ticket's Entry has the same two).
+	StartedAt   time.Time `json:"started_at,omitzero"`
+	Interrupted bool      `json:"interrupted,omitempty"`
 	// Progress is the progress message of the run (SPEC §5.2).
 	Progress SlackWrite `json:"progress,omitzero"`
 	// Prompt is the message with the buttons.
@@ -236,6 +241,8 @@ func (e SlackEntry) validate() error {
 		return errors.New("an outcome goes with a finished task only")
 	case e.Phase == SlackRunning && e.Service == "":
 		return errors.New("a running task needs its service")
+	case e.Interrupted && e.Phase != SlackRunning:
+		return errors.New("interrupted goes with a running task only")
 	case e.Phase == SlackQueued && e.QueuedAt.IsZero():
 		return errors.New("a queued task needs queued_at")
 	case (e.Phase == SlackPlanned || e.Phase == SlackNeedsInput) && (e.ExpiresAt.IsZero() || e.RunID == ""):

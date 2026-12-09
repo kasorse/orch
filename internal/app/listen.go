@@ -24,6 +24,7 @@ import (
 	"github.com/kasorse/orch/internal/listener"
 	"github.com/kasorse/orch/internal/persistence"
 	"github.com/kasorse/orch/internal/provider"
+	"github.com/kasorse/orch/internal/slack"
 )
 
 // orchestrator jira listen (specs/jira-listener/SPEC.md): a supervisor that polls Jira for tickets
@@ -118,6 +119,9 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	if cfg.Listener == nil || cfg.GitLab == nil || cfg.Jira == nil {
 		return &apperr.ConfigError{Msg: fmt.Sprintf("jira listen needs the listener, gitlab and jira sections in %s", opts.configPath)}
 	}
+	if err := checkSlackMode(cfg.Listener.Slack); err != nil {
+		return err
+	}
 	wd, err := filepath.Abs(dir)
 	if err != nil {
 		return fmt.Errorf("cannot resolve the working directory %s: %w", dir, err)
@@ -174,6 +178,11 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	// environment is shaped after it (specs/embed/SPEC.md §2.4), and the git processes of the
 	// checkout get the shaped one.
 	r.jira = newListenerJiraClient(cfg)
+	if cfg.Listener.Slack != nil {
+		// Like Jira's, the Slack client takes its tokens at its construction, before the environment
+		// loses them (specs/slack-listener/SPEC.md §9).
+		r.slack = newListenerSlack(cfg, r.logf)
+	}
 	if cfg.Listener.Story != nil {
 		r.catalog = newListenerGitLab(cfg, r.logf)
 	}
@@ -222,6 +231,17 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 	if err := checkStoryReporter(cfg.Listener, bot); err != nil {
 		return err
 	}
+	if r.slack != nil {
+		// auth.test before the first poll: the bot's own user, whose messages are ignored (SPEC §2.1).
+		id, err := r.slack.Me(ctx)
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil
+			}
+			return err
+		}
+		r.slackBot = id.UserID
+	}
 
 	if err := r.loadState(); err != nil {
 		return err
@@ -230,6 +250,7 @@ func listen(ctx context.Context, dir string, opts listenOptions, stderr io.Write
 		return err
 	}
 	r.logf("listening on %s for %s tickets labelled %s", cfg.Jira.BaseURL, strings.Join(cfg.Listener.Query.Projects, ", "), cfg.Listener.Query.Label)
+	r.startSlack()
 	return r.run()
 }
 
@@ -350,6 +371,16 @@ type listenRunner struct {
 	// already reported. Only the loop's goroutine reads them.
 	nextRetain  time.Time
 	limitLogged bool
+
+	// Slack (listen_slack.go; nil and empty without listener.slack): the client, the bot's own user
+	// (auth.test), whether Slack refused a token (nothing more is written to it), the end of the
+	// Socket Mode goroutine, and by task key the in-memory wait of a task the infrastructure sent back
+	// to the queue (guarded by mu).
+	slack      *slack.Client
+	slackBot   string
+	slackAuth  atomic.Bool
+	slackDone  chan struct{}
+	slackRetry map[string]slackWait
 
 	// The status (listen_status.go): heartbeat is heartbeat.json's path, "" for none; statusMu makes
 	// publish one call at a time; the rest is guarded by mu.
@@ -560,6 +591,9 @@ func (r *listenRunner) cycle(key string, body func() error) error {
 	if panicked == "" {
 		return err
 	}
+	if skey, ok := slackKeyOf(key); ok {
+		return r.slackPanicked(skey, panicked)
+	}
 	e, ok := r.entry(key)
 	switch {
 	case !ok || e.Phase == listener.PhaseFinished:
@@ -641,8 +675,9 @@ func logSuffix(path string) string {
 //
 //   - The credential helper's entries (GIT_CONFIG_COUNT, GIT_CONFIG_KEY_n, GIT_CONFIG_VALUE_n) are
 //     set. They name `<exe> git-credential --config <path>` and hold no secret.
-//   - The Jira variables and the parent-session variables are removed. It runs after the Jira
-//     client was built: the client took the values at its construction.
+//   - The Jira variables, with listener.slack the Slack ones, and the parent-session variables are
+//     removed. It runs after the Jira and Slack clients were built: they took the values at their
+//     construction.
 //   - The names of the Jira and GitLab variables are registered with execution.ScrubCredentials:
 //     provider CLIs and the test command never get the GitLab token, while git keeps it, for the
 //     helper.
@@ -660,7 +695,9 @@ func (r *listenRunner) environment() error {
 		}
 	}
 
-	unset := []string{r.cfg.Jira.EmailEnv, r.cfg.Jira.TokenEnv}
+	// The Slack tokens go too: like the Jira client, the Slack client took them at its construction,
+	// and no process of a run, git included, gets a Slack variable (specs/slack-listener/SPEC.md §9).
+	unset := append([]string{r.cfg.Jira.EmailEnv, r.cfg.Jira.TokenEnv}, r.cfg.Listener.SlackEnvNames()...)
 	for _, kv := range os.Environ() {
 		if name, _, _ := strings.Cut(kv, "="); execution.IsParentSessionVar(name) {
 			unset = append(unset, name)
@@ -774,6 +811,12 @@ func (r *listenRunner) run() error {
 		r.cancel()
 	}
 	r.wg.Wait()
+	if r.slackDone != nil {
+		// Every run has ended: the Socket Mode goroutine is stopped (a --once listener, too) and its
+		// last event handled before the listener returns.
+		r.cancel()
+		r.waitSlack()
+	}
 	r.mu.Lock()
 	r.stopped = true
 	r.mu.Unlock()
@@ -811,6 +854,9 @@ func (r *listenRunner) serve() error {
 		if err := r.reviewPass(); err != nil {
 			return err
 		}
+		// The queued Slack tasks take the free slots first, in the order they came (SPEC §4 of
+		// specs/slack-listener); the poll's tickets take what is left.
+		r.slackPass()
 		err := r.poll()
 		if !isFatalListen(err) {
 			r.polled(err)

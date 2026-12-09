@@ -7199,9 +7199,10 @@ them is not caught (§41.8).
 A message in Slack becomes a run of the listener: one `orchestrator jira listen` process takes
 tickets from Jira and messages from Slack, with the same slots, checkouts and state. This section
 grows with the tasks of `specs/slack-listener`; so far it has the configuration and the client
-(SL01), the pure parts in `internal/listener`: the message, the entry and the texts (SL02), and
-what the run needs: the Slack source, Run anyway and a plan without a question (SL03). Nothing
-starts the client yet: with `listener.slack` the listener still polls Jira only.
+(SL01), the pure parts in `internal/listener`: the message, the entry and the texts (SL02), what
+the run needs: the Slack source, Run anyway and a plan without a question (SL03), and the listener
+taking Slack tasks with `mode: auto`: the loop, the slots, the thread and the restart (SL04).
+`mode: approve` is refused at start until SL05 builds the plan with Run and Cancel.
 
 **Configuration** (SPEC §1). Slack is turned on by the section, like every listener feature, not
 by a flag:
@@ -7323,6 +7324,82 @@ in advance (`tailOptions.approved`, honoured by `review` when a mode is pinned):
 nothing is asked on stdin, and the run stops after the decision, `pending` with its decision and
 workflow, resumable (§37.3); `resumeRun --mode auto` then runs it from the first step. `run --mode
 plan` at a terminal asks as before.
+
+**The start** (SPEC §2.1, §9). With `listener.slack` the listener builds its Slack client before the
+environment loses the tokens (with Jira's, `newListenerSlack`), removes both variables from its own
+process with the Jira ones, and calls `auth.test` after `/myself`, before the state is read and the
+first poll: the bot's user, whose mention is removed from a message. Socket Mode then runs in a
+goroutine of its own beside the loop until the listener stops (a `--once` listener too, until its
+runs ended). Slack refusing a token, at the start or later (`auth`), stops the listener with exit 2,
+as Jira's does: the runs in progress are cut off and resumed on restart, and nothing more is written
+to Slack. Any other Slack failure is a log line, and the run and its outcome go on; a lost WebSocket
+is reconnected by the client.
+
+**The event** (SPEC §3, §4). The Socket Mode goroutine hands each event to `onSlack`, which never
+starts a run. A message from someone not in `users` gets one reply ("Only the users in
+listener.slack.users start a run here") and a log line; a click from them is a log line. A message
+whose key is already in the state (Slack delivered it again) is dropped, and so is a reply in the
+thread of a task (SL06 reads those). Otherwise `ParseSlack` reads it (a refusal is one reply naming
+why), a ticket the Jira flow has in progress is refused ("the listener is running PROJ-1 from
+Jira"), and under `r.mu` the entry is added `queued` with `queued_at` and saved; the message gets
+`:eyes:`, a reply "Queued for *billing*, 1 ahead." when it has to wait (a run of its service in
+progress, a task of it queued before, or no slot free), and the loop is woken (`r.wake`). With `mode:
+auto` no button is posted, so a click is a log line.
+
+**The loop and the slots** (SPEC §4). `serve` calls `slackPass` before each `poll`: the queued Slack
+tasks in `queued_at` order (then by key) take the free slots, at most one run per service, with the
+same `canStart` and slot map as the tickets. A Slack task's slot key is `slack:<channel>/<ts>`, so a
+ticket of its service waits for it as for another ticket ("PAY-13 waits for slack:C…/1765…, which
+is running in billing"), and a Slack task waits for a ticket's run the same way: a Slack task and a
+ticket of one service never run at once. A Slack task waiting for a busy service holds nothing back:
+the next one, or a ticket of another service, takes the slot. A task whose ticket names its service
+(no service from the message or the channel) takes a slot with its service unknown and binds it once
+the ticket is read; a service busy by then sends it back to the queue, its service now known.
+
+**The run** (SPEC §3.3, §3.4, §4). `processSlack`, in the slot's goroutine: a named ticket is read
+(`jira.Fetch`, `jira.Comments`, never written: no claim, comment or transition) and rendered with
+the message as the operator's notes (`jira.Render`); its labels and components name the service and
+project when the message did not. Then `checkout.prepare(service, project)` (the project from
+`slack.services`, else the ticket's, else the allowed group's default), `configFor`, the task file
+`tasks/slack-<channel>-<ts>.<attempt>.json` (validated as the run takes it), the entry `running` with
+`started_at` and `attempts` saved, and `runTask` with the task as a value, `--mode auto`, in this
+process: with one slot its output goes to the listener's stderr, with more to
+`logs/slack-<channel>-<ts>.<attempt>.log`. A panic in the run is the task's `failed` (`internal
+error: …`), never the listener's end. What goes wrong before the run maps as for a ticket: a
+checkout refused or a service the ticket does not name ends the task `blocked` or `failed` with one
+message ("*Needs input*: the task did not run: …"); a clone, a fetch or Jira failing sends it back to
+the queue after `listener.Backoff` over `poll_interval` (in memory, forgotten on restart). A provider
+failure after the run started goes back to the queue the same way, and the next turn resumes the run
+it stopped (its worktree and steps) instead of starting another.
+
+**The thread** (SPEC §5). The progress message is the ticket's progress comment with Slack as the
+sink: the same `withProgress` and `progressWriter` (its goroutine sends the newest value only, one
+request at a time, so a step never waits on Slack), created at the first step with its intent saved
+before the post and its ts after, then edited (`chat.update`) at each step, and at the end to one line
+("Run `…` ended: done."). It is posted whatever `listener.progress` says. Its text is
+`SlackProgressBody`: the run, the service, the attempt of at most 4 (the message and its 3 answers),
+the step, the fix count and the branch. Then `listener.Decide` gives the outcome, as for a ticket;
+`closeSlack` saves the entry `finished` with its outcome, reason, `finished_at` and the outcome
+message's intent in one save, posts `SlackOutcome` in the thread (the merge request's link, the
+review verdict, the answer of a run without `implement`, redacted, the failure, the cost and the
+run), records its ts, and reacts `:white_check_mark:`, `:warning:` (exit 6) or `:x:`. An outcome is
+never posted twice: an intent without a ts stays (a 429 alone clears it, since Slack refused before
+processing). A merge request opened from Slack is not watched (A4): neither `listener.pipeline` nor
+`listener.review` takes it.
+
+**The restart** (SPEC §8). After the tickets, the recovery walks `State.Slack`: a `running` task goes
+on in a slot of its own (waiting for one, one per service), the way a ticket's does: its run, the
+recorded one or the newest run of this message created since `started_at`, is resumed when it did
+not end or the stop cut it off (the same progress message edited), its outcome posted when it ended,
+and the task queued again when its run never began. A `queued` task stays queued for `slackPass`;
+`planned` and `needs_input` wait for their expiry (SL05, SL06). Without `listener.slack` the Slack
+entries wait in the state untouched. A message sent while the listener was down is not read (A8).
+
+**The status and the retention.** `heartbeat.json` and `Options.OnStatus` (`Status.Slack`) count the
+Slack tasks not finished by phase; a Slack task in a slot is in `running` as `slack:<channel>/<ts>`,
+and its outcome is counted in `outcomes` with the tickets'. With `listener.retention` a finished Slack
+task is forgotten like a finished ticket (its entry, task files and logs), and a run a Slack entry
+names is never removed.
 
 ---
 
@@ -7536,8 +7613,9 @@ non-permissive until it has it).
 
 ## 53.5 Not covered (SPEC §10)
 
-A `Source` interface for Slack or another origin of tasks (the seam is the supervisor loop of
-`listen.go` against the Jira calls it makes; the interface is cut when the second source exists); a
+A `Source` interface for Slack or another origin of tasks. The second source exists now (§51.19):
+its seam is `slackPass` beside `poll` in the supervisor loop of `listen.go`, both filling the same
+slots, and there is still no `Source` interface (specs/slack-listener §12); a
 `transport` floor in the org layer; the Jira or GitLab token from anything but the environment;
 two runs of one service at once (§51.14); a webhook; a UI; an in-memory verify server and a credential helper
 script; publishing the module (a tag, a proxy, the mirror's CI). Several `Listen` calls in one

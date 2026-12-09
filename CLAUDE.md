@@ -76,7 +76,10 @@ MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the co
 client and the pure parts in `internal/listener`: `ParseSlack`, `SlackEntry` and the texts, escaped
 with `SlackEscape`; and the run's side: `task.source` kind `slack`, the task file's `slack` and
 `clarify_override` (Run anyway: `task.clarification.status: overridden`, MVP.md §49.6), and the
-listener's plan approved in advance (`tailOptions.approved`); nothing starts the client yet).
+listener's plan approved in advance (`tailOptions.approved`); and the listener taking Slack tasks
+with `mode: auto`, `internal/app/listen_slack.go`: the Socket Mode handler, `slackPass` before
+`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart;
+`mode: approve` is refused at start until SL05).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -562,7 +565,21 @@ fallback: stacked on the same-repository task it
   a model's; a resume keeps its persisted decision. A completed run without `implement` that left an
   answer ends its ticket `done` with the answer as the comment (`internal/app/listen_answer.go`,
   read from the run's artifacts, `secretscan.Redact`, then `listener.Answer`: escaped line by line,
-  at most 24 KiB); there is no merge request, so nothing is watched or reviewed.
+  at most 24 KiB); there is no merge request, so nothing is watched or reviewed. With
+  `listener.slack` (MVP.md §51.19, `specs/slack-listener/`, `internal/app/listen_slack.go`) Slack is
+  the listener's second source of tasks: the Socket Mode goroutine's handler (`onSlack`) only checks
+  the author against `listener.slack.users` (anyone else gets one reply), parses, adds the entry
+  `queued` to `State.Slack` under `r.mu`, saves and wakes the loop; it never starts a run. `serve`'s
+  `slackPass`, before `poll`, starts the queued tasks in `queued_at` order in the tickets' slots
+  (slot key `slack:<channel>/<ts>`, the same `canStart`/`bind`): a Slack task and a ticket of one
+  service never run at once. `processSlack` runs `runTask` in the slot's goroutine as `process` does;
+  a ticket a message names is read only (never claimed, commented or moved; one the Jira flow has in
+  progress is refused). The thread gets only Go's texts, escaped: a reaction, one progress message
+  (the same `progressWriter` with Slack as its sink, so a step never waits on Slack) and the
+  outcome, its intent saved before the post and never posted twice; a failed Slack call is a log
+  line, and Slack refusing a token stops the listener with exit 2. The restart resumes a `running`
+  Slack task as a ticket's and leaves a `queued` one queued. No process of a run gets a Slack
+  variable, and the run never calls Slack.
 - Stages always get the user's original request (through `action.taskBlock`); the translation
   is only for the decision provider and relevant-file search. After a clarify step the stages
   that take the task (research, investigate, implement, review) get, after it, the rendered
@@ -730,16 +747,17 @@ holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
-`listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
+`listener.max_parallel` is above 1; a Slack task's is `logs/slack-<channel>-<ts>.<attempt>.log`); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
 plan`, `plan_dir`, `children` and `links`); a ticket whose run opened a merge request has, with `listener.pipeline`, the phase `watching` and
 `pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15); with `listener.review` a ticket done with its merge request open
 has the phase `reviewing` and `review {project, iid, seen, rounds, upto, threads, notes}` until the
 merge request is merged or closed (MVP.md §51.16);
 `heartbeat.json` (the listener's status, rewritten at every poll, run start and
-end and at least every `poll_interval`; a record for a probe, never read back; the listener opens no
+end and at least every `poll_interval`, with `slack` counting the unfinished Slack tasks by phase; a
+record for a probe, never read back; the listener opens no
 port); with `listener.retention` a daily pass, while no run is in progress,
-forgets tickets finished longer ago (their entry, stamped `finished_at` by the pass, task files and
+forgets tickets and Slack tasks finished longer ago (their entry, stamped `finished_at` by the pass, task files and
 logs) and removes runs that old with their worktrees, never a plan's entry or a branch (MVP.md
 §51.9); the clones, references included, live in
 `listener.services_dir` (`.clone-*` is a clone in progress).

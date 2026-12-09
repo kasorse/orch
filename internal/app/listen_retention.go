@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,8 +29,14 @@ func (r *listenRunner) retain() {
 	}
 	r.nextRetain = r.now().Add(retainEvery)
 	forgotten := r.forgetOld()
-	for _, key := range forgotten {
-		for _, pattern := range []string{filepath.Join(r.tasksDir, key+".*.json"), filepath.Join(r.logsDir, key+".*.log")} {
+	slackForgotten := r.forgetOldSlack()
+	stems := slices.Clone(forgotten)
+	for _, key := range slackForgotten {
+		channel, ts, _ := strings.Cut(key, "/")
+		stems = append(stems, slackFileName(channel, ts))
+	}
+	for _, stem := range stems {
+		for _, pattern := range []string{filepath.Join(r.tasksDir, stem+".*.json"), filepath.Join(r.logsDir, stem+".*.log")} {
 			files, _ := filepath.Glob(pattern)
 			for _, f := range files {
 				if err := os.Remove(f); err != nil {
@@ -39,9 +46,44 @@ func (r *listenRunner) retain() {
 		}
 	}
 	runs := r.removeOldRuns()
-	if len(forgotten) > 0 || runs > 0 {
+	switch {
+	case len(slackForgotten) > 0:
+		r.logf("retention: %d ticket(s) and %d Slack task(s) forgotten, %d run(s) removed (older than %s)",
+			len(forgotten), len(slackForgotten), runs, r.lc.Retention)
+	case len(forgotten) > 0 || runs > 0:
 		r.logf("retention: %d ticket(s) forgotten, %d run(s) removed (older than %s)", len(forgotten), runs, r.lc.Retention)
 	}
+}
+
+// forgetOldSlack is forgetOld for the Slack tasks (specs/slack-listener/SPEC.md §3.2): a finished
+// task's finished_at is set when it ends, so it is dropped once that is longer ago than the retention.
+// It returns the keys it dropped.
+func (r *listenRunner) forgetOldSlack() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	now := r.now()
+	var forgotten []string
+	changed := false
+	for key, e := range r.state.Slack {
+		switch {
+		case e.Phase != listener.SlackFinished:
+		case e.FinishedAt.IsZero():
+			e.FinishedAt = now
+			r.state.Slack[key] = e
+			changed = true
+		case now.Sub(e.FinishedAt) >= r.lc.Retention:
+			r.state.DropSlack(key)
+			forgotten = append(forgotten, key)
+			changed = true
+		}
+	}
+	if changed {
+		if err := r.saveLocked(); err != nil {
+			r.logf("retention: %s", firstLineOf(err.Error()))
+		}
+	}
+	sort.Strings(forgotten)
+	return forgotten
 }
 
 // forgetOld stamps the finished entries the pass sees for the first time and drops those stamped
@@ -87,6 +129,9 @@ func (r *listenRunner) removeOldRuns() int {
 	r.mu.Lock()
 	named := map[string]bool{}
 	for _, e := range r.state.Tickets {
+		named[e.RunID] = true
+	}
+	for _, e := range r.state.Slack {
 		named[e.RunID] = true
 	}
 	r.mu.Unlock()

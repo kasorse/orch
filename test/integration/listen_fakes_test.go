@@ -516,6 +516,8 @@ type listenEnv struct {
 	invocationsLog string
 	// maxAttempts is listener.max_attempts.
 	maxAttempts int
+	// slack is a listener with listener.slack: its tokens are set again before each start.
+	slack bool
 }
 
 type listenOptions struct {
@@ -539,6 +541,9 @@ type listenOptions struct {
 	progress bool
 	// labelStages is listener.labels.stages, one "label: [stages]" entry each (specs/listener-ticket §2).
 	labelStages []string
+	// slack sets listener.slack, mode auto, with the channel listenSlackChannel going to billing
+	// (specs/slack-listener); the test points the listener at its fake Slack (listen_slack_test.go).
+	slack bool
 }
 
 func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
@@ -587,6 +592,16 @@ func newListenEnv(t *testing.T, o listenOptions) *listenEnv {
 	if o.progress {
 		blockers += "\n  progress: true"
 	}
+	if o.slack {
+		blockers += fmt.Sprintf(`
+  slack:
+    bot_token_env: SLACK_BOT_TOKEN
+    app_token_env: SLACK_APP_TOKEN
+    users: [%s]
+    mode: auto
+    channels:
+      %s: billing`, listenSlackUser, listenSlackChannel)
+	}
 	if len(o.labelStages) > 0 {
 		blockers += "\n  labels:\n    stages:"
 		for _, entry := range o.labelStages {
@@ -632,7 +647,7 @@ gitlab:
 `, wd, childCfg, attempts, blockers, listenReporter, apiToken, groups)
 	})
 	return &listenEnv{t: t, wd: wd, svc: svc, bare: bare, cfg: cfg, childCfg: childCfg, jira: j,
-		invocationsLog: invocationsLog, maxAttempts: attempts}
+		invocationsLog: invocationsLog, maxAttempts: attempts, slack: o.slack}
 }
 
 // listenerEnvNames are the variables the listener changes in its own process (specs/embed/SPEC.md
@@ -646,6 +661,11 @@ func (e *listenEnv) setJiraEnv() {
 	e.t.Helper()
 	e.t.Setenv("JIRA_EMAIL", jiraEmail)
 	e.t.Setenv("JIRA_API_TOKEN", jiraToken)
+	if e.slack {
+		// The Slack tokens go the same way (specs/slack-listener/SPEC.md §9).
+		e.t.Setenv("SLACK_BOT_TOKEN", slackBotToken)
+		e.t.Setenv("SLACK_APP_TOKEN", slackAppToken)
+	}
 }
 
 // resetListenerProcessEnv puts the process's environment where a listener finds it at its start: the
@@ -711,6 +731,7 @@ func (e *listenEnv) listenOnce() (string, error) {
 type listenerState struct {
 	V       int                          `json:"v"`
 	Tickets map[string]listenerStateItem `json:"tickets"`
+	Slack   map[string]slackStateItem    `json:"slack"`
 }
 
 type listenerStateItem struct {
