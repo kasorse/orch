@@ -1,9 +1,13 @@
 # Acceptance: the ticket's tests in another repository, written first, run against the deployed change
 
-Status: **in progress** (approved 2026-12-09), 3 of 5 tasks done (AC01, AC02, AC03, 2026-12-09); AC04 is
-built and waits for the operator's full `scripts/check.sh` (its As built). The owner's
-decisions O1–O8 and answers Q1–Q5 (the author's proposals, confirmed) are in SPEC.md §0.
-TODO.md: R13.
+Status: **built, waiting for the operator's gates** (approved 2026-12-09), 3 of 5 tasks ticked (AC01,
+AC02, AC03, 2026-12-09); AC04 and AC05 are built (their As built) and wait for the operator's full
+`scripts/check.sh` (`go vet`, `gofmt -l`, the sharded integration run), which their runs' test step
+(`scripts/check-changed.sh`) does not make. Left to the operator as well: the live check of SPEC.md
+§10 (PMC-1522 with sku-master and pim-qa: the feature environment reachable from the listener's pod,
+`deploy:dev:branch` ending after the rollout, the time of one check iteration) and `graphify update .`.
+The owner's decisions O1–O8 and answers Q1–Q5 (the author's proposals, confirmed) are in SPEC.md §0.
+TODO.md: R13 (no `TODO.md` in this checkout).
 
 | done | task | title | depends on |
 |---|---|---|---|

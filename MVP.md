@@ -7198,11 +7198,26 @@ them is not caught (§41.8).
 A ticket whose behaviour only end-to-end tests in a repository of their own prove (for PIM Core,
 `HnBI/pim/pim-qa`) gets those tests written first, by a run in the tests' repository, and checked by
 Go against the service's deployed branch after its pipeline is green; a red check is the service's
-to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0). This
-section grows with its tasks; AC01 built the pure part: the configuration, its checks, the state
-entry, the verdict table and the comments; AC02 the write step; AC03 the service's run with the
-tests' diff and the check after the green pipeline; AC04 the fix run of a red check, the check after
-a review round, the restart, the retry and `ai-restart` (below).
+to fix. The design record is `specs/acceptance/` (the owner's decisions O1–O8 in `SPEC.md` §0, what
+each task built differently in its `## As built`). AC01 built the pure part: the configuration, its
+checks, the state entry, the verdict table and the comments; AC02 the write step; AC03 the service's
+run with the tests' diff and the check after the green pipeline; AC04 the fix run of a red check, the
+check after a review round, the restart, the retry and `ai-restart`; AC05 the scenarios (below).
+
+```
+claimed → acceptance:writing → running → watching → acceptance:checking → finished
+                                             ↑                │ red
+                                             └── fix run ─────┘
+```
+
+Three rules hold the feature together. **No call reads two repositories** (§48.8): the write run
+sees the tests' clone and the ticket; the service's run and its fix runs see the service and the
+tests' diff as fenced text, never a checkout of the tests. **A fix never changes the tests** (O3): a
+fix run is a `revise` update of the service's merge request only, and one that finds a test
+contradicting the ticket changes nothing, which ends the ticket `blocked` for a person. **The check
+is Go's command** (§38): the operator's `check.command`, run by Go like `test.command`, its exit code
+alone deciding through `CheckVerdict`; no model runs it, reads its verdict or picks the tests (the
+model lists them, Go checks the list against the diff).
 
 **Configuration** (§51.2). `acceptance` is in the service's run configuration (`config.AcceptanceConfig`,
 `internal/config/acceptance.go`), strict: an unknown key under `acceptance`, `when` or `check` is an
@@ -7416,6 +7431,24 @@ at once (`decidedAcceptance`): the tests a retry keeps; for an update of the tes
 those tests as `writing` (the last checked commit and list kept), so the next pick updates it again
 even when `ai-restart`'s label was removed meanwhile; else none. Tests carried from another service
 are dropped when the service is named.
+
+**Scenarios** (`test/integration/listen_acceptance_test.go`). SPEC's PMC-1522 cycle end to end: the
+listener against the fake Jira, the fake CLIs and two GitLab projects - the service's bare
+repository, and the tests' `pim-qa`, which the listener clones, fetches and pushes to over https
+(`git http-backend` behind a CONNECT proxy that git's global configuration names, since the
+listener accepts only an https origin for a project it names) - the fake GitLab API with the
+service's merge request and its pipelines, and a check that is a script recording its three
+variables and exiting with the number a file holds. Green the first time (the Draft push option,
+red first against the empty environment, the check against the service's branch, both merge
+requests in the final comment); red, then fixed (the fix run's requirement and evidence, the tests'
+branch unmoved, one attempt); red past `max_fixes` (`blocked`, the tests named, no output);
+red first refused (`blocked`, the service never runs); the fix run's objection (changed nothing,
+`blocked` with its summary); a check that cannot judge (exit 2, `failed`, no fix).
+
+**To confirm on the live system** (SPEC §10, the operator's gate): the feature environment is
+reachable from the listener's pod; `deploy:dev:branch` ends after the rollout (else `check.sh`
+needs a readiness wait); and the time from a pipeline's start to the deploy, which one check
+iteration takes.
 
 ---
 

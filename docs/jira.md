@@ -273,6 +273,48 @@ In Docker:
   Know the limits: only threads are read, not plain comments; whoever has the Developer role in
   the project can give the listener work; a ticket moved back to the queue is not picked up while
   its merge request is open.
+* **`acceptance` writes a ticket's end-to-end tests first, in their own repository, and runs them
+  against the deployed change.** It goes in the *service's* run configuration (a run you start by
+  hand refuses it) and needs `listener.pipeline`, because the check follows the green pipeline that
+  deployed the merge request's branch. A ticket with one of `when.labels` (none: as before) gets:
+  1. a run in the tests' repository (`project`, cloned as the service named by its last segment and
+     run under its own configuration) that writes or changes the tests and pushes them as a
+     **Draft** merge request; the model lists the test methods it wrote, and the listener checks each
+     against the diff;
+  2. with `red_first`, the check against the shared environment, without the change: tests that
+     already pass test nothing, and the ticket is `blocked` before the service is touched;
+  3. the service's run, given the tests' diff as read-only text (it never sees the other
+     repository), its merge request and pipeline as usual;
+  4. after the green pipeline, the check against the deployed branch. Exit 0: done, the comment
+     names both merge requests and the tests (the tests' one stays a Draft for you to mark ready).
+     Exit 1: a fix run on the service's merge request, with the check's output as data, up to
+     `max_fixes`, then `blocked` with the tests named. A fix never changes the tests: a fix run
+     that finds a test contradicting the ticket changes nothing and the ticket is `blocked` with its
+     explanation, for you to decide. Any other exit, or the timeout: `failed`, no fix.
+
+  ```yaml
+  acceptance:                          # in the service's orchestrator.yaml
+    when:
+      labels: [ai-qa]                  # required; not the queue, restart or stage labels
+    project: my-group/my-service-qa    # the tests' repository, under gitlab.allowed_groups
+    instructions: acceptance/qa.md     # optional text for the write run, at most 16 KiB
+    check:
+      command: "sh acceptance/check.sh"  # runs in a worktree of the tests' branch, as test.command does
+      timeout: 30m                     # 1m..2h
+    red_first: true
+    max_fixes: 2                       # 0..5
+  ```
+
+  The check command is yours and is trusted like `test.command`: it runs in the tests' sandbox and
+  environment (their `test.env_pass`) and gets `ORCH_ACCEPTANCE_TESTS` (`<path>#<method>` joined by
+  `,`; turn it into your runner's selection), `ORCH_ACCEPTANCE_ENV` (the merge request's source
+  branch, empty for the red-first run; derive the environment's address from it) and
+  `ORCH_TICKET`. Exit 1 must mean only "tests failed": use another code when there are no results
+  or the environment is not there. Its output stays in the ticket's run
+  (`logs/acceptance-check.*`), never in Jira. Only the listed methods run, never the whole suite.
+  `ai-restart` updates the tests' open Draft instead of starting over. Before relying on it, check
+  on one ticket that the deployed environment is reachable from the listener and is up when the
+  pipeline ends (MVP.md §51.19).
 * **Set `listener.retention`** (`720h`, say; at least `24h`). Without it nothing is ever removed:
   the state, the task files, the logs and each service's runs and the worktrees of failed runs
   grow until the volume is full. With it the listener, once a day and while no run is in
