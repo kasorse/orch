@@ -39,19 +39,38 @@ var scrubEnvNameRE = regexp.MustCompile(`^[A-Z_][A-Z0-9_]*$`)
 const listenerTaskGone = "--listener-task is gone: the Jira listener runs a ticket in its own process and passes the task as a value, there is no child run to hand a file to (specs/embed)"
 
 // listenerTask is the ticket the listener rendered (specs/jira-listener/SPEC.md §7.2, specs/embed/
-// SPEC.md §2.1), with the variables the run must not pass on. The listener passes it to runTask as a
-// value and records it as tasks/<KEY>.<attempt>.json before the run: the file is the record and what
-// a restart reads back. The run makes no Jira call; everything it knows of the ticket is here.
+// SPEC.md §2.1), or the Slack message it took (specs/slack-listener/SPEC.md §3.4), with the
+// variables the run must not pass on. The listener passes it to runTask as a value and records it as
+// tasks/<KEY>.<attempt>.json (tasks/slack-<channel>-<ts>.<attempt>.json) before the run: the file is
+// the record and what a restart reads back. The run makes no Jira or Slack call; everything it knows
+// of the ticket and the message is here.
 type listenerTask struct {
-	V           int       `json:"v"`
-	Key         string    `json:"key"`
-	URL         string    `json:"url"`
-	FetchedAt   time.Time `json:"fetched_at"`
+	V int `json:"v"`
+	// Key, URL and FetchedAt are the ticket's; all three empty for a Slack message that named none.
+	Key         string    `json:"key,omitempty"`
+	URL         string    `json:"url,omitempty"`
+	FetchedAt   time.Time `json:"fetched_at,omitzero"`
 	Description string    `json:"description"`
 	ScrubEnv    []string  `json:"scrub_env"`
 	// Stages is the set a label of listener.labels.stages chose (specs/listener-ticket/SPEC.md §2.2),
 	// in the workflow's order: the run is a run --stage of them. Absent when the decision chooses.
 	Stages []domain.Stage `json:"stages,omitempty"`
+	// Slack is the message the task came from; a task needs Key or Slack.
+	Slack *domain.SlackRef `json:"slack,omitempty"`
+	// ClarifyOverride is the Slack user who pressed Run anyway (specs/slack-listener/SPEC.md §7.2): a
+	// clarity re-check that stays below the threshold does not stop this run, and task.clarification
+	// records overridden_by: slack:<user>. Only a task file carries it: run has no flag for it and no
+	// config key sets it.
+	ClarifyOverride string `json:"clarify_override,omitempty"`
+}
+
+// clarifyOverride is who task.clarification names in overridden_by when this task stays unclear,
+// "" when it stops as any task does.
+func (in *listenerTask) clarifyOverride() string {
+	if in == nil || in.ClarifyOverride == "" {
+		return ""
+	}
+	return "slack:" + in.ClarifyOverride
 }
 
 // RunListenerTask makes the call the listener makes for one ticket, without the listener around it:
@@ -120,15 +139,41 @@ func parseListenerTask(data []byte) (listenerTask, error) {
 		return listenerTask{}, errors.New("the listener task has data after its JSON object")
 	}
 
-	switch {
-	case in.V != listenerTaskVersion:
+	if in.V != listenerTaskVersion {
 		return listenerTask{}, fmt.Errorf("the listener task: v is %d, want %d", in.V, listenerTaskVersion)
-	case !domain.ValidTicketKey(in.Key):
-		return listenerTask{}, fmt.Errorf("the listener task: key %q is not an issue key like PAY-12", in.Key)
-	case !absoluteHTTPS(in.URL):
-		return listenerTask{}, fmt.Errorf("the listener task: url %q is not an absolute https URL", in.URL)
-	case in.FetchedAt.IsZero():
-		return listenerTask{}, errors.New("the listener task: fetched_at is not set")
+	}
+	if in.Key == "" {
+		// A Slack message that named no ticket (specs/slack-listener/SPEC.md §3.4).
+		switch {
+		case in.Slack == nil:
+			return listenerTask{}, errors.New(`the listener task: key "" is not an issue key like PAY-12, and there is no slack: it needs key or slack`)
+		case in.URL != "" || !in.FetchedAt.IsZero():
+			return listenerTask{}, errors.New("the listener task: url and fetched_at are a ticket's, and it has no key")
+		}
+	} else {
+		switch {
+		case !domain.ValidTicketKey(in.Key):
+			return listenerTask{}, fmt.Errorf("the listener task: key %q is not an issue key like PAY-12", in.Key)
+		case !absoluteHTTPS(in.URL):
+			return listenerTask{}, fmt.Errorf("the listener task: url %q is not an absolute https URL", in.URL)
+		case in.FetchedAt.IsZero():
+			return listenerTask{}, errors.New("the listener task: fetched_at is not set")
+		}
+	}
+	if in.Slack != nil {
+		if err := in.Slack.Validate(); err != nil {
+			return listenerTask{}, fmt.Errorf("the listener task: %v", err)
+		}
+	}
+	if in.ClarifyOverride != "" {
+		switch {
+		case in.Slack == nil:
+			return listenerTask{}, errors.New("the listener task: clarify_override comes from Slack, and it has no slack")
+		case !domain.ValidSlackUser(in.ClarifyOverride):
+			return listenerTask{}, fmt.Errorf("the listener task: clarify_override %q is not a Slack user ID", in.ClarifyOverride)
+		}
+	}
+	switch {
 	case strings.TrimSpace(in.Description) == "":
 		return listenerTask{}, errors.New("the listener task: description is empty")
 	case len(in.Description) > maxListenerDescriptionBytes:
@@ -162,7 +207,16 @@ func absoluteHTTPS(s string) bool {
 }
 
 // listenerTaskSource is the task.source a listener task records: the ticket it was rendered from,
-// marked as handed over by the listener.
+// marked as handed over by the listener, with the Slack message that named it, if one did; or,
+// without a ticket, the Slack message alone (kind slack, specs/slack-listener/SPEC.md §3.4).
 func listenerTaskSource(in listenerTask) *domain.TaskSource {
-	return &domain.TaskSource{Kind: domain.TaskSourceJira, Key: in.Key, URL: in.URL, FetchedAt: in.FetchedAt, Listener: true}
+	var slack *domain.SlackRef
+	if in.Slack != nil {
+		ref := *in.Slack
+		slack = &ref
+	}
+	if in.Key == "" {
+		return &domain.TaskSource{Kind: domain.TaskSourceSlack, Slack: slack}
+	}
+	return &domain.TaskSource{Kind: domain.TaskSourceJira, Key: in.Key, URL: in.URL, FetchedAt: in.FetchedAt, Listener: true, Slack: slack}
 }

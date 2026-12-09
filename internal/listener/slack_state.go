@@ -3,7 +3,6 @@ package listener
 import (
 	"errors"
 	"fmt"
-	"regexp"
 	"strings"
 	"time"
 
@@ -127,20 +126,15 @@ type SlackEntry struct {
 	FinishedAt time.Time   `json:"finished_at,omitzero"`
 }
 
-var (
-	slackChannelPattern = regexp.MustCompile(`^[CDG][A-Z0-9]{1,30}$`)
-	slackUserPattern    = regexp.MustCompile(`^[UW][A-Z0-9]{1,30}$`)
-	slackTSPattern      = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,9}$`)
-)
-
-// ValidSlackUser reports whether s has the shape of a Slack user ID.
-func ValidSlackUser(s string) bool { return slackUserPattern.MatchString(s) }
+// ValidSlackUser reports whether s has the shape of a Slack user ID (domain.ValidSlackUser: the
+// run's task.source.slack is checked by the same pattern).
+func ValidSlackUser(s string) bool { return domain.ValidSlackUser(s) }
 
 // ValidSlackChannel reports whether s has the shape of a Slack channel ID.
-func ValidSlackChannel(s string) bool { return slackChannelPattern.MatchString(s) }
+func ValidSlackChannel(s string) bool { return domain.ValidSlackChannel(s) }
 
 // ValidSlackTS reports whether s has the shape of a Slack message ts.
-func ValidSlackTS(s string) bool { return slackTSPattern.MatchString(s) }
+func ValidSlackTS(s string) bool { return domain.ValidSlackTS(s) }
 
 // SlackKey is the key of the task the message ts in channel started.
 func SlackKey(channel, ts string) string { return channel + "/" + ts }

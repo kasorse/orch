@@ -3115,6 +3115,12 @@ Nothing on the resume path calls an AI provider or makes an HTTP request before 
 `run` saves `run.json` (with the workflow), `decision.json` and `project_context.json`
 before the dirty-tree refusal, so a refused run is resumable once the tree is clean.
 
+A planned listener run resumes the same way (§51.19, specs/slack-listener §6): the listener calls
+`runTask` with `--mode plan` and gives the approval in advance (`tailOptions.approved`, no question
+on stdin), the run stops `pending` with its decision and workflow, and once the plan is approved in
+Slack the listener's `resumeRun --mode auto` runs the tail of a fresh run from the first step.
+Nothing else gives an approval in advance: `run --mode plan` asks as always.
+
 ## 37.4 Loading and validation
 
 The run directory is inside the worktree, and a model's step can write there, so what is
@@ -5641,6 +5647,7 @@ request → translate (unchanged)
                 → re-check: P(clear) of request + clarification   (decision.Provider.Clarity)
                 → below: interactive → the operator adds to the task → re-check, up to clarify.max_rounds
                          auto, or rounds spent → the run stops: task needs input (§49.6)
+                         (a listener task with clarify_override → overridden, the run goes on)
         → policy: project if P(project) >= project_threshold (unchanged)
         → Context Manager (query: request + clarification)
         → classification: complexity + research + development (+ scope_story)
@@ -5764,6 +5771,15 @@ After a re-check `P(clear) >= policy.clarify.threshold` makes the clarification 
   the last P(clear) against the threshold. The run has no decision, no `decision.json` and no
   workflow; `resume` refuses it (§37.3) and the operator starts a new run with the missing
   details in the task. The calls the step made are counted in the run's outcome.
+* **overridden** (Run anyway, §51.19, specs/slack-listener §7.2): a listener task file with
+  `clarify_override: <user>` (`ClarifyLoop.Override`) lets the run go on where it would stop as
+  above. The clarification ends `status: overridden` with `overridden_by: slack:<user>`,
+  `decision.json`'s `clarity.status` is `overridden` (its reason "p=0.55 < 0.80, overridden by
+  slack:U…"), the decision is made, and the stages get the clarification as written: the open
+  points and the model's assumptions. The override comes only from that task file: `run` has no
+  flag for it and no config key sets it. A re-check that reaches the threshold is `clear` with or
+  without it. An overridden run never counts as clear: `decisions calibrate` counts it as unclear,
+  and `policy_hash` does not change (the override is not policy).
 
 ## 49.7 The stages after the change
 
@@ -5831,14 +5847,15 @@ layer's) and in `policy.explore` (→ `investigation`); `actions.analyze` and `a
 ```
 
 It is absent when the first check cleared the threshold, with `clarify.enabled: false`, for a
-story task and after a failed pre-check. `status` is `clear` or `unclear`; `by` is `operator`,
-`docs`, `assumption` or absent (open). `checks` holds P(clear) of the pre-check and then of every
+story task and after a failed pre-check. `status` is `clear`, `unclear` or `overridden` (§49.6,
+with `overridden_by`, `"<source>:<id>"` such as `slack:U0123456789`, set exactly then, and the last
+check below the threshold); `by` is `operator`, `docs`, `assumption` or absent (open). `checks` holds P(clear) of the pre-check and then of every
 re-check. It is validated strictly on load: probabilities in [0, 1], `len(checks) == 1 +
 len(rounds)`, the first round of kind `clarify`, the closed sets (an interactive round has no
 assumption, a source only on a docs answer) and the byte caps.
 
 **`decision.json`**: `clarity {threshold, checks, status, reason}` (`status` is `disabled` under
-`clarify.enabled: false`), `usage.clarify[]` and `usage.clarity_recheck[]`. The usage is counted in
+`clarify.enabled: false`, `overridden` after Run anyway), `usage.clarify[]` and `usage.clarity_recheck[]`. The usage is counted in
 `outcome.decision_overhead` and in `limits.max_cost_usd` (§45.2), and `policy_hash` covers
 `policy.clarify.threshold`. A trace without them still loads.
 
@@ -5846,8 +5863,10 @@ assumption, a source only on a docs answer) and the byte caps.
 headings, the parsed points; a record that nothing reads back), `logs/clarify-<N>.{stdout,stderr}.log`
 and `logs/decide-clarity-<N>.{stdout,stderr}.log` per re-check; N from 1.
 
-**`summary.md`** has a Clarification section (§43.2); `decisions calibrate` shows the P(clear)
-distribution and the share of runs that stopped `task needs input` (§45.4) and proposes nothing.
+**`summary.md`** has a Clarification section (§43.2; an overridden one says who ran it anyway);
+`decisions calibrate` shows the P(clear) distribution and the share of runs that stopped `task
+needs input` (§45.4), counts an overridden run as unclear ("unclear 2 (1 overridden)"), and
+proposes nothing.
 
 ## 49.10 Resume
 
@@ -7180,8 +7199,9 @@ them is not caught (§41.8).
 A message in Slack becomes a run of the listener: one `orchestrator jira listen` process takes
 tickets from Jira and messages from Slack, with the same slots, checkouts and state. This section
 grows with the tasks of `specs/slack-listener`; so far it has the configuration and the client
-(SL01) and the pure parts in `internal/listener`: the message, the entry and the texts (SL02).
-Nothing starts the client yet: with `listener.slack` the listener still polls Jira only.
+(SL01), the pure parts in `internal/listener`: the message, the entry and the texts (SL02), and
+what the run needs: the Slack source, Run anyway and a plan without a question (SL03). Nothing
+starts the client yet: with `listener.slack` the listener still polls Jira only.
 
 **Configuration** (SPEC §1). Slack is turned on by the section, like every listener feature, not
 by a flag:
@@ -7279,6 +7299,30 @@ through every text); a code value is in backticks with its own backticks removed
 mentioned only by a valid ID and a link made only of an http(s) URL with nothing that could close
 or relabel it. The answer, redacted by the caller (`secretscan.Redact`), is escaped line by line and
 cut at 3000 bytes, never inside an escape, with a line naming the run.
+
+**What the run gets** (SPEC §3.4). The listener's task file (`listenerTask`) gains `slack {channel,
+ts, user}` and `clarify_override`; `key` is the ticket's or absent, and `parseListenerTask` requires
+`key` or `slack` (without a key, no `url` and no `fetched_at`; the IDs' shapes are
+`domain.ValidSlackChannel`, `ValidSlackTS`, `ValidSlackUser`, which `internal/listener` uses too).
+The file is `tasks/slack-<channel>-<ts>.<attempt>.json`. A Jira task file without the new keys is
+written and read as before. `listenerTaskSource` records `task.source` with the new kind `slack`
+and `slack {channel, ts, user}`; a task from a ticket keeps kind `jira`, `listener: true`, and gets
+the same `slack` reference when a message named it. `run.json` validates both strictly (a `slack`
+kind has nothing of Jira, a story or a revision; `slack` on a Jira task only with `listener`). The
+run never calls Slack, and no process of the run gets a Slack variable.
+
+**Run anyway** (SPEC §7.2, §49.6). `clarify_override: <user>` reaches `ClarifyLoop.Override` as
+`slack:<user>`: a last re-check below `policy.clarify.threshold` then ends the clarification with
+`status: overridden` and `overridden_by: slack:<user>` instead of stopping the run `task needs
+input`, and the stages get it as written, the open points and the model's assumptions included.
+`run` has no flag for it and no config key sets it. A re-check that clears the threshold is `clear`
+whatever the file says; with `mode: approve`, Run anyway plans again.
+
+**A plan without a question** (SPEC §6 step 1). `runTask` called by the listener gives the approval
+in advance (`tailOptions.approved`, honoured by `review` when a mode is pinned): with `--mode plan`
+nothing is asked on stdin, and the run stops after the decision, `pending` with its decision and
+workflow, resumable (§37.3); `resumeRun --mode auto` then runs it from the first step. `run --mode
+plan` at a terminal asks as before.
 
 ---
 

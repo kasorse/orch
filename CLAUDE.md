@@ -74,7 +74,9 @@ MVP.md §51.17, §51.18, with their design record in `specs/listener-ticket/`;
 Slack as the listener's second source of tasks (`listener.slack`, the client `internal/slack`):
 MVP.md §51.19, with its design record in `specs/slack-listener/` (so far the configuration, the
 client and the pure parts in `internal/listener`: `ParseSlack`, `SlackEntry` and the texts, escaped
-with `SlackEscape`; nothing starts the client yet).
+with `SlackEscape`; and the run's side: `task.source` kind `slack`, the task file's `slack` and
+`clarify_override` (Run anyway: `task.clarification.status: overridden`, MVP.md §49.6), and the
+listener's plan approved in advance (`tailOptions.approved`); nothing starts the client yet).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -657,10 +659,13 @@ tests assemble such values at run time (`internal/secretscan`, scenario 27).
 ## Run artifacts
 
 Persisted under `.orchestrator/runs/<run-id>/`: `run.json` (with `task.source` for a
-`run --jira` task, `task.clarification` (`{threshold, checks, status, rounds}`: written once
+`run --jira` task, and for a listener task from Slack `task.source.slack {channel, ts, user}`: kind
+`slack` without a ticket, kind `jira` with `listener: true` for a ticket a message named, MVP.md
+§51.19), `task.clarification` (`{threshold, checks, status, rounds, overridden_by?}`: written once
 before the decision, absent when the first check was clear, with `clarify.enabled: false`, for
 a story task and after a failed pre-check; a run stopped `task needs input` has it and no
-decision or workflow), the `decision`,
+decision or workflow; `status: overridden` with `overridden_by: slack:<user>` when a listener task
+file's `clarify_override` let an unclear task go on, never a flag or a config key, MVP.md §49.6), the `decision`,
 `pre_run_ref`, `head_ref`, `resume_baseline` (the guard's run-start state), `provider_cli`,
 `branch_naming` (`{source, proposed?, rejected?, usage?, call?}`), `mr` (`{state: intent|pushed|created,
 remote, source, target, iid?, url?, skipped?, error?}`: the intent is saved before the push),
@@ -700,7 +705,8 @@ and `complexity.cuts`; `stages[].explored`: a stage
 `decisions calibrate` (read-only, `internal/report/calibrate.go`); full trace:
 translation, source, model, depth, complexity with choice/score agreement, every stage's
 probability/threshold (absent for a stage not asked)/forced/reason, `clarity` {threshold,
-checks, status, reason} (`status` `disabled` under `clarify.enabled: false`), latencies, and `usage` of each decision call that
+checks, status, reason} (`status` `disabled` under `clarify.enabled: false`, `overridden` after Run
+anyway, which `decisions calibrate` counts as unclear), latencies, and `usage` of each decision call that
 reported one: `translation`, `context_depth`, `classification`, `clarify`, `clarity_recheck`; the
 last two count in `outcome.decision_overhead` and `limits.max_cost_usd`; `policy_hash` covers
 `policy.clarify.threshold`),
@@ -718,7 +724,9 @@ re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch
 holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`; with Slack tasks also
 `slack`, keyed by `<channel>/<ts>`: a `listener.SlackEntry` per message, absent in an older state, §51.19),
 `lock` (flocked, one listener per directory) and `tasks/<KEY>.<attempt>.json` (the run's input, with
-`stages` when a label of `listener.labels.stages` chose them: the
+`stages` when a label of `listener.labels.stages` chose them; a Slack task's is
+`tasks/slack-<channel>-<ts>.<attempt>.json`, with `slack {channel, ts, user}` and, after Run anyway,
+`clarify_override`, and `key` or `slack` is required: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
