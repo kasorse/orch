@@ -1,6 +1,6 @@
 # Slack listener: a message in Slack becomes a run of the Jira listener
 
-Status: **draft** (0 of 6 tasks done; A1–A8 of SPEC §0 wait for the owner)
+Status: **pending** (0 of 6 tasks done)
 
 | done | task | title | repository | depends on | jira | status | branch |
 |---|---|---|---|---|---|---|---|

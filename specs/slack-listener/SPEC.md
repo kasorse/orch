@@ -20,9 +20,9 @@ The owner's (2026-12-09):
 | D2 | The Run/Cancel buttons stay: `listener.slack.mode` is `auto` (a message runs at once) or `approve` (the plan is posted with Run and Cancel; Run resumes it). |
 | D3 | `cmd/slackbridge` is not merged as a program; its code that fits the listener is moved, not rewritten (§0.1). Its runners, `env_command` and `api_spec` are not carried over. |
 
-Proposed, for the owner to confirm before SL01 starts:
+Proposed by Claude and confirmed by the owner (2026-12-09):
 
-| | proposal |
+| | decision |
 |---|---|
 | A1 | Slack is turned on by the `listener.slack` section, like every listener feature (`pipeline`, `review`, `progress`, `story`), not by a command-line flag: `jira listen` with the section serves both sources. |
 | A2 | A Slack-only listener (no `jira` section, no poll) is out of scope; the command stays `jira listen`. |
