@@ -110,3 +110,24 @@ func TestIsParentSessionVar(t *testing.T) {
 		t.Error("IsParentSessionVar disagrees with parentSessionVars")
 	}
 }
+
+// The acceptance check gets TestEnv plus acceptance.check.env_pass, credentials included; never the
+// orchestrator's own credentials or the parent session's variables.
+func TestCheckEnv(t *testing.T) {
+	t.Cleanup(resetCredentialVarsForTest)
+	t.Setenv("QA_DB_PASSWORD", "pw")
+	t.Setenv("JIRA_API_TOKEN", "jira")
+	t.Setenv("CLAUDECODE", "1")
+	t.Setenv("PATH", "/usr/bin")
+	ScrubCredentials("JIRA_API_TOKEN")
+	got := CheckEnv([]string{"QA_DB_PASSWORD", "JIRA_API_TOKEN", "CLAUDECODE", "UNSET_VAR", "PATH"})
+	if !slices.Contains(got, "QA_DB_PASSWORD=pw") || slices.Contains(got, "JIRA_API_TOKEN=jira") || slices.Contains(got, "CLAUDECODE=1") {
+		t.Errorf("CheckEnv = %q", got)
+	}
+	if n := len(slices.DeleteFunc(slices.Clone(got), func(kv string) bool { return !strings.HasPrefix(kv, "PATH=") })); n != 1 {
+		t.Errorf("PATH %d times in %q", n, got)
+	}
+	if slices.Contains(TestEnv(), "QA_DB_PASSWORD=pw") {
+		t.Error("TestEnv got the check's variable")
+	}
+}

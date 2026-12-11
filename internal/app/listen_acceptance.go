@@ -498,7 +498,7 @@ func (r *listenRunner) runCheckAt(key, what, dir, configPath, name, sha string, 
 	defer cleanup()
 	// What the check gets is what test.command gets in the tests' configuration (SPEC §1).
 	execution.AllowTestEnv(cfg.Test.EnvPass...)
-	runner := &testexec.Runner{Executor: r.osExec}
+	runner := &testexec.Runner{Executor: r.osExec, BaseEnv: execution.CheckEnv(acc.CheckEnvPass)}
 	if cfg.Test.Sandboxed() {
 		wtRepo := &repository.Repository{Dir: wt, Executor: r.osExec}
 		sandbox, err := testSandbox(r.ctx, wtRepo, cfg.Test, []string{filepath.Join(wt, ".git")})
@@ -508,6 +508,9 @@ func (r *listenRunner) runCheckAt(key, what, dir, configPath, name, sha string, 
 		runner.Sandbox = sandbox
 	}
 	result, timedOut, runErr := runAcceptanceCheck(r.ctx, runner, acc.CheckCommand, wt, env, acc.CheckTimeout)
+	// The values of acceptance.check.env_pass never leave the check: its output reaches the logs and
+	// a fix run's evidence.
+	result.Stdout, result.Stderr = redactValues(result.Stdout, acc.CheckEnvPass), redactValues(result.Stderr, acc.CheckEnvPass)
 	c := checkRun{result: result, timedOut: timedOut, ran: true}
 	if runErr != nil && !timedOut {
 		if r.stopping() {
@@ -518,6 +521,17 @@ func (r *listenRunner) runCheckAt(key, what, dir, configPath, name, sha string, 
 		c.problem = "could not run its command"
 	}
 	return c
+}
+
+// redactValues replaces in text the value of each variable names (of at least 4 bytes, so that no
+// common word goes) with [REDACTED:<name>].
+func redactValues(text string, names []string) string {
+	for _, n := range names {
+		if v := os.Getenv(n); len(v) >= 4 {
+			text = strings.ReplaceAll(text, v, "[REDACTED:"+n+"]")
+		}
+	}
+	return text
 }
 
 // redFirstOutcome is Go's table for the red-first check (SPEC §2.1): exit 1, red, goes on (""); exit

@@ -7365,7 +7365,9 @@ any (§51.15).
 
 **The check** (SPEC §2.3). The pipeline loop's `green` on a ticket whose entry is `checking` (after a
 review round's push too, Q2) goes to the check instead of `done` (`startCheck`), only for a
-pipeline that succeeded: one green by the table alone (`canceled`, `skipped`, `manual`, no pipeline,
+pipeline that succeeded or is `manual` (only manual jobs left, as a branch environment's on_stop
+leaves every sku-master pipeline; PMC-1522's first live run ended `failed` on it): one green by the
+table alone (`canceled`, `skipped`, no pipeline,
 still running past the timeout) may have deployed nothing, so the ticket ends `failed` with
 `AcceptanceReport` ("the pipeline did not succeed" and its status) and no check runs; a `report`
 pipeline ends the ticket as before, with no check. The service's configuration is read again: without `acceptance` the ticket
@@ -7374,7 +7376,10 @@ tests' service; busy or no slot: a later pass, the pipeline still green); the ti
 `checking`. It runs as the red-first check does (`runCheckAt`: a detached worktree
 `acceptance-<KEY>` of the tests' clone at the recorded `sha`, the tests' configuration's
 `test.env_pass` and `test.sandbox`, `check.timeout`), with `ORCH_ACCEPTANCE_TESTS`,
-`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`, each checked by
+`ORCH_ACCEPTANCE_ENV` the service's merge request source branch and `ORCH_TICKET`,
+and (both checks) the set variables of `acceptance.check.env_pass` (`execution.CheckEnv`: credentials
+allowed, the configuration's own and the parent session's refused; the values replaced by
+`[REDACTED:<name>]` in the output before anything keeps it), each checked by
 pattern first (`checkValuesProblem`: a branch that is not a plain name ends the ticket `failed`).
 The end of its output (64 KiB of each stream, `gitlab.TraceTail`), redacted, is appended to the
 ticket's run as `logs/acceptance-check.{stdout,stderr}.log`, one header line per check; it never

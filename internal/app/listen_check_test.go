@@ -199,10 +199,10 @@ func TestCheck_SkippedWithoutAGreenPipelineOrTheSection(t *testing.T) {
 	}
 }
 
-// Green only by the verdict's table (canceled, skipped, manual): the branch may not be deployed, so
-// the tests are not run and the ticket fails with the pipeline's status as the reason.
+// Green only by the verdict's table (canceled, skipped): the branch may not be deployed, so the tests
+// are not run and the ticket fails with the pipeline's status as the reason.
 func TestCheck_NotRunWithoutASuccessfulPipeline(t *testing.T) {
-	for _, status := range []string{"canceled", "skipped", "manual"} {
+	for _, status := range []string{"canceled", "skipped"} {
 		var out bytes.Buffer
 		r, fake, p, seen := checkRunner(t, &out, ran(0))
 		p.mr.Pipeline = &domain.Pipeline{ID: 61, Status: status}
@@ -215,6 +215,18 @@ func TestCheck_NotRunWithoutASuccessfulPipeline(t *testing.T) {
 		if posts := fake.posted(); len(posts) != 3 || !strings.Contains(posts[1], "did not succeed") {
 			t.Errorf("%s: posts = %q", status, posts)
 		}
+	}
+}
+
+// A manual pipeline (the jobs left are manual: a branch environment's on_stop, PMC-1522's
+// delete:dev:branch) ran its deployment: the tests are checked against it.
+func TestCheck_RunAfterAManualPipeline(t *testing.T) {
+	var out bytes.Buffer
+	r, _, p, seen := checkRunner(t, &out, ran(0))
+	p.mr.Pipeline = &domain.Pipeline{ID: 61, Status: "manual"}
+	pass(t, r)
+	if e := r.entryOf("PAY-1"); len(*seen) != 1 || e.Outcome != listener.ResultDone {
+		t.Errorf("%d check(s), entry %+v", len(*seen), e)
 	}
 }
 

@@ -61,6 +61,8 @@ func newAcceptanceEnv(t *testing.T, maxFixes int) *acceptanceEnv {
 	script := fmt.Sprintf(`#!/bin/sh
 printf '%%s|%%s|%%s\n' "$ORCH_ACCEPTANCE_TESTS" "$ORCH_ACCEPTANCE_ENV" "$ORCH_TICKET" >> '%[1]s/check.log'
 echo "FAILED fixture.go#Add: expected 5, got -1"
+printf '%%s' "$QA_DB_PASSWORD" > '%[1]s/secret'
+echo "connecting with $QA_DB_PASSWORD"
 read -r code < '%[1]s/exit'
 exit "$code"
 `, checkDir)
@@ -75,10 +77,12 @@ acceptance:
   check:
     command: "sh %s/check.sh"
     timeout: 1m
+    env_pass: [QA_DB_PASSWORD]
   red_first: true
   max_fixes: %d
 `, qaProject, checkDir, maxFixes)
 
+	t.Setenv("QA_DB_PASSWORD", acceptanceSecret)
 	env := newListenEnv(t, listenOptions{pPre: 0.85, pipeline: true,
 		childOpts: []func(*configOptions){func(c *configOptions) { c.extraYAML += section }}})
 	project := strings.TrimSuffix(strings.Trim(filepath.ToSlash(env.bare), "/"), ".git")
@@ -91,6 +95,9 @@ acceptance:
 		target: currentBranch(t, env.svc), checkDir: checkDir}
 	return a
 }
+
+// acceptanceSecret is the value of the check's acceptance.check.env_pass variable.
+const acceptanceSecret = "s3cr3t-db-value"
 
 // exits sets the exit code of the next checks.
 func (a *acceptanceEnv) exits(code int) {
@@ -243,6 +250,10 @@ func TestListenAcceptance_GreenFirstTime(t *testing.T) {
 	if len(checks) != 2 || checks[1] != acceptanceTest+"|"+a.branch+"|PAY-12" {
 		t.Fatalf("checks = %q, want the second against the service's branch %s", checks, a.branch)
 	}
+	// The check, and only the check, gets acceptance.check.env_pass.
+	if got, _ := os.ReadFile(filepath.Join(a.checkDir, "secret")); string(got) != acceptanceSecret {
+		t.Errorf("the check got QA_DB_PASSWORD = %q, want %q", got, acceptanceSecret)
+	}
 	comments := a.jira.botComments("PAY-12")
 	if !slices.ContainsFunc(comments, func(c string) bool { return strings.Contains(c, "Acceptance tests written: 1 method(s)") }) {
 		t.Errorf("no comment at the write step's end: %q", comments)
@@ -280,6 +291,9 @@ func TestListenAcceptance_RedThenFixed(t *testing.T) {
 	assertContains(t, "the fix run's task", text,
 		"The acceptance tests of this ticket failed against the deployed branch: "+acceptanceTest+".",
 		"The tests are not yours to change.", "expected 5, got -1")
+	// The check's output reaches the fix run with the env_pass values redacted.
+	assertContains(t, "the fix run's evidence", text, "connecting with [REDACTED:QA_DB_PASSWORD]")
+	assertNotContains(t, "the fix run's evidence", text, acceptanceSecret)
 	if second, _ := gitOutput(a.bare, "rev-parse", "refs/heads/"+a.branch); second == first {
 		t.Fatalf("the fix was not pushed\nstderr:\n%s", stderr)
 	}

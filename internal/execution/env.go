@@ -128,6 +128,21 @@ func TestEnv() []string {
 	return testEnv(os.Environ())
 }
 
+// CheckEnv is TestEnv plus the variables names, credentials included, that are set: the environment
+// of the acceptance check (acceptance.check.env_pass), never of test.command. The orchestrator's own
+// credentials and the parent session's variables stay removed.
+func CheckEnv(names []string) []string {
+	out := TestEnv()
+	credentialMu.RLock()
+	defer credentialMu.RUnlock()
+	for _, n := range names {
+		if v, ok := os.LookupEnv(n); ok && !parentSessionVars[n] && !credentialVars[n] && !slices.ContainsFunc(out, func(kv string) bool { return strings.HasPrefix(kv, n+"=") }) {
+			out = append(out, n+"="+v)
+		}
+	}
+	return out
+}
+
 func testEnv(environ []string) []string {
 	credentialMu.RLock()
 	defer credentialMu.RUnlock()

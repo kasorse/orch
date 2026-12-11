@@ -10,7 +10,8 @@ proposals, confirmed) are in SPEC.md §0. TODO.md: R13.
 Follow-ups of the tasks' reviews (2026-12-09, by hand after the story):
 
 - The check runs only after a pipeline that succeeded: green by the verdict's table alone
-  (`canceled`, `skipped`, `manual`, none, still running) ends the ticket `failed`, no check (SPEC §2.3).
+  (`canceled`, `skipped`, none, still running) ends the ticket `failed`, no check (SPEC §2.3). A
+  `manual` pipeline is checked (v0.5.9): sku-master's ends so on its environment's on_stop jobs.
 - An acceptance label with a `listener.labels.stages` label is `blocked` before any run.
 - The red-first check and the check load the tests' configuration as a run does: the org layer
   merged, then validated (`loadServiceConfig`).
@@ -44,3 +45,7 @@ run's), and not kept when no run is known.
 - Each task: its MVP.md/CLAUDE.md/README.md/`orchestrator.example.yaml` part, a tick here and in
   `TODO.md`, `## As built` in its task file. The gate is `scripts/check.sh`.
 - The live check (PMC-1522 with sku-master and pim-qa, SPEC.md §10) is the operator's gate.
+
+After v0.5.7 (2026-12-09): `test.env_pass` refuses credential-like names (hardening §6.2), so the
+check could not get the dev database password SPEC §7 meant it to. `acceptance.check.env_pass` is the
+check's own list (credentials allowed, never `test.command`'s; values redacted from its output).

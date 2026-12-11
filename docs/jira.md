@@ -301,6 +301,7 @@ In Docker:
     check:
       command: "sh acceptance/check.sh"  # runs in a worktree of the tests' branch, as test.command does
       timeout: 30m                     # 1m..2h
+      env_pass: [QA_DB_PASSWORD]       # the check alone gets these, credentials included
     red_first: true
     max_fixes: 2                       # 0..5
   ```
@@ -309,7 +310,11 @@ In Docker:
   environment (their `test.env_pass`) and gets `ORCH_ACCEPTANCE_TESTS` (`<path>#<method>` joined by
   `,`; turn it into your runner's selection), `ORCH_ACCEPTANCE_ENV` (the merge request's source
   branch, empty for the red-first run; derive the environment's address from it) and
-  `ORCH_TICKET`. Exit 1 must mean only "tests failed": use another code when there are no results
+  `ORCH_TICKET`, plus the variables of `check.env_pass`: an end-to-end test logs in to the
+  environment, so these may be credentials (`test.env_pass` refuses them); the write run's
+  `test.command` never gets them, their values are redacted from the check's output, but the tests
+  the model wrote can read them, so name only test credentials of a non-production environment.
+  Exit 1 must mean only "tests failed": use another code when there are no results
   or the environment is not there. Its output stays in the ticket's run
   (`logs/acceptance-check.*`), never in Jira. Only the listed methods run, never the whole suite.
   `ai-restart` updates the tests' open Draft instead of starting over. Before relying on it, check

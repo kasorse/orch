@@ -472,6 +472,10 @@ security:
 #   check:
 #     command: "sh acceptance/check.sh"  # required; trusted like test.command, run by Go, never a model
 #     timeout: 30m                 # 1m..2h; past it the check is "report": no fix
+#     env_pass: [QA_DB_PASSWORD]   # exact names the check alone gets beside the tests' test
+#                                  # environment, credentials included (never test.command; not
+#                                  # this config's own credentials); their values are redacted
+#                                  # from its output. The tests the model wrote can read them.
 #   red_first: true                # the new tests must fail before the change
 #   max_fixes: 2                   # 0..5 fix runs of the service for red tests; neither attempts
 #                                  # nor listener.pipeline.max_fixes count them

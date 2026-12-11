@@ -18,6 +18,7 @@ import (
 
 	"github.com/kasorse/orch/internal/apperr"
 	"github.com/kasorse/orch/internal/domain"
+	"github.com/kasorse/orch/internal/execution"
 )
 
 // The defaults and bounds of acceptance (SPEC §1).
@@ -28,6 +29,8 @@ const (
 	maxAcceptanceCheckTimeout     = 2 * time.Hour
 	// maxAcceptanceMaxFixes equals listener.MaxAcceptanceFixes, which bounds the state's count.
 	maxAcceptanceMaxFixes = 5
+	// maxAcceptanceEnvPass bounds acceptance.check.env_pass.
+	maxAcceptanceEnvPass = 16
 	// MaxAcceptanceInstructions bounds the text of acceptance.instructions; run.json's copy of it
 	// is bounded by the same constant.
 	MaxAcceptanceInstructions = domain.MaxAcceptanceInstructions
@@ -50,6 +53,10 @@ type AcceptanceConfig struct {
 	// CheckCommand is the operator's command that runs the tests, as trusted as test.command.
 	CheckCommand string
 	CheckTimeout time.Duration
+	// CheckEnvPass is acceptance.check.env_pass: variables the check alone gets beside the tests'
+	// test environment, credentials included (an end-to-end test logs in to the deployed
+	// environment); never the write run's test.command.
+	CheckEnvPass []string
 	// RedFirst runs the check before the service's run and wants it red (SPEC Q1).
 	RedFirst bool
 	// MaxFixes is how many acceptance fix runs a ticket gets (SPEC Q5).
@@ -71,8 +78,9 @@ func (a *AcceptanceConfig) UnmarshalYAML(unmarshal func(interface{}) error) erro
 		Project      string `yaml:"project"`
 		Instructions string `yaml:"instructions"`
 		Check        struct {
-			Command string `yaml:"command"`
-			Timeout string `yaml:"timeout"`
+			Command string   `yaml:"command"`
+			Timeout string   `yaml:"timeout"`
+			EnvPass []string `yaml:"env_pass"`
 		} `yaml:"check"`
 		RedFirst *bool `yaml:"red_first"`
 		MaxFixes *int  `yaml:"max_fixes"`
@@ -89,7 +97,7 @@ func (a *AcceptanceConfig) UnmarshalYAML(unmarshal func(interface{}) error) erro
 	}
 	*a = AcceptanceConfig{
 		Labels: raw.When.Labels, Project: raw.Project, Instructions: raw.Instructions,
-		CheckCommand: raw.Check.Command, CheckTimeout: timeout,
+		CheckCommand: raw.Check.Command, CheckTimeout: timeout, CheckEnvPass: raw.Check.EnvPass,
 		RedFirst: raw.RedFirst == nil || *raw.RedFirst, MaxFixes: defaultAcceptanceMaxFixes,
 	}
 	if raw.MaxFixes != nil {
@@ -140,7 +148,7 @@ func validAcceptanceProject(p string) bool {
 
 // validateAcceptance checks the acceptance section's shape (SPEC §1). It is part of Validate
 // whenever the section is present.
-func validateAcceptance(a AcceptanceConfig) []string {
+func validateAcceptance(a AcceptanceConfig, credentials []string) []string {
 	var problems []string
 	if len(a.Labels) == 0 {
 		problems = append(problems, "acceptance.when.labels is required (at least one label)")
@@ -162,6 +170,20 @@ func validateAcceptance(a AcceptanceConfig) []string {
 	if a.CheckTimeout < minAcceptanceCheckTimeout || a.CheckTimeout > maxAcceptanceCheckTimeout {
 		problems = append(problems, fmt.Sprintf("acceptance.check.timeout must be between %s and %s, got %s",
 			minAcceptanceCheckTimeout, maxAcceptanceCheckTimeout, a.CheckTimeout))
+	}
+	if len(a.CheckEnvPass) > maxAcceptanceEnvPass {
+		problems = append(problems, fmt.Sprintf("acceptance.check.env_pass holds at most %d names, got %d", maxAcceptanceEnvPass, len(a.CheckEnvPass)))
+	}
+	for i, name := range a.CheckEnvPass {
+		key := fmt.Sprintf("acceptance.check.env_pass[%d] %q", i, name)
+		switch {
+		case !envNameRE.MatchString(name):
+			problems = append(problems, key+": must be an exact environment variable name (letters, digits, _; no wildcards)")
+		case slices.Contains(credentials, name):
+			problems = append(problems, key+": is a credential this config names; the check never gets it")
+		case execution.IsParentSessionVar(name) || strings.HasPrefix(name, "ORCH_"):
+			problems = append(problems, key+": is the orchestrator's or its parent session's; the check never gets it")
+		}
 	}
 	if a.MaxFixes < 0 || a.MaxFixes > maxAcceptanceMaxFixes {
 		problems = append(problems, fmt.Sprintf("acceptance.max_fixes must be between 0 and %d, got %d", maxAcceptanceMaxFixes, a.MaxFixes))
