@@ -96,6 +96,7 @@ func Validate(cfg Config) error {
 	}
 
 	problems = append(problems, branchProblems(cfg.Worktree.Branch)...)
+	problems = append(problems, deliveryProblems(cfg.Delivery)...)
 	problems = append(problems, decisionProblems(cfg)...)
 	problems = append(problems, pathRuleProblems(cfg)...)
 	problems = append(problems, providersProblems(cfg)...)

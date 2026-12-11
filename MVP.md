@@ -408,6 +408,7 @@ execution:
 # delivery:                    # optional; where a worktree run's branch is pushed (§50.7)
 #   remote: origin
 #   target_branch: main        # the merge request target when HEAD is detached
+#   ticket_summary_prefix: "BE [billing]: "   # the listener: starts its planned children's summaries (§51.13)
 
 security:                      # required for protected_paths (§38.3); no key widens what a step may do
   require_clean_worktree: true # a workflow with implement refuses a dirty tree
@@ -6121,6 +6122,7 @@ push.
 delivery:
   remote: origin          # default origin: pushed to
   target_branch: main     # optional: the target when HEAD is detached
+  ticket_summary_prefix: "BE [billing]: "   # optional: the listener's plan starts this service's children's summaries with it (§51.13)
 ```
 
 The push itself is turned off for a story only, by `story.push: false` (§48.1, §50.5, §50.8).
@@ -6793,7 +6795,7 @@ child's run studies it, as for any ticket.
   were not studied, so a task describes behaviour and contracts, never files or packages, and that
   the tasks of different services run in parallel from their default branches. The tasks are grouped
   by service: one per service by default, of any size; the changes that touch the same places go in
-  one task (an attribute or a dictionary with its migration and its import), a small change is folded
+  one task (an attribute or a dictionary with its migration, its import, its validation and its mappings), a small change is folded
   into the task it relates to, and a service's work is split only when more than four of the places
   it changes (schema, write path, read path and API, a one-off job, a screen) can each ship and be
   tested alone. A task is written compactly: `goal` a numbered list, one item per entity or rule,
@@ -6813,7 +6815,8 @@ child's run studies it, as for any ticket.
   parent (`jira.create.link`) — or, for a planned ticket whose type `jira.create.link_by_type` names
   (a Story cannot be a Task's parent in Jira), no parent and, right after the creation, an issue link
   of that type with the child as its outward issue (`migration_parent`: "<child> is a child of
-  <story>"); the children check then searches `issue in linkedIssues(KEY)`; the task's title as summary (no task ID, 255 runes), the labels
+  <story>"); the children check then searches `issue in linkedIssues(KEY)`; as summary the service's
+  `delivery.ticket_summary_prefix` (from the configuration its run loads; none when that cannot be read) and the task's title, one space between (no task ID, 255 runes), the labels
   `listener.query.label` (unless `listener.story.queue_children: false`: then the operator adds it
   to a child to run it, and the Epic's comment says so), `<service_prefix><name>`, `<project_prefix><path>` (left out when the name stands for the project: one allowed group, `<group>/<name>`) and
   `jira.create.labels`, the component of `jira.create.components[<name>]`, and as description one
