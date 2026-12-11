@@ -998,7 +998,7 @@ func TestPlan_TooManyTasksInAServiceAreSpecifiedAgainThenFail(t *testing.T) {
 	env.plan()
 
 	specs := env.prov.callsOf("specify")
-	if len(specs) != 2 || !strings.Contains(specs[0].prompt, "At most 1 tasks per repository.") ||
+	if len(specs) != 2 || !strings.Contains(specs[0].prompt, "At most 1 tasks per repository: a ceiling") ||
 		!strings.Contains(specs[1].prompt, "Your previous answer had 2 tasks in sku-master, more than listener.story.max_tasks_per_service (1).") {
 		t.Fatalf("specify calls = %d\n%s", len(specs), env.out.String())
 	}

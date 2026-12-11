@@ -6794,8 +6794,10 @@ child's run studies it, as for any ticket.
   and note (the catalog's description or the selection's `why`), told that the target repositories
   were not studied, so a task describes behaviour and contracts, never files or packages, and that
   the tasks of different services run in parallel from their default branches. The tasks are grouped
-  by service: one per service by default, of any size; the changes that touch the same places go in
-  one task (an attribute or a dictionary with its migration, its import, its validation and its mappings), a small change is folded
+  by service: one per service by default, of any size (the story's size rule, S or M with an L split,
+  is replaced by "the work of one run, of any size"); the changes that touch the same places go in
+  one task (an attribute or a dictionary with its migration, its import, its validation rules and its mappings; a
+  validation, mapping or import of what another task of the service adds is never a task of its own), a small change is folded
   into the task it relates to, and a service's work is split only when more than four of the places
   it changes (schema, write path, read path and API, a one-off job, a screen) can each ship and be
   tested alone. A task is written compactly: `goal` a numbered list, one item per entity or rule,

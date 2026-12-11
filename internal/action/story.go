@@ -66,9 +66,15 @@ type SurveyInput struct {
 	Answer story.SurveyAnswer
 }
 
+// sliceRule is specifyRules' size rule; listenerSliceRule takes its place in the listener's plan.
+const (
+	sliceRule         = "- it is a vertical slice that one run can implement, test and review (size S or M; an L is split);"
+	listenerSliceRule = "- it is the work of one run, which implements, tests and reviews it, of any size;"
+)
+
 // specifyRules are the rules of SPEC §7.3 a task must follow.
 const specifyRules = `Every task follows these rules:
-- it is a vertical slice that one run can implement, test and review (size S or M; an L is split);
+` + sliceRule + `
 - after it, that repository's tests pass;
 - it updates, in the same task, the documentation its own change makes out of date (the sections of the specification, README and other docs that describe what it changes); no task is set aside to write the documentation of the others;
 - it changes exactly one repository;
@@ -127,14 +133,19 @@ func buildSpecifyPrompt(in SpecifyInput) string {
 		"\"goal\": \"...\", \"acceptance\": [\"...\"], \"notes\": \"...\"}\n  ]\n}\n\n")
 	fmt.Fprintf(&b, "Repositories (the story's services, the only values \"repo\" may take): %s\nAt most %d tasks.\n\n",
 		strings.Join(slices.Sorted(slices.Values(repos)), ", "), maxTasks)
-	b.WriteString(specifyRules + "\n\n")
+	if in.Requirements != nil {
+		// The listener groups by repository (groupingRule): no size rule to override, so none to follow instead.
+		b.WriteString(strings.Replace(specifyRules, sliceRule, listenerSliceRule, 1) + "\n\n")
+	} else {
+		b.WriteString(specifyRules + "\n\n")
+	}
 	if in.Parallel {
 		b.WriteString(parallelRule + "\n\n")
 	}
 	if in.Requirements != nil {
 		b.WriteString(notStudiedRule + "\n\n" + groupingRule + "\n\n" + compactTaskRule + "\n\n")
 		if in.MaxPerRepo > 0 {
-			fmt.Fprintf(&b, "At most %d tasks per repository.\n\n", in.MaxPerRepo)
+			fmt.Fprintf(&b, "At most %d tasks per repository: a ceiling, not a target; the grouping above decides.\n\n", in.MaxPerRepo)
 		}
 		if in.Merge != "" {
 			b.WriteString(in.Merge + "\n\n")
@@ -185,10 +196,11 @@ const notStudiedRule = "The target repositories were not studied. Each one is kn
 
 // groupingRule is how the listener's plan splits the work (it overrides the size rule above): by
 // repository, merged by the places the changes touch, split only when a repository's work is large.
-const groupingRule = "Group the tasks by repository: one task per repository by default, of any size, which overrides the " +
-	"size rule above. Put the changes that touch the same places in one task (a dictionary or an attribute goes with its " +
-	"migration, its import, its validation and its mappings), and fold a small change into the task it relates to: a task " +
-	"is never too small. Split a repository's work only when it " +
+const groupingRule = "Group the tasks by repository: one task per repository by default, of any size. Put the changes " +
+	"that touch the same places in one task: a dictionary or an attribute goes with its migration, its import, its " +
+	"validation rules and its mappings, and a validation, a mapping or an import of what another task of the same " +
+	"repository adds is part of that task, never a task of its own. Fold a small change into the task it relates to: a " +
+	"task is never too small. Split a repository's work only when it " +
 	"is large: list the places it changes (the schema and migrations, the write path, the read path and its API, a one-off " +
 	"job, a screen) and split when more than four of them can each be shipped and tested on their own."
 
