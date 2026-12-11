@@ -2,6 +2,7 @@ package app
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -81,6 +82,10 @@ func TestChildren_TheChildrenOfAStoryAreLinkedToIt(t *testing.T) {
 
 func TestChildren_ThreeChildrenWithTheirLabelsAndParentAndTheLinkTheRightWayRound(t *testing.T) {
 	env := newEpicEnv(t, "To Do", "ref:g/pim/product-master")
+	// sku-master's configuration names its tickets' prefix; sku-master-fe takes the default one, which has none.
+	env.r.lc.ConfigsDir = t.TempDir()
+	ckWrite(t, filepath.Join(env.r.lc.ConfigsDir, "sku-master", "orchestrator.yaml"),
+		"version: 2\ndelivery: {ticket_summary_prefix: \"BE [pim-core]: \"}\n")
 	env.plan()
 
 	// Each child once, in the story's order, then each link once.
@@ -93,7 +98,7 @@ func TestChildren_ThreeChildrenWithTheirLabelsAndParentAndTheLinkTheRightWayRoun
 		{"ai-run", "service:sku-master-fe", "gitlab:g/pim/sku-master-fe", "pim"},
 		{"ai-run", "service:sku-master", "gitlab:g/pim/sku-master", "pim"},
 	}
-	wantTitles := []string{"The dictionary", "The editor", "The country attributes"}
+	wantTitles := []string{"BE [pim-core]: The dictionary", "The editor", "BE [pim-core]: The country attributes"}
 	for i, is := range issues {
 		f := is.Fields
 		if f.Project.Key != "PMC" || f.IssueType.Name != "Task" || f.Parent.Key != "PMC-1" || f.Summary != wantTitles[i] || !slices.Equal(f.Labels, wantLabels[i]) {

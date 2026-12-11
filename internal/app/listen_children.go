@@ -104,10 +104,27 @@ func (p *planRun) jiraEnd(err error) *planEnd {
 	return retryBy(firstLineOf(err.Error()))
 }
 
-// childSummary is the title of a task as the child's summary: the task's title, cut to what Jira
-// accepts. It has no task ID: the ID is the plan's, not the team's (A7).
-func childSummary(title string) string {
-	title = strings.Join(strings.Fields(title), " ")
+// ticketSummaryPrefix is delivery.ticket_summary_prefix of the configuration a run of the service
+// loads (configFor), "" when there is none or it cannot be read: a bad configuration fails the child
+// when it runs, and the plan is not lost over a summary's prefix.
+func (r *listenRunner) ticketSummaryPrefix(service string) string {
+	path, err := r.configFor(filepath.Join(r.servicesDir, service))
+	if err != nil {
+		return ""
+	}
+	orgPath, _ := config.FindOrgConfig(orgConfigEtcPath, os.Getenv)
+	cfg, _, err := config.LoadLayered(path, orgPath)
+	if err != nil {
+		return ""
+	}
+	return cfg.Delivery.TicketSummaryPrefix
+}
+
+// childSummary is the title of a task as the child's summary: the service's prefix
+// (delivery.ticket_summary_prefix), then the task's title, cut to what Jira accepts. It has no task
+// ID: the ID is the plan's, not the team's (A7).
+func childSummary(prefix, title string) string {
+	title = strings.Join(strings.Fields(prefix+" "+title), " ")
 	if utf8.RuneCountInString(title) <= maxJiraSummary {
 		return title
 	}
@@ -128,9 +145,10 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 	for _, t := range tasks {
 		byID[t.ID] = t
 	}
-	pathOf := map[string]string{}
+	pathOf, prefixOf := map[string]string{}, map[string]string{}
 	for _, t := range targets {
 		pathOf[t.Name] = t.Path
+		prefixOf[t.Name] = r.ticketSummaryPrefix(t.Name)
 	}
 	base := ""
 	if r.cfg.GitLab != nil {
@@ -183,7 +201,7 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 		issue := jira.Issue{
 			Project:     project,
 			IssueType:   create.IssueType,
-			Summary:     childSummary(t.Title),
+			Summary:     childSummary(prefixOf[t.Repo], t.Title),
 			Description: description,
 			Parent:      key,
 			Labels:      labels,

@@ -90,6 +90,14 @@ func TestLoad_DeliveryDefaultsAndIsStrict(t *testing.T) {
 		t.Errorf("Delivery = %+v, want upstream and main", cfg.Delivery)
 	}
 
+	cfg, err = Load(writeTempConfig(t, validV2("delivery: {ticket_summary_prefix: \"BE [pim-core]: \"}\n")))
+	if err != nil || cfg.Delivery.TicketSummaryPrefix != "BE [pim-core]: " {
+		t.Errorf("ticket_summary_prefix: err = %v, Delivery = %+v", err, cfg.Delivery)
+	}
+	if err := Validate(Config{Delivery: DeliveryConfig{TicketSummaryPrefix: "BE\nx"}}); err == nil || !strings.Contains(err.Error(), "delivery.ticket_summary_prefix") {
+		t.Errorf("a two-line prefix: got %v, want a delivery.ticket_summary_prefix problem", err)
+	}
+
 	_, err = Load(writeTempConfig(t, validV2("delivery: {remtoe: origin}\n")))
 	if err == nil || !strings.Contains(err.Error(), "remtoe") {
 		t.Errorf("unknown key under delivery: got %v, want an unknown-key error", err)

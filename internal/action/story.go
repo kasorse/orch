@@ -187,7 +187,8 @@ const notStudiedRule = "The target repositories were not studied. Each one is kn
 // repository, merged by the places the changes touch, split only when a repository's work is large.
 const groupingRule = "Group the tasks by repository: one task per repository by default, of any size, which overrides the " +
 	"size rule above. Put the changes that touch the same places in one task (a dictionary or an attribute goes with its " +
-	"migration and its import), and fold a small change into the task it relates to. Split a repository's work only when it " +
+	"migration, its import, its validation and its mappings), and fold a small change into the task it relates to: a task " +
+	"is never too small. Split a repository's work only when it " +
 	"is large: list the places it changes (the schema and migrations, the write path, the read path and its API, a one-off " +
 	"job, a screen) and split when more than four of them can each be shipped and tested on their own."
 
