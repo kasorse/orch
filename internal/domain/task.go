@@ -1,6 +1,8 @@
 package domain
 
 import (
+	"fmt"
+	"regexp"
 	"strconv"
 	"time"
 )
@@ -31,6 +33,51 @@ const TaskSourceStory = "story"
 // TaskSourceRevise is TaskSource.Kind for a revision of work that opened a merge request
 // (orchestrator revise, specs/revise/SPEC.md §7).
 const TaskSourceRevise = "revise"
+
+// TaskSourceSlack is TaskSource.Kind for a task the Jira listener took from a Slack message that
+// names no ticket (specs/slack-listener/SPEC.md §3.4). The run itself never calls Slack.
+const TaskSourceSlack = "slack"
+
+// SlackRef is the Slack message a listener task started from: its channel, its ts and its author
+// (specs/slack-listener/SPEC.md §3.4). A record, only displayed: the run never calls Slack.
+type SlackRef struct {
+	Channel string `json:"channel"`
+	TS      string `json:"ts"`
+	User    string `json:"user"`
+}
+
+var (
+	slackChannelPattern = regexp.MustCompile(`^[CDG][A-Z0-9]{1,30}$`)
+	slackUserPattern    = regexp.MustCompile(`^[UW][A-Z0-9]{1,30}$`)
+	slackTSPattern      = regexp.MustCompile(`^[0-9]{1,12}\.[0-9]{1,9}$`)
+)
+
+// ValidSlackUser reports whether s has the shape of a Slack user ID.
+func ValidSlackUser(s string) bool { return slackUserPattern.MatchString(s) }
+
+// ValidSlackChannel reports whether s has the shape of a Slack channel ID.
+func ValidSlackChannel(s string) bool { return slackChannelPattern.MatchString(s) }
+
+// ValidSlackTS reports whether s has the shape of a Slack message ts.
+func ValidSlackTS(s string) bool { return slackTSPattern.MatchString(s) }
+
+// String names the message, "Slack message <channel>/<ts> by <user>": IDs only, never its text.
+func (r SlackRef) String() string {
+	return fmt.Sprintf("Slack message %s/%s by %s", r.Channel, r.TS, r.User)
+}
+
+// Validate checks the shape of each field.
+func (r SlackRef) Validate() error {
+	switch {
+	case !ValidSlackChannel(r.Channel):
+		return fmt.Errorf("slack.channel %q is not a Slack channel ID", r.Channel)
+	case !ValidSlackTS(r.TS):
+		return fmt.Errorf("slack.ts %q is not a Slack message ts", r.TS)
+	case !ValidSlackUser(r.User):
+		return fmt.Errorf("slack.user %q is not a Slack user ID", r.User)
+	}
+	return nil
+}
 
 // TaskSource says where a task came from. For a Jira task (specs/jira/SPEC.md §11.1) it says
 // which ticket it was rendered from; it is only displayed, never used to make a request:
@@ -72,6 +119,10 @@ type TaskSource struct {
 
 	// Revise is set on a revise task (Kind TaskSourceRevise), whose Key is its Jira issue, if any.
 	Revise *ReviseSource `json:"revise,omitempty"`
+
+	// Slack is the message a listener task came from: always set on Kind TaskSourceSlack, and on a
+	// listener's Jira task when a Slack message named the ticket (specs/slack-listener/SPEC.md §3.4).
+	Slack *SlackRef `json:"slack,omitempty"`
 
 	// AcceptanceWrite is set on the listener's run that writes a ticket's acceptance tests in the
 	// tests' repository (specs/acceptance/SPEC.md §2.1): its stages get the operator's instructions

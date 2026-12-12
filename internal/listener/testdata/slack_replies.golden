@@ -1,0 +1,20 @@
+Name the service first, as `&lt;service&gt;: &lt;task&gt;`. Known services: `payments`, `web`.
+Name the service first, as `&lt;service&gt;: &lt;task&gt;`; no service is known yet.
+The message has no task: write what to do, or name a ticket.
+The ticket link is not to this listener's Jira: write the issue key instead.
+The task is longer than 16 KiB: put it in a ticket and name the ticket.
+The message was not taken as a task.
+Only the users in listener.slack.users start a run here: ask the operator to add your user ID.
+The listener is running PAY-12 from Jira: its outcome is written on the ticket.
+This task took its 3 answers: press Run anyway, or start a new message.
+---
+Approved by <@U0123456789>; the run goes on.
+Cancelled by <@U0123456789>.
+Run anyway by <@U0123456789>: the next run goes on with the open points as they are.
+Answered by <@U0123456789> (answer 2 of 3): the task runs again with the answer.
+Expired: nobody answered in time. Start a new message to run it again.
+This task expired: start a new message to run it again.
+This task was cancelled.
+This task is finished: done.
+This task was already taken on by <@U0123456789>.
+This task is running: nothing to decide now.

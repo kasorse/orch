@@ -735,7 +735,9 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 	// One prompter for every question on stdin: it buffers input, so a second reader
 	// would swallow answers meant for the first.
 	prompter := reporter.PausingPrompter(interaction.NewTerminalPrompter(stdin, stdout))
-	interactive := mode != domain.ModeAuto && isTerminal(stdin)
+	// The listener has no terminal whatever its --mode: a plan of a Slack task in mode approve
+	// clarifies as --mode auto does, and stops "task needs input" (specs/slack-listener §7).
+	interactive := mode != domain.ModeAuto && isTerminal(stdin) && listenerIn == nil
 
 	var out decisionOutcome
 	if len(stages) > 0 {
@@ -745,10 +747,10 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 			return failRun(store, run, err)
 		}
 		out, err = decideManual(decideCtx, ctx, cfg, registry, store, repo, dir, run, stages, task.Description,
-			reporter, prompter, interactive, stream, stderr)
+			reporter, prompter, interactive, listenerIn.clarifyOverride(), stream, stderr)
 	} else {
 		out, err = decideWithProvider(decideCtx, ctx, cfg, registry, store, repo, dir, run, task.Description,
-			reporter, prompter, interactive, storyIn != nil, reviseIn != nil, stream, stderr)
+			reporter, prompter, interactive, storyIn != nil, reviseIn != nil, listenerIn.clarifyOverride(), stream, stderr)
 	}
 	if err != nil {
 		return stopUndecided(store, run, out, err)
@@ -792,6 +794,9 @@ func runTask(ctx context.Context, dir, configPath, text, jiraRef, storyTaskFile 
 		mode:     mode,
 		dirty:    dirty,
 		editable: editable,
+		// The listener is the one in-process caller with a task value, and it has no terminal: its
+		// --mode is its approval (a plan of a Slack task in mode approve, specs/slack-listener §6).
+		approved: listenerIn != nil,
 		// An edit on the review screen replaces the decision before anything ran: the
 		// workflow is rebuilt from it, the worktree rule re-checked (adding implement can
 		// make a dirty tree a refusal), and run.json and decision.json rewritten, so a
@@ -1097,6 +1102,11 @@ func (o *runObserver) RunFinished(run *domain.Run) {
 // editable on a fresh run, buttons instead of typed answers. Anywhere else - a pipe, a
 // test, an unsupported terminal - it is the line prompt it always was.
 func review(s *session, pinnedMode domain.RunMode, opts tailOptions) (domain.RunMode, bool, error) {
+	if opts.approved && pinnedMode != "" {
+		// The caller approved in advance (the listener's plan, specs/slack-listener/SPEC.md §6): no
+		// question on stdin, and the mode is the one it pinned.
+		return pinnedMode, true, nil
+	}
 	run := s.run
 	if s.stdin != nil && run.Decision != nil {
 		res, err := s.reporter.Review(s.stdin, logging.ReviewInput{

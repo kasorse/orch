@@ -86,7 +86,18 @@ alone, a fix that changed nothing `blocked` - the check after a review
 round said in the merge request, the write step's recovery in the tests' service, a retry that keeps
 the tests and `ai-restart` as a `revise` update of the tests' open Draft merge request, one that
 changes nothing keeping the tests; the claim carries the earlier tests, so a requeue keeps them; AC05
-the end-to-end scenarios, `test/integration/listen_acceptance_test.go`, and the invariants below).
+the end-to-end scenarios, `test/integration/listen_acceptance_test.go`, and the invariants below);
+Slack as the listener's second source of tasks (`listener.slack`, the client `internal/slack`):
+MVP.md §51.20, with its design record in `specs/slack-listener/` (the configuration, the client and
+the pure parts in `internal/listener`: `ParseSlack`, `SlackPlainText`, `SlackEntry` and the texts,
+escaped with `SlackEscape`; the run's side: `task.source` kind `slack`, the task file's `slack` and
+`clarify_override` (Run anyway: `task.clarification.status: overridden`, MVP.md §49.6), and the
+listener's plan approved in advance (`tailOptions.approved`) and never interactive; the listener
+taking Slack tasks, `internal/app/listen_slack.go`: the Socket Mode handler, `slackPass` before
+`poll`, `processSlack` in a slot, the thread's progress message and outcome, the restart;
+`mode: approve`, `internal/app/listen_slack_approve.go`: the plan run, the plan posted with Run and
+Cancel, the click, the expiry; and a task that needs more detail,
+`internal/app/listen_slack_input.go`: the questions with Run anyway, a reply in the thread).
 This file is a summary to keep future work aligned with them, not a replacement.
 
 ## Architecture (MVP.md §3)
@@ -127,7 +138,15 @@ under `gitlab.allowed_groups`; it imports only `domain`,
 `apperr` and the standard library, both enforced by tests). The one write to GitLab's API, a note
 in a merge request's thread, is `internal/gitlabnote` (specs/review-loop: one POST, sent once,
 with `gitlab.token_env`). Jira's is isolated in `internal/jira` (unexported wire types; it imports only
-`domain`, `apperr` and the standard library, never `config`).
+`domain`, `apperr` and the standard library, never `config`). Slack's is isolated in
+`internal/slack` (specs/slack-listener §2.2): the only package that imports
+`github.com/slack-go/slack`, and it imports nothing of the core but `domain` and `apperr` (both
+enforced by tests, `internal/slack/boundary_test.go`); its API is values (`Client.Me`, `Listen`,
+`Post`, `PostButtons`, `Update`, `React`, `Event`), no slack-go type leaves it, its errors are
+`*apperr.SlackError` (`auth`, `rate`, `other`) with both tokens redacted, and a call that may have
+reached Slack is never repeated (only a 429, after its `Retry-After`). The tokens come from
+`listener.slack.bot_token_env` and `app_token_env` only (a literal is refused), are read in
+`app.newListenerSlack`, and join `CredentialEnvNames` and `listenerScrubEnv`.
 
 `internal/workflow` and `internal/policy` must never import anything but `domain` (the
 workflow package also defines its own `StepExecutor` interface). `internal/action` is the
@@ -564,7 +583,35 @@ fallback: stacked on the same-repository task it
   a model's; a resume keeps its persisted decision. A completed run without `implement` that left an
   answer ends its ticket `done` with the answer as the comment (`internal/app/listen_answer.go`,
   read from the run's artifacts, `secretscan.Redact`, then `listener.Answer`: escaped line by line,
-  at most 24 KiB); there is no merge request, so nothing is watched or reviewed.
+  at most 24 KiB); there is no merge request, so nothing is watched or reviewed. With
+  `listener.slack` (MVP.md §51.20, `specs/slack-listener/`, `internal/app/listen_slack.go`) Slack is
+  the listener's second source of tasks: the Socket Mode goroutine's handler (`onSlack`) only checks
+  the author against `listener.slack.users` (anyone else gets one reply), parses, adds the entry
+  `queued` to `State.Slack` under `r.mu`, saves and wakes the loop; it never starts a run. `serve`'s
+  `slackPass`, before `poll`, starts the queued tasks in `queued_at` order in the tickets' slots
+  (slot key `slack:<channel>/<ts>`, the same `canStart`/`bind`): a Slack task and a ticket of one
+  service never run at once. `processSlack` runs `runTask` in the slot's goroutine as `process` does;
+  a ticket a message names is read only (never claimed, commented or moved; one the Jira flow has in
+  progress is refused). The thread gets only Go's texts, escaped: a reaction, one progress message
+  (the same `progressWriter` with Slack as its sink, so a step never waits on Slack) and the
+  outcome, its intent saved before the post and never posted twice; a failed Slack call is a log
+  line, and Slack refusing a token stops the listener with exit 2. The restart resumes a `running`
+  Slack task as a ticket's and leaves a `queued` one queued. No process of a run gets a Slack
+  variable, and the run never calls Slack. With `mode: approve` every new run is a plan (`--mode
+  plan`, the approval given by the caller), the entry waits `planned` with the plan's Run and Cancel,
+  and **only Run resumes a planned run**: a click by a user of `users` on the plan's buttons queues
+  the entry with `approved_by` (the handler never starts a run; `slackPass` resumes it `--mode
+  auto`); Cancel, the expiry (`expireSlack`, each turn of the loop), a second click and a click by
+  anyone else never start one, and a run nobody approved is never resumed, on a turn or on restart
+  (it plans again). A run that stops `task needs input` is no outcome: the entry waits
+  `needs_input` with its questions and **Run anyway** (`askSlack`). A reply in the task's thread by a
+  user of `users` (`onSlackReply`, in the handler, never a run) is added to the entry's text under
+  Go's line `Answer in the thread:`, at most 3 rounds, once per reply (`reply_ts`), and queues it;
+  Run anyway queues it with `override`, which only the next attempt's task file carries
+  (`clarify_override`, never a flag or a config key). The next attempt is always a new run (a run
+  stopped for input is never resumed), and with `mode: approve` a new plan: neither skips the
+  approval. A thread reply is never a new task. The listener's runs have no terminal: their clarify
+  step is never interactive, whatever the mode.
 - **Acceptance: two repositories, never in one call; the tests are Go's to run, never a fix's to
   change** (MVP.md §51.19, `specs/acceptance/`). Only the listener reads `acceptance` (a run it did not
   start refuses the section), and only a label of `acceptance.when.labels` picks a ticket, never a
@@ -598,8 +645,8 @@ fallback: stacked on the same-repository task it
 
 No HTTP provider APIs/OpenRouter/LiteLLM for the AI steps beyond claude's and codex's own under
 `transport: api` (MVP.md §52; LiteLLM only as an endpoint behind `base_url`; the other HTTP
-integrations are the Jev decision API, reading one Jira issue for `run --jira` and the listener's
-Jira calls), no model benchmarking in the core
+integrations are the Jev decision API, reading one Jira issue for `run --jira`, the listener's
+Jira calls and, with `listener.slack`, Slack's Web API and Socket Mode, MVP.md §51.20), no model benchmarking in the core
 (it lives in `bench/`, outside it, and never selects models) and no automatic
 model selection/routing/fallback, no parallel or multi-agent workflows (the two exceptions: a
 story's ready tasks run at once, each its own run with its own sequential workflow, MVP.md §48.6,
@@ -685,10 +732,13 @@ tests assemble such values at run time (`internal/secretscan`, scenario 27).
 ## Run artifacts
 
 Persisted under `.orchestrator/runs/<run-id>/`: `run.json` (with `task.source` for a
-`run --jira` task, `task.clarification` (`{threshold, checks, status, rounds}`: written once
+`run --jira` task, and for a listener task from Slack `task.source.slack {channel, ts, user}`: kind
+`slack` without a ticket, kind `jira` with `listener: true` for a ticket a message named, MVP.md
+§51.20), `task.clarification` (`{threshold, checks, status, rounds, overridden_by?}`: written once
 before the decision, absent when the first check was clear, with `clarify.enabled: false`, for
 a story task and after a failed pre-check; a run stopped `task needs input` has it and no
-decision or workflow), the `decision`,
+decision or workflow; `status: overridden` with `overridden_by: slack:<user>` when a listener task
+file's `clarify_override` let an unclear task go on, never a flag or a config key, MVP.md §49.6), the `decision`,
 `pre_run_ref`, `head_ref`, `resume_baseline` (the guard's run-start state), `provider_cli`,
 `branch_naming` (`{source, proposed?, rejected?, usage?, call?}`), `mr` (`{state: intent|pushed|created,
 remote, source, target, iid?, url?, skipped?, error?}`: the intent is saved before the push),
@@ -734,7 +784,8 @@ and `complexity.cuts`; `stages[].explored`: a stage
 `decisions calibrate` (read-only, `internal/report/calibrate.go`); full trace:
 translation, source, model, depth, complexity with choice/score agreement, every stage's
 probability/threshold (absent for a stage not asked)/forced/reason, `clarity` {threshold,
-checks, status, reason} (`status` `disabled` under `clarify.enabled: false`), latencies, and `usage` of each decision call that
+checks, status, reason} (`status` `disabled` under `clarify.enabled: false`, `overridden` after Run
+anyway, which `decisions calibrate` counts as unclear), latencies, and `usage` of each decision call that
 reported one: `translation`, `context_depth`, `classification`, `clarify`, `clarity_recheck`; the
 last two count in `outcome.decision_overhead` and `limits.max_cost_usd`; `policy_hash` covers
 `policy.clarify.threshold`),
@@ -749,23 +800,30 @@ prompt as sent, the excerpts' paths and headings, the parsed points), `logs/<NNN
 re-check), `logs/pre-run-test.*`, `logs/pre-run-test.<check>.*` and `logs/branch-name.*` (the branch-naming call).
 
 `jira listen` keeps its own home in the working directory (MVP.md §51.9): `.orchestrator/listener/`
-holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, base, tests, phase, fixes, fixing}` (§51.19)),
+holds `state.json` (per ticket: attempts, service, phase, `comments` (the ids of its unsigned comments, `listener.signature: false`), run id, outcome, the writes done, `progress {comment, intent}` (the cycle's progress comment, §51.17), `next_try_at`, `acceptance {project, service, branch, sha, mr_iid, base, tests, phase, fixes, fixing}` (§51.19); with Slack tasks also
+`slack`, keyed by `<channel>/<ts>`: a `listener.SlackEntry` per message (phase `queued`, `running`,
+`planned`, `needs_input` or `finished`; its text with the thread's answers, `rounds`, `reply_ts`,
+`prompt.ts` of the buttons, `override`, `approved_by`, the progress and outcome writes), absent in an
+older state, §51.20),
 `lock` (flocked, one listener per directory), `tasks/<KEY>.<attempt>.acceptance.json` (the acceptance
 write run's input, with `acceptance.instructions`, §51.19) and `tasks/<KEY>.<attempt>.json` (the run's input, with
-`stages` when a label of `listener.labels.stages` chose them: the
+`stages` when a label of `listener.labels.stages` chose them; a Slack task's is
+`tasks/slack-<channel>-<ts>.<attempt>.json`, with `slack {channel, ts, user}` and, after Run anyway,
+`clarify_override`, and `key` or `slack` is required: the
 listener writes it, validates it as the run will, and passes the validated task to `runTask` as a
 value, in its own process; the file stays as the record, which `readListenerTask` reads back; the run's `run.json` has
 `task.source.listener: true`); `logs/<KEY>.<attempt>.log` (a run's progress when
-`listener.max_parallel` is above 1); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
+`listener.max_parallel` is above 1; a Slack task's is `logs/slack-<channel>-<ts>.<attempt>.log`); `plans/<KEY>.<attempt>/` (an Epic's plan: `ticket.json`, the
 select, survey (references only), requirements and specify calls' artifacts and logs, `plan.json`; the Epic's state entry has `kind:
 plan`, `plan_dir`, `children` and `links`); a ticket whose run opened a merge request has, with `listener.pipeline`, the phase `watching` and
 `pipeline {project, iid, since, fixes, judged}` until its pipeline is green or given up on (MVP.md §51.15), and with acceptance tests the phase `checking` while they run against the deployed branch (§51.19); with `listener.review` a ticket done with its merge request open
 has the phase `reviewing` and `review {project, iid, seen, rounds, upto, threads, notes}` until the
 merge request is merged or closed (MVP.md §51.16);
 `heartbeat.json` (the listener's status, rewritten at every poll, run start and
-end and at least every `poll_interval`; a record for a probe, never read back; the listener opens no
+end and at least every `poll_interval`, with `slack` counting the unfinished Slack tasks by phase; a
+record for a probe, never read back; the listener opens no
 port); with `listener.retention` a daily pass, while no run is in progress,
-forgets tickets finished longer ago (their entry, stamped `finished_at` by the pass, task files and
+forgets tickets and Slack tasks finished longer ago (their entry, stamped `finished_at` by the pass, task files and
 logs) and removes runs that old with their worktrees, never a plan's entry or a branch (MVP.md
 §51.9); the clones, references included, live in
 `listener.services_dir` (`.clone-*` is a clone in progress).

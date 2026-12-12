@@ -1,0 +1,33 @@
+*Done*: the merge request is open; the push did not report its link.
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Done*: the answer (run `3b3001ed-2068-4e11-b487-665ab316098e`, stages: none):
+(the run left no answer)
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: the run ended without a merge request
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+The task is not clear enough to start. Open points:
+No single point was left open, but the task is still rated unclear.
+Answer in this thread (answer 1 of 3), or press Run anyway to run it with the assumptions.
+Run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: the run ended without a merge request
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run did not deliver: the run ended without a merge request
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Not finished*: the run stopped on a provider failure; it is tried again later.
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Interrupted*: the run was cut off; it is resumed when the listener starts again.
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Failed*: the run ended with an error: the run ended with an error that was not reported
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---
+*Not finished*: a credential was refused; the listener stops, and the run is resumed when it starts again.
+Cost $0.00, run `3b3001ed-2068-4e11-b487-665ab316098e`.
+---

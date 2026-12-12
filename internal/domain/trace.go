@@ -115,11 +115,15 @@ const (
 	// ClarityDisabled: clarify.enabled is false; the question is asked and recorded, and the
 	// run goes on whatever P(clear) is.
 	ClarityDisabled ClarityStatus = "disabled"
+	// ClarityOverridden: the last check stayed below the threshold, and the run went on because the
+	// listener's task file said so (clarify_override, Run anyway in Slack, specs/slack-listener §7.2).
+	// It never counts as clear.
+	ClarityOverridden ClarityStatus = "overridden"
 )
 
 // Valid reports whether s is a status decision.json may record.
 func (s ClarityStatus) Valid() bool {
-	return s == ClarityClear || s == ClarityUnclear || s == ClarityDisabled
+	return s == ClarityClear || s == ClarityUnclear || s == ClarityDisabled || s == ClarityOverridden
 }
 
 // ClarityTrace is decision.json: clarity (specs/clarify). Checks holds P(clear) of the

@@ -191,8 +191,10 @@ type ClarityGroup struct {
 	// Rechecked is the runs that had a re-check after the clarify step.
 	Rechecked int
 	// Status counts how the last check ended; Thresholds are the distinct policy.clarify.threshold
-	// values the runs recorded, ascending.
+	// values the runs recorded, ascending. An overridden run (Run anyway, specs/slack-listener §7.2)
+	// counts as unclear, never as clear; Overridden says how many of the unclear ones it holds.
 	Status     map[domain.ClarityStatus]int
+	Overridden int
 	Thresholds []float64
 }
 
@@ -218,6 +220,7 @@ type clarityAcc struct {
 	first      [bucketCount]int
 	rechecked  int
 	status     map[domain.ClarityStatus]int
+	overridden int
 	thresholds map[float64]bool
 }
 
@@ -233,7 +236,13 @@ func (a *clarityAcc) add(c *domain.ClarityTrace) {
 	if a.status == nil {
 		a.status, a.thresholds = map[domain.ClarityStatus]int{}, map[float64]bool{}
 	}
-	a.status[c.Status]++
+	status := c.Status
+	if status == domain.ClarityOverridden {
+		// The task stayed below the threshold and ran because a person said so: unclear.
+		status = domain.ClarityUnclear
+		a.overridden++
+	}
+	a.status[status]++
 	a.thresholds[c.Threshold] = true
 }
 
@@ -317,7 +326,7 @@ func Calibrate(entries []RunEntry, unreadable []UnreadableRun, minRuns int) Cali
 		if a.runs == 0 {
 			continue
 		}
-		g := ClarityGroup{Key: key, Runs: a.runs, First: a.first, Rechecked: a.rechecked, Status: a.status}
+		g := ClarityGroup{Key: key, Runs: a.runs, First: a.first, Rechecked: a.rechecked, Status: a.status, Overridden: a.overridden}
 		for th := range a.thresholds {
 			g.Thresholds = append(g.Thresholds, th)
 		}
@@ -753,7 +762,11 @@ func renderClarity(w io.Writer, groups []ClarityGroup, stopped NeedsInputStats) 
 		var ended []string
 		for _, s := range []domain.ClarityStatus{domain.ClarityClear, domain.ClarityUnclear, domain.ClarityDisabled} {
 			if n := g.Status[s]; n > 0 {
-				ended = append(ended, fmt.Sprintf("%s %d", s, n))
+				word := fmt.Sprintf("%s %d", s, n)
+				if s == domain.ClarityUnclear && g.Overridden > 0 {
+					word += fmt.Sprintf(" (%d overridden)", g.Overridden)
+				}
+				ended = append(ended, word)
 			}
 		}
 		fmt.Fprintf(w, "re-checked in %d runs; last check: %s\n", g.Rechecked, strings.Join(ended, ", "))
