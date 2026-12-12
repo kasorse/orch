@@ -20,8 +20,21 @@ import (
 // recover finishes what a previous listener left half done (SPEC §9). An entry that was running goes
 // on in a slot of its own, at most max_parallel at once and one per service (specs/listener-story/SPEC.md
 // §3): the others wait for a slot here, before the first poll. The rest (a claim to settle, an outcome
-// to write) are quick and are done here, one after the other.
+// to write) are quick and are done here, one after the other. The Slack tasks come after the tickets
+// (recoverSlack, specs/slack-listener/SPEC.md §8): a running one goes on in a slot the same way, a
+// queued one stays queued for slackPass.
 func (r *listenRunner) recover() error {
+	if err := r.recoverTickets(); err != nil {
+		return err
+	}
+	if !r.halted() {
+		r.recoverSlack()
+	}
+	return nil
+}
+
+// recoverTickets is recover's walk of the tickets.
+func (r *listenRunner) recoverTickets() error {
 	keys := r.unfinished()
 	// An Epic's plan needs every slot: the ones cut off are started again first, while nothing runs.
 	slices.SortStableFunc(keys, func(a, b string) int {

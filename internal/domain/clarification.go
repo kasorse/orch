@@ -3,6 +3,7 @@ package domain
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"strings"
 )
 
@@ -88,12 +89,28 @@ type ClarifyRound struct {
 // Clarification is run.json: task.clarification (specs/clarify, Contracts): what was agreed
 // about an unclear task before the decision. Checks holds P(clear) of the pre-check and then of
 // every re-check, so it is one longer than Rounds; Threshold is policy.clarify.threshold and
-// Status the outcome of the last check.
+// Status the outcome of the last check: clear, unclear, or overridden when the last check stayed
+// below the threshold and the run went on all the same, because OverriddenBy said so
+// (specs/slack-listener §7.2).
 type Clarification struct {
 	Threshold float64        `json:"threshold"`
 	Checks    []float64      `json:"checks"`
 	Status    ClarityStatus  `json:"status"`
 	Rounds    []ClarifyRound `json:"rounds"`
+	// OverriddenBy is who let an unclear task go on, "<source>:<id>" (slack:U0123456789); set
+	// exactly when Status is overridden.
+	OverriddenBy string `json:"overridden_by,omitempty"`
+}
+
+// MaxOverriddenByBytes bounds Clarification.OverriddenBy.
+const MaxOverriddenByBytes = 64
+
+// overriddenByRE is what OverriddenBy looks like: a lower-case source, a colon and an ID.
+var overriddenByRE = regexp.MustCompile(`^[a-z]+:[A-Za-z0-9_.-]+$`)
+
+// ValidOverriddenBy reports whether s can be a Clarification's OverriddenBy.
+func ValidOverriddenBy(s string) bool {
+	return len(s) <= MaxOverriddenByBytes && overriddenByRE.MatchString(s)
 }
 
 // Validate checks a Clarification read back from run.json: probabilities in [0, 1], one more
@@ -113,8 +130,20 @@ func (c *Clarification) Validate() error {
 	if len(c.Checks) != 1+len(c.Rounds) {
 		return fmt.Errorf("%d checks for %d rounds, want one more check than rounds", len(c.Checks), len(c.Rounds))
 	}
-	if c.Status != ClarityClear && c.Status != ClarityUnclear {
-		return fmt.Errorf("unknown status %q, want %q or %q", c.Status, ClarityClear, ClarityUnclear)
+	switch c.Status {
+	case ClarityClear, ClarityUnclear:
+		if c.OverriddenBy != "" {
+			return fmt.Errorf("overridden_by on a %s clarification", c.Status)
+		}
+	case ClarityOverridden:
+		if !ValidOverriddenBy(c.OverriddenBy) {
+			return fmt.Errorf("an overridden clarification needs overridden_by like slack:U0123456789, got %q", c.OverriddenBy)
+		}
+		if last := c.Checks[len(c.Checks)-1]; last >= c.Threshold {
+			return fmt.Errorf("overridden, but the last check %v reached the threshold %v", last, c.Threshold)
+		}
+	default:
+		return fmt.Errorf("unknown status %q, want %q, %q or %q", c.Status, ClarityClear, ClarityUnclear, ClarityOverridden)
 	}
 	if n := len(c.Rounds); n < 1 || n > MaxClarifyRounds {
 		return fmt.Errorf("%d rounds, want 1 to %d", n, MaxClarifyRounds)

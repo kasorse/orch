@@ -40,6 +40,8 @@ func writeTotals(b *strings.Builder, run domain.Run, trace *domain.DecisionTrace
 	if src := run.Task.Source; src != nil {
 		if src.Kind == domain.TaskSourceStory {
 			row("Source", fmt.Sprintf("%s %s (%s) on %s", src.Kind, src.StoryRef(), src.StoryDetail(), src.Branch))
+		} else if src.Kind == domain.TaskSourceSlack && src.Slack != nil {
+			row("Source", src.Slack.String())
 		} else {
 			row("Source", fmt.Sprintf("%s %s (%s)", src.Kind, src.Key, src.URL))
 		}
@@ -205,7 +207,12 @@ func writeClarification(b *strings.Builder, run domain.Run) {
 		checks[i] = fmt.Sprintf("%.2f", p)
 	}
 	b.WriteString("\n## Clarification\n\n")
-	fmt.Fprintf(b, "The task was %s: P(clear) %s against the threshold %.2f.\n", c.Status, strings.Join(checks, " → "), c.Threshold)
+	if c.Status == domain.ClarityOverridden {
+		fmt.Fprintf(b, "The task stayed unclear and ran anyway, by %s: P(clear) %s against the threshold %.2f.\n",
+			c.OverriddenBy, strings.Join(checks, " → "), c.Threshold)
+	} else {
+		fmt.Fprintf(b, "The task was %s: P(clear) %s against the threshold %.2f.\n", c.Status, strings.Join(checks, " → "), c.Threshold)
+	}
 	if run.FailureReason == domain.FailureTaskNeedsInput {
 		b.WriteString("The run stopped because it needs input; start a new run with the open points settled in the task.\n")
 	}

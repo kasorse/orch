@@ -345,6 +345,62 @@ In Docker:
   `gitlab.base_url`; it is in no URL, `.git/config`, log or comment, and not in the provider
   CLIs' or the test command's environment. The Jira variables are in no process a run starts.
 
+#### Tasks from Slack (`listener.slack`)
+
+With a `listener.slack` section the same listener also takes tasks from Slack (MVP.md §51.20, design
+record `specs/slack-listener/`): mention the bot in a channel, or write to it directly, and the
+message becomes a run in the same slots, checkouts and state as the tickets. Create the Slack app
+from `examples/slack-app-manifest.yaml` (Socket Mode: the listener connects out and still opens no
+port), install it, export its bot token and app-level token, and name them in the configuration
+([Configuration](configuration.md) lists every key):
+
+```yaml
+listener:
+  slack:
+    bot_token_env: SLACK_BOT_TOKEN
+    app_token_env: SLACK_APP_TOKEN
+    users: [U0123456789]       # who may start a run; anyone else gets one reply
+    mode: auto                 # a message runs at once; approve: its plan waits for Run
+    channels:
+      C0123456789: billing     # this channel's messages go to billing
+```
+
+With `mode: approve` a message first gets a plan: the run decides its workflow and stops, and the
+thread gets the plan (the workflow, the complexity, each stage's probability and threshold, the
+decision's cost, the run ID) with **Run** and **Cancel**. Run, pressed by anyone in `users`, resumes
+that run in the service's slot as `mode: auto` would have run it, and the plan's message says who
+approved it; Cancel ends the task. A second click, or one on a task already decided, expired or
+finished, starts nothing and the message says so; a click from anyone else does nothing. A plan
+nobody decides within `expire` (24h by default) ends `expired` and loses its buttons. A planned task
+outlives a restart: its buttons still work. Only Run starts the planned run; the plan was fixed on
+the checkout as it was then, so a long wait resumes on an older base.
+
+A task too unclear to start (the clarity check stays below `policy.clarify.threshold`) gets its
+questions in the thread instead of an outcome: the open points, the assumptions the run would make,
+and **Run anyway**. Answer by mentioning the bot in the thread (in a direct conversation, just reply
+in the thread): your reply is added to the task under `Answer in the thread:` and the task runs
+again, as a new run; the questions' message says who answered. A task takes at most 3 answers.
+**Run anyway** runs it again with the open points as they are: the run records
+`task.clarification.status: overridden` with `overridden_by: slack:<your user ID>`, and nothing else
+(no flag, no config key) can do that. With `mode: approve` both lead to a new plan with Run and
+Cancel first. Questions nobody answers within `expire` end `expired`, and they outlive a restart.
+
+A message names its service with a leading `billing: …`, else the channel's, else through the
+ticket it names (`PAY-12`, or a link to this listener's Jira), whose text the run then takes with the
+message as your notes; the listener only reads that ticket, and refuses one the Jira flow has in
+progress. A Slack task and a ticket of one service never run at once: the message waits for the
+service's run (it gets `:eyes:` and "Queued for *billing*, 1 ahead.") and takes the slot when the run
+ends. Its thread gets one progress message, edited at each step, then the outcome: the merge request's
+link, or the answer of a question, or why the run did not deliver, with its cost and run ID; the
+message gets `:white_check_mark:`, `:warning:` or `:x:`. Nothing goes to Jira, and the merge request
+is not watched by `listener.pipeline` or `listener.review`. A task cut off by a stop is resumed when
+the listener starts again; a message sent while it was down is not read. Slack refusing a token
+stops the listener (exit 2), like Jira's. The tokens never reach a run's processes, and
+`heartbeat.json` counts the Slack tasks by phase under `slack`.
+
+The thread shows Go's texts and, for a question, the model's answer with what looks like a secret
+redacted: mapping a channel to a service shows them to everyone in the channel.
+
 #### As a library
 
 The listener can also run inside a Go service of your own, as one of its runners, instead of

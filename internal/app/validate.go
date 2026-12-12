@@ -20,8 +20,8 @@ import (
 // Unlike a run it does not stop at the first failure: a failed check skips only the checks that
 // need it. The exit code is the first failure's. It checks the Jira variables whenever the
 // section is present, so it answers "would run --jira work here?", and asks Jev whether it
-// serves decision.model. With network it also reaches Jira and GitLab with the configured
-// credentials; without it, it makes no request but Jev's.
+// serves decision.model. With network it also reaches Jira, GitLab and Slack (auth.test, with
+// listener.slack) with the configured credentials; without it, it makes no request but Jev's.
 func runDoctor(ctx context.Context, configPath, claudeAuthFlag, codexAuthFlag string, push, network bool, stdout io.Writer) error {
 	executor := execution.NewOSProcessExecutor()
 	reporter := logging.NewTerminalReporter(stdout)
@@ -62,6 +62,9 @@ func runDoctor(ctx context.Context, configPath, claudeAuthFlag, codexAuthFlag st
 					return checkOutcome{}, err
 				}
 				return checkOutcome{text: fmt.Sprintf("%s takes gitlab.api_token_env (%s): active, read-only", c.cfg.GitLab.BaseURL, c.cfg.GitLab.APITokenEnv)}, nil
+			}},
+			check{name: "slack", needs: []string{"dependencies"}, applies: func(c *chain) bool { return c.cfg.Listener != nil && c.cfg.Listener.Slack != nil }, run: func(ctx context.Context, c *chain) (checkOutcome, error) {
+				return checkSlackNetwork(ctx, c.cfg)
 			}},
 		)
 	}

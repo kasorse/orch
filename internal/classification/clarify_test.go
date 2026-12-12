@@ -293,6 +293,74 @@ func TestClassify_AutoStaysUnclearStopsWithoutAskingAnyone(t *testing.T) {
 	}
 }
 
+// Run anyway (specs/slack-listener/SPEC.md §7.2): with the override a task that stays unclear is
+// decided, its clarification recorded as overridden and handed on as written; the same task
+// without it stops as above.
+func TestClassify_OverrideProceedsWithAnUnclearTask(t *testing.T) {
+	f := newClarifyFixture(0.42, false, 2, 0.5)
+	f.svc.Clarify.Override = "slack:U0123456789"
+
+	res, err := f.svc.Classify(context.Background(), Request{Text: "add an export"})
+	if err != nil {
+		t.Fatalf("Classify = %v, want the decision", err)
+	}
+	c := res.Clarification
+	if c == nil || c.Status != domain.ClarityOverridden || c.OverriddenBy != "slack:U0123456789" || len(c.Checks) != 2 || c.Checks[1] != 0.5 {
+		t.Fatalf("clarification = %+v, want overridden by slack:U0123456789 after two checks", c)
+	}
+	if err := c.Validate(); err != nil {
+		t.Errorf("the recorded clarification is invalid: %v", err)
+	}
+	// The stages get it as written: the open point and the model's assumption.
+	if rendered := c.Render(); !strings.Contains(rendered, "- Open: Which locale?") || !strings.Contains(rendered, "Assumed: admins only") {
+		t.Errorf("rendered clarification:\n%s", rendered)
+	}
+	if f.provider.input == nil || res.Decision.Source == "" {
+		t.Error("an overridden task is classified")
+	}
+	if res.Clarity == nil || res.Clarity.Status != domain.ClarityOverridden || !strings.Contains(res.Clarity.Reason, "p=0.50 < 0.80") ||
+		!strings.Contains(res.Clarity.Reason, "overridden by slack:U0123456789") {
+		t.Errorf("clarity trace = %+v, want overridden, below the threshold", res.Clarity)
+	}
+	if err := res.Trace(domain.Workflow{}).Clarity.Validate(); err != nil {
+		t.Errorf("decision.json's clarity is invalid: %v", err)
+	}
+	if f.operator.addCalls != 0 || len(f.rechecks.calls) != 1 {
+		t.Errorf("%d additions, %d re-checks; want 0 and 1", f.operator.addCalls, len(f.rechecks.calls))
+	}
+
+	// A task the re-check finds clear is clear, override or not.
+	f = newClarifyFixture(0.42, false, 2, 0.9)
+	f.svc.Clarify.Override = "slack:U0123456789"
+	res, err = f.svc.Classify(context.Background(), Request{Text: "add an export"})
+	if err != nil || res.Clarification.Status != domain.ClarityClear || res.Clarification.OverriddenBy != "" {
+		t.Errorf("clear with an override = %+v, %v; want clear, no overridden_by", res.Clarification, err)
+	}
+
+	// The same unclear task without it stops.
+	f = newClarifyFixture(0.42, false, 2, 0.5)
+	var needs *NeedsInputError
+	if _, err := f.svc.Classify(context.Background(), Request{Text: "add an export"}); !errors.As(err, &needs) {
+		t.Errorf("without the override: err = %v, want *NeedsInputError", err)
+	}
+}
+
+// An interactive run with an override still asks the operator first; the override only applies
+// once nobody adds to the task.
+func TestClassify_OverrideAfterTheOperatorsRounds(t *testing.T) {
+	f := newClarifyFixture(0.42, true, 1, 0.5, 0.6)
+	f.operator.additions = []string{"the dates are ISO 8601"}
+	f.svc.Clarify.Override = "slack:U0123456789"
+
+	res, err := f.svc.Classify(context.Background(), Request{Text: "add an export"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := res.Clarification; c.Status != domain.ClarityOverridden || len(c.Rounds) != 2 || f.operator.addCalls != 1 {
+		t.Errorf("clarification = %+v after %d additions, want overridden after the one addition", c, f.operator.addCalls)
+	}
+}
+
 func TestClassify_AnEmptyAdditionStopsTheRun(t *testing.T) {
 	f := newClarifyFixture(0.42, true, 3, 0.5)
 	f.operator.additions = []string{"  \n"}

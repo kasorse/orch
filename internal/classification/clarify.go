@@ -59,6 +59,12 @@ type ClarifyLoop struct {
 	Interactive bool
 	// MaxRounds is clarify.max_rounds: how many additions the operator may make.
 	MaxRounds int
+	// Override is who lets a task that stays unclear go on, "<source>:<id>" (slack:U0123456789):
+	// the listener task's clarify_override, Run anyway in Slack (specs/slack-listener/SPEC.md §7.2).
+	// A last re-check below the threshold then ends the clarification overridden instead of
+	// stopping the run; the stages get it as written, open points and assumptions included. Only a
+	// listener task file sets it: no flag and no config key does. "" stops the run as always.
+	Override string
 }
 
 // ClarifyInput is one task to clarify.
@@ -157,26 +163,42 @@ func (l *ClarifyLoop) Run(ctx context.Context, in ClarifyInput) (ClarifyResult, 
 			break
 		}
 		c.Status = domain.ClarityUnclear
-		if !l.Interactive || additions >= l.MaxRounds {
+		if l.Interactive && additions < l.MaxRounds {
+			start := time.Now()
+			text, err := l.Operator.Add(userCtx, d.PClear, threshold, c.Open())
+			res.Operator += time.Since(start)
+			if err != nil {
+				return res, err
+			}
+			if strings.TrimSpace(text) != "" {
+				additions++
+				c.Rounds = append(c.Rounds, domain.ClarifyRound{Kind: domain.ClarifyRoundAddition, Text: text})
+				continue
+			}
+		}
+		// Still unclear, and nobody adds to the task: it stops, unless the caller let it go on.
+		if l.Override != "" {
+			c.Status, c.OverriddenBy = domain.ClarityOverridden, l.Override
+		} else {
 			res.NeedsInput = true
-			break
 		}
-		start := time.Now()
-		text, err := l.Operator.Add(userCtx, d.PClear, threshold, c.Open())
-		res.Operator += time.Since(start)
-		if err != nil {
-			return res, err
-		}
-		if strings.TrimSpace(text) == "" {
-			res.NeedsInput = true
-			break
-		}
-		additions++
-		c.Rounds = append(c.Rounds, domain.ClarifyRound{Kind: domain.ClarifyRoundAddition, Text: text})
+		break
 	}
 	c.Checks = append([]float64(nil), res.Checks...)
 	res.Clarification = c
 	return res, nil
+}
+
+// ClarityTrace is decision.json's clarity after the clarify step: the policy's over every check,
+// with status overridden when the clarification went on unclear (Override). An overridden run never
+// counts as clear: its last check stayed below the threshold, and the reason says so.
+func ClarityTrace(checks []float64, pol domain.DecisionPolicy, c *domain.Clarification) domain.ClarityTrace {
+	t := policy.Clarity(checks, pol)
+	if c != nil && c.Status == domain.ClarityOverridden {
+		t.Status = domain.ClarityOverridden
+		t.Reason += ", overridden by " + c.OverriddenBy
+	}
+	return t
 }
 
 // clarifyPoints turns the model's answer into the points of the clarify round: basis docs is

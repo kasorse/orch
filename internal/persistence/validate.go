@@ -395,11 +395,35 @@ func validateTaskSource(src domain.TaskSource) error {
 	case domain.TaskSourceJira:
 		return validateJiraSource(src)
 	case domain.TaskSourceStory:
+		if src.Slack != nil {
+			return fmt.Errorf("a story task has no slack")
+		}
 		return validateStorySource(src)
 	case domain.TaskSourceRevise:
+		if src.Slack != nil {
+			return fmt.Errorf("a revise task has no slack")
+		}
 		return validateReviseSource(src)
+	case domain.TaskSourceSlack:
+		return validateSlackSource(src)
 	}
 	return fmt.Errorf("unknown kind %q", src.Kind)
+}
+
+// validateSlackSource checks the source of a listener task taken from a Slack message that named
+// no ticket (specs/slack-listener/SPEC.md §3.4): the message's channel, ts and author, and nothing of
+// Jira, a story or a revision.
+func validateSlackSource(src domain.TaskSource) error {
+	switch {
+	case src.Slack == nil:
+		return fmt.Errorf("a Slack task needs slack")
+	case src.Key != "" || src.RequestedKey != "" || src.URL != "" || !src.FetchedAt.IsZero() || src.Notes || src.Listener:
+		return fmt.Errorf("a Slack task has no Jira ticket fields (key, requested_key, url, fetched_at, notes, listener)")
+	case src.Story != "" || src.Task != "" || src.Attempt != 0 || src.Jira != "" || src.Title != "" ||
+		src.Branch != "" || src.BaseRef != "" || src.BaseBranch != "" || src.Revise != nil:
+		return fmt.Errorf("a Slack task has no story or revise fields")
+	}
+	return src.Slack.Validate()
 }
 
 // validateReviseSource checks a revise task's source (specs/revise/SPEC.md §10): the branch and
@@ -519,6 +543,13 @@ func validateJiraSource(src domain.TaskSource) error {
 	}
 	if src.FetchedAt.IsZero() {
 		return fmt.Errorf("fetched_at is not set")
+	}
+	if src.Slack != nil {
+		// The listener's ticket a Slack message named (specs/slack-listener/SPEC.md §3.4).
+		if !src.Listener {
+			return fmt.Errorf("slack is only set on a listener's Jira task")
+		}
+		return src.Slack.Validate()
 	}
 	return nil
 }

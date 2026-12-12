@@ -56,8 +56,12 @@ type ListenStatus struct {
 	// Running too.
 	Checking []string `json:"checking,omitempty"`
 	// Outcomes counts, by outcome (done, blocked, failed, retry, none, spent, planned), the runs and
-	// plans that ended in a slot since this listener started.
+	// plans that ended in a slot since this listener started, a Slack task's included.
 	Outcomes map[string]int `json:"outcomes,omitempty"`
+	// Slack counts the Slack tasks not finished by phase (queued, running, planned, needs_input), with
+	// listener.slack (specs/slack-listener/SPEC.md §4); a Slack task in a slot is also in Running, as
+	// slack:<channel>/<ts>.
+	Slack map[string]int `json:"slack,omitempty"`
 }
 
 // statusKey carries the status callback in a context (WithListenStatus).
@@ -88,6 +92,12 @@ func (r *listenRunner) polled(err error) {
 
 // ended counts the outcome of the cycle that just left its slot; the caller holds mu.
 func (r *listenRunner) endedLocked(key string) {
+	if skey, ok := slackKeyOf(key); ok {
+		if e, ok := r.state.Slack[skey]; ok && e.Phase == listener.SlackFinished && e.Outcome != "" {
+			r.countLocked(e.Outcome)
+		}
+		return
+	}
 	if e, ok := r.state.Tickets[key]; ok && e.Phase == listener.PhaseFinished && e.Outcome != "" && e.Review == nil {
 		r.countLocked(e.Outcome)
 	}
@@ -128,6 +138,15 @@ func (r *listenRunner) publish() {
 		case listener.PhaseChecking:
 			s.Checking = append(s.Checking, key)
 		}
+	}
+	for _, e := range r.state.Slack {
+		if e.Phase == listener.SlackFinished {
+			continue
+		}
+		if s.Slack == nil {
+			s.Slack = map[string]int{}
+		}
+		s.Slack[string(e.Phase)]++
 	}
 	switch {
 	case r.stopped:
