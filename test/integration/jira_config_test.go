@@ -14,7 +14,7 @@ import (
 // (SPEC.md §7.2): with none set it exits 2, naming each variable and no value.
 func TestJiraConfig_ValidateChecksVariables(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 	jev := startJev(t, scriptBugfixMedium())
 	t.Setenv("JIRA_EMAIL", "")
 	t.Setenv("JIRA_API_TOKEN", "")

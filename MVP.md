@@ -112,13 +112,15 @@ Supported AI providers:
 ```text
 claude
 codex
-gemini
+antigravity
 ```
 
 All three are accepted by the configuration and have adapters. Claude supports the full
 authority table. Codex supports its read-only and workspace-write `exec` modes; it cannot
-serve the tool-free or web-only routes. Gemini remains refused until its permission flags
-are verified against the real CLI (§38.2).
+serve the tool-free or web-only routes. Antigravity (the `agy` CLI, specs/antigravity)
+supports no authority yet and remains refused until its permission translation is built and
+verified against the real CLI (§38.2). The id `gemini` of the CLI it replaced is refused
+with `provider "gemini" was replaced by "antigravity" (specs/antigravity)`.
 
 Do not integrate directly with provider HTTP APIs. There are two exceptions, both called
 with `net/http`:
@@ -304,7 +306,7 @@ Example (`orchestrator.example.yaml`):
 version: 2
 
 decision:
-  provider: jev              # jev | claude | codex | gemini
+  provider: jev              # jev | claude | codex | antigravity
   model: jev-1.13.0          # jev: a version, not an alias; CLI provider: its model
   timeout: 5s                # jev: one HTTP request; CLI provider: one call
   complexity:
@@ -537,7 +539,7 @@ Supported CLI provider IDs are only:
 ```text
 claude
 codex
-gemini
+antigravity
 ```
 
 Unknown provider example:
@@ -557,9 +559,9 @@ This is an important MVP requirement.
 AI integrations use locally installed executable clients:
 
 ```text
-claude → executable "claude"
-codex  → executable "codex"
-gemini → executable "gemini"
+claude      → executable "claude"
+codex       → executable "codex"
+antigravity → executable "agy"
 ```
 
 For every provider referenced by the configuration, verify that the executable is available in `PATH`.
@@ -645,14 +647,14 @@ fails the run with an `AuthorityError` (exit 2), e.g.:
 ```text
 configuration validation failed:
 
-provider "gemini" cannot enforce the "read" authority required by "review"
+provider "antigravity" cannot enforce the "read" authority required by "review"
 
 The orchestrator does not run a provider with authority it cannot enforce, rather than let it run with unknown authority (specs/permissions/SPEC.md §6).
 
 remedy: route review to a provider that supports it: claude (actions.review.provider: claude)
 ```
 
-Gemini currently supports no authority (its flags are unverified, §38), so routes to it fail
+Antigravity (`agy`) currently supports no authority (specs/antigravity builds its call), so routes to it fail
 here even when its executable is installed. Codex routes requiring `none` or `web` fail for
 the same check. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
 without stopping at the first failure (§55.1).
@@ -821,7 +823,7 @@ warning is printed.
 
 ## 8.5 LLM provider
 
-With `decision.provider: claude|codex|gemini` the same questions go to that CLI - one
+With `decision.provider: claude|codex|antigravity` the same questions go to that CLI - one
 call per round (`ACTION: decide-context`, `ACTION: decide-classify`) and one per clarity
 re-check (`ACTION: decide-clarity`), the state embedded as JSON data. The answer is the same probability JSON, validated the same way (with a
 slightly wider sum tolerance, then normalised). CLI failures become `DecisionError`s, so
@@ -1141,7 +1143,7 @@ Implement:
 ```text
 ClaudeClient
 CodexClient
-GeminiClient
+AntigravityClient
 ```
 
 Create a provider registry that resolves a provider ID to the correct client.
@@ -1214,7 +1216,7 @@ internal/provider/
   codex/
     client.go
 
-  gemini/
+  antigravity/
     client.go
 ```
 
@@ -2037,7 +2039,7 @@ internal/
   classification/   the decision flow, the clarify loop and the manual-choice fallback (§8, §49)
   jira/             read one Jira issue: ParseRef, the client, Render (§39); imports only domain, apperr
   workflow/         builder, engine, transitions; imports only domain
-  provider/         CLI provider abstraction, registry, claude/codex/gemini adapters
+  provider/         CLI provider abstraction, registry, claude/codex/antigravity adapters
   execution/        process executor
   repository/       git (read-only helpers)
   action/           step executors and prompt builders
@@ -2387,7 +2389,7 @@ At minimum cover:
 * all configured clients installed;
 * Claude missing;
 * Codex missing;
-* Gemini missing;
+* Antigravity (`agy`) missing;
 * provider used by several actions;
 * translation and LLM decision provider missing;
 * Jev API key missing (and not required with the mock or an LLM provider);
@@ -2443,14 +2445,14 @@ At minimum cover:
 
 # 29. Integration Test Harness
 
-Create integration tests that do not require real Claude, Codex, or Gemini installations.
+Create integration tests that do not require real Claude, Codex, or Antigravity (`agy`) installations.
 
 Use temporary fake executables named:
 
 ```text
 claude
 codex
-gemini
+agy
 ```
 
 Add their temporary directory to `PATH`.
@@ -2502,7 +2504,7 @@ Config validation fails before workflow execution.
 
 Config validation fails before workflow execution.
 
-### Scenario 6 — missing Gemini
+### Scenario 6 — missing Antigravity (`agy`)
 
 Config validation fails before workflow execution.
 
@@ -2769,7 +2771,7 @@ Do not let an LLM or a decision provider invent workflow stages or their order.
 
 ### 31.3 AI clients modify repository
 
-Claude/Codex/Gemini coding clients may operate on the repository according to their normal CLI capabilities.
+Claude/Codex/Antigravity coding clients may operate on the repository according to their normal CLI capabilities.
 
 The orchestrator does not need to create patches itself.
 
@@ -2827,7 +2829,7 @@ Recommended order:
 
 9. Codex adapter
 
-10. Gemini adapter
+10. Antigravity adapter
 
 11. classifier + strict structured output parsing
 
@@ -2923,13 +2925,13 @@ The MVP is complete when all of the following are true:
 * [ ] `go test ./...` passes;
 * [ ] CLI supports `run`, `validate`, and `version`;
 * [ ] YAML configuration is supported;
-* [ ] only Claude, Codex, and Gemini providers are accepted;
+* [ ] only Claude, Codex, and Antigravity providers are accepted;
 * [ ] providers/models can be assigned per action;
 * [ ] classifier provider/model is configurable;
 * [ ] all configured provider executables are validated before any AI call;
 * [ ] missing Claude executable produces configuration/dependency error;
 * [ ] missing Codex executable produces configuration/dependency error;
-* [ ] missing Gemini executable produces configuration/dependency error;
+* [ ] missing Antigravity (`agy`) executable produces configuration/dependency error;
 * [ ] dependency validation is unit-testable without changing the real machine `PATH`;
 * [ ] classifier returns and validates structured task classification;
 * [ ] workflow is constructed deterministically in Go;
@@ -2939,7 +2941,7 @@ The MVP is complete when all of the following are true:
 * [ ] workflow loops are limited;
 * [ ] Claude adapter implements common provider interface;
 * [ ] Codex adapter implements common provider interface;
-* [ ] Gemini adapter implements common provider interface;
+* [ ] Antigravity adapter implements common provider interface;
 * [ ] provider process calls use context and safe argument passing;
 * [ ] project tests are actually executed by the orchestrator;
 * [ ] test success is based on process exit code;
@@ -2952,7 +2954,7 @@ The MVP is complete when all of the following are true:
 * [ ] run state and artifacts are persisted locally;
 * [ ] failures contain actionable provider/action context;
 * [ ] SIGINT/SIGTERM cancel active execution;
-* [ ] end-to-end tests use fake Claude/Codex/Gemini executables;
+* [ ] end-to-end tests use fake Claude/Codex/Antigravity executables;
 * [ ] no real AI provider access is required for automated tests.
 
 ---
@@ -2979,7 +2981,7 @@ orchestrator.example.yaml
 The README and `docs/` (§55.3) must explain:
 
 1. prerequisites;
-2. how Claude/Codex/Gemini CLI discovery works;
+2. how Claude/Codex/Antigravity CLI discovery works;
 3. how to configure providers per action;
 4. how to run `init` and `doctor`;
 5. how to run a task;
@@ -3370,7 +3372,7 @@ human sees and confirms between steps.
 * codex maps `read` to `exec --sandbox read-only` and `edit` to `exec --sandbox
   workspace-write`, with `--ask-for-approval never`; `--json` supplies usage, activity,
   tool calls and structured rate-limit errors. `none` and `web` remain unsupported because
-  Codex exec always exposes its coding tools. Gemini support remains disabled until its
+  Codex exec always exposes its coding tools. Antigravity support remains disabled until its
   flags are verified.
 * A provider on the API transport (`providers.<p>.transport: api`, specs/api-transport) runs
   no CLI: `internal/provider/anthropic` and `internal/provider/openai` send the request
@@ -3940,7 +3942,7 @@ narrows or bounds.
 The claude and codex adapters pass every prompt on stdin, never in argv:
 Linux limits one argument to 128 KiB, and a prompt carrying a diff or a test log can exceed
 it. Claude uses `--input-format text`; Codex uses `exec ... --json -`. A `ProviderError` shows the argv and
-`prompt: N bytes on stdin`, never the text. Gemini support remains disabled.
+`prompt: N bytes on stdin`, never the text. Antigravity support remains disabled.
 
 ## 41.2 Bounded prompt content
 
@@ -4068,7 +4070,7 @@ result gains `diff`. Logs gain `logs/pre-run-test.{stdout,stderr}.log`.
 
 * Secrets in model prose (artifacts, provider output logs), in ignored files, split across
   lines or encoded.
-* `PATH` entries inside the repository; macOS sandboxing; codex/gemini stdin delivery.
+* `PATH` entries inside the repository; macOS sandboxing; codex/agy stdin delivery.
 * Comparing failing test names between the pre-run test and the test step: a red suite is
   either refused or the task.
 * Files the tests create that are not ignored appear in the review diff.
@@ -4395,7 +4397,7 @@ have changed, records no diff; the next completed implement's `diff.run` covers 
 
 * An estimate of a partial call's cost or output tokens: no prices are kept in the
   orchestrator, and a guess would look like a measurement.
-* API time and cost for Codex, and provider metrics for Gemini: those CLIs do not report
+* API time and cost for Codex, and provider metrics for Antigravity: those CLIs do not report
   them in a form the adapters read.
 * The changes a test command makes, and a diff for research/investigate (read-only).
 * A machine-readable summary beyond `run.json` itself; `orchestrator runs report`
@@ -4754,7 +4756,7 @@ review artifact `reviewers`. Logs gain `<NNN>-test.<check>.*`, `pre-run-test.<ch
 * **Parsed names as a gate.** Letting a run pass while "only old" tests fail would make success
   depend on parsed text (§31.4).
 * **A shell, parallel verify calls or any tool beyond `run_tests`, `run_check` and `replace`**, and verify
-  for Gemini (Codex uses its configured MCP tool bridge; Gemini has no verified adapter).
+  for Antigravity (Codex uses its configured MCP tool bridge; Antigravity has no verified adapter yet).
 * **Model choice by anything but the decided complexity** (cost so far, failures).
 
 ---
@@ -4982,7 +4984,7 @@ environment variable via providers.claude.api_key_env instead"). `api_key_env` m
 environment-variable name, not a parent-session variable, and joins
 `Config.CredentialEnvNames()`: every child process loses it through `ScrubbedEnv()` and
 `test.env_pass` refuses it; the matching adapter puts the value back under the provider's
-canonical variable. `providers.gemini` remains unsupported and there is no org-layer floor
+canonical variable. `providers.antigravity` remains unsupported and there is no org-layer floor
 for provider credentials.
 
 `providers.claude.api_env` is a map of variables for claude in `api` mode (§46.3), for a key
@@ -5052,7 +5054,7 @@ mode: …`, `ignored in login mode: …`), never their values. In `api`, `ANTHRO
 one warning with its host and its source, `(providers.claude.api_env)` or `(inherited from the
 environment)`. With `api_env` the console also prints `claude env (api): ANTHROPIC_BASE_URL
 (host), AWS_PROFILE, …`, showing no value except that host. No other process gets `api_env`:
-not the test command, git, the verify server's test processes, codex or gemini. The key
+not the test command, git, the verify server's test processes, codex or agy. The key
 is read once in `app`, trimmed; whitespace or a control character inside it, is read once in `app`, trimmed; whitespace or a control character inside it,
 or the prefix `sk-ant-oat` (a `setup-token` subscription token), is a config error. It is
 passed only through the adapter's `Env`, never argv, config, `run.json`, logs or prompts, and

@@ -12,7 +12,7 @@ import (
 // review pass -> completed.
 func TestScenario1_SuccessfulBugfix(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	stateDir := t.TempDir()

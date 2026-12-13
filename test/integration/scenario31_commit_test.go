@@ -19,7 +19,7 @@ func commitScenario(t *testing.T, stdin string, auto bool) (repoDir, stdout stri
 func commitScenarioWith(t *testing.T, implement, stdin string, auto bool, extraYAML string) (repoDir, stdout string) {
 	t.Helper()
 	repoDir = fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	writeResponse(t, responsesDir, "implement", implement)

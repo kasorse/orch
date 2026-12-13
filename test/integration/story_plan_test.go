@@ -75,7 +75,7 @@ type storyFixture struct {
 // section whose root is <base>/src, and jira, when set.
 func newStoryFixture(t *testing.T, jira *jiraOptions, services ...string) storyFixture {
 	t.Helper()
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 	t.Setenv("JEV_API_KEY", "")
 	base, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {

@@ -33,7 +33,7 @@ func TestValidateDecision_Jev(t *testing.T) {
 		{"base_url without host", func(c *Config) { c.Decision.Jev.BaseURL = "https://" }, "must be a valid http(s) URL"},
 		{"empty api_key_env", func(c *Config) { c.Decision.Jev.APIKeyEnv = "" }, "decision.jev.api_key_env is required"},
 		{"empty provider", func(c *Config) { c.Decision.Provider = "" }, "decision.provider is required"},
-		{"unknown provider", func(c *Config) { c.Decision.Provider = "openai" }, `decision.provider "openai" is not supported (supported: jev, claude, codex, gemini)`},
+		{"unknown provider", func(c *Config) { c.Decision.Provider = "openai" }, `decision.provider "openai" is not supported (supported: jev, claude, codex, antigravity)`},
 		{"empty model", func(c *Config) { c.Decision.Model = "" }, "decision.model is required"},
 		{"zero timeout", func(c *Config) { c.Decision.Timeout = 0 }, "decision.timeout must be a positive duration"},
 		{"negative timeout", func(c *Config) { c.Decision.Timeout = -time.Second }, "decision.timeout must be a positive duration"},

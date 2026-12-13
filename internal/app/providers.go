@@ -16,9 +16,9 @@ import (
 	"github.com/kasorse/orch/internal/execution"
 	"github.com/kasorse/orch/internal/provider"
 	"github.com/kasorse/orch/internal/provider/anthropic"
+	"github.com/kasorse/orch/internal/provider/antigravity"
 	"github.com/kasorse/orch/internal/provider/claude"
 	"github.com/kasorse/orch/internal/provider/codex"
-	"github.com/kasorse/orch/internal/provider/gemini"
 	"github.com/kasorse/orch/internal/provider/httpapi"
 	"github.com/kasorse/orch/internal/provider/openai"
 	"github.com/kasorse/orch/internal/provider/tools"
@@ -313,6 +313,6 @@ func newRegistry(executor execution.ProcessExecutor) *provider.Registry {
 	registry := provider.NewRegistry()
 	registry.Register(provider.Claude, claude.New(executor))
 	registry.Register(provider.Codex, codex.New(executor))
-	registry.Register(provider.Gemini, gemini.New(executor))
+	registry.Register(provider.Antigravity, antigravity.New(executor))
 	return registry
 }

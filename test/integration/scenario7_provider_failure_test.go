@@ -16,7 +16,7 @@ import (
 // message).
 func TestScenario7_ProviderRuntimeFailure(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	invocationsLog := filepath.Join(t.TempDir(), "invocations.log")

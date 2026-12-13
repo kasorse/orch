@@ -4,7 +4,7 @@
 
 - Go 1.26.1 or later.
 - `git`, on `PATH`, and the target repository must already be a git repo.
-- For each provider referenced in your config (`claude`, `codex`, and/or `gemini`) — by an
+- For each provider referenced in your config (`claude`, `codex`, and/or `antigravity`, whose CLI is `agy`) — by an
   action, the translator, or an LLM decision provider — that provider's CLI must be installed
   and resolvable via `PATH` (`exec.LookPath`). You only need the providers your config
   actually uses.

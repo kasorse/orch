@@ -1,5 +1,5 @@
 // Package fakeexec provides helpers for the integration test harness described in
-// MVP.md §29: temporary fake "claude"/"codex"/"gemini" executables that stand in for
+// MVP.md §29: temporary fake "claude"/"codex"/"agy" executables that stand in for
 // real AI provider CLIs, plus a real (throwaway) git fixture repository to run the
 // orchestrator against.
 package fakeexec
@@ -29,7 +29,7 @@ func PrependPath(t *testing.T, dir string) {
 }
 
 // ProviderScript is the shared POSIX-sh body used for every fake "claude"/"codex"/
-// "gemini" executable. It is entirely driven by environment variables so one script
+// "agy" executable. It is entirely driven by environment variables so one script
 // can serve all required integration scenarios:
 //
 //   - INVOCATIONS_LOG: if set, the resolved action name is appended to this file on
@@ -73,7 +73,7 @@ func PrependPath(t *testing.T, dir string) {
 //     <dir>/<action>_<N>.txt as well (N = the call's 1-based number for that action, the
 //     one the numbered responses use), so a test can read the prompt of every attempt.
 //   - FAKE_ARGS_DIR: if set, the argv of each call is saved to <dir>/<action>.args, one
-//     argument per line (a prompt in argv, codex/gemini, shows as "<prompt>"; claude's is
+//     argument per line (a prompt in argv, codex/agy, shows as "<prompt>"; claude's is
 //     on stdin and not in the file; the last call of an action wins), so tests can assert the flags a step ran with.
 //   - FAKE_ENV_DIR: if set, the environment of each call is saved to
 //     <dir>/<action>.env (the output of env), so tests can assert what a provider CLI
@@ -131,7 +131,7 @@ func PrependPath(t *testing.T, dir string) {
 // The action itself is determined by scanning every element of "$@" for the literal
 // "ACTION: <name>" marker line that every real prompt builder emits as the first line
 // of its prompt - necessary because the prompt is not always the last argv entry
-// (e.g. codex/gemini put it second), so only scanning the last argument would miss it.
+// (e.g. codex/agy put it second), so only scanning the last argument would miss it.
 const ProviderScript = `#!/bin/sh
 
 if [ "$1" = "--version" ]; then
@@ -139,7 +139,7 @@ if [ "$1" = "--version" ]; then
   exit 0
 fi
 
-# The claude adapter sends the prompt on stdin; codex and gemini put it in argv. Read stdin
+# The claude adapter sends the prompt on stdin; codex and agy put it in argv. Read stdin
 # once (a CLI whose prompt is in argv gets none, and /dev/null never blocks it).
 prompt=$(cat)
 action=""

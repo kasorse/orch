@@ -62,7 +62,7 @@ func readRunJSON(t *testing.T, repoDir string) map[string]any {
 // mode "manual" and status "completed".
 func TestScenario10_InteractiveManualRun(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	stateDir := t.TempDir()

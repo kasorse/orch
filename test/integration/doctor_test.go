@@ -18,7 +18,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 	for _, command := range []string{"doctor", "validate"} {
 		t.Run(command, func(t *testing.T) {
 			repoDir := fakeexec.InitGitFixture(t)
-			installFakeProviders(t, "claude", "gemini")
+			installFakeProviders(t, "claude", "agy")
 			invocationsLog := filepath.Join(t.TempDir(), "invocations.log")
 			t.Setenv("INVOCATIONS_LOG", invocationsLog)
 
@@ -26,7 +26,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 			opts := defaultConfigOptions()
 			opts.jevURL = jev.URL()
 			opts.providers.Research = "codex"
-			opts.providers.Review = "gemini"
+			opts.providers.Review = "antigravity"
 			configPath := writeConfig(t, t.TempDir(), opts)
 
 			stdout, _, err := runOrchestrator(t, repoDir, configPath, command)
@@ -41,7 +41,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 				`"codex"`,
 				"warn  sandbox ",
 				"fail  authorities    ",
-				`provider "gemini" cannot enforce`,
+				`provider "antigravity" cannot enforce`,
 				"skip  provider CLIs  needs: dependencies",
 				"ok    git ",
 				"of 10 checks failed",
@@ -65,7 +65,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 // variable, never its value.
 func TestDoctor_NetworkReachesJiraAndGitLab(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 	jev := startJev(t, scriptBugfixMedium())
 	j := startListenJira(t)
 	gl := startGitLabAPI(t)

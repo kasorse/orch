@@ -252,7 +252,7 @@ func TestConfig_CredentialEnvNames(t *testing.T) {
 		{"duplicates", func(c *Config) { c.Jira = &shared }, []string{"ANTHROPIC_API_KEY", "JEV_API_KEY", "OPENAI_API_KEY"}},
 		{"configured claude key variable", func(c *Config) { c.Providers.Claude.APIKeyEnv = "ORCH_CLAUDE_KEY" }, []string{"JEV_API_KEY", "OPENAI_API_KEY", "ORCH_CLAUDE_KEY"}},
 		{"claude key shared with another credential", func(c *Config) { c.Providers.Claude.APIKeyEnv = "JEV_API_KEY" }, []string{"JEV_API_KEY", "OPENAI_API_KEY"}},
-		{"no codex action", func(c *Config) { c.Actions.Review.Provider = "gemini" }, []string{"ANTHROPIC_API_KEY", "JEV_API_KEY"}},
+		{"no codex action", func(c *Config) { c.Actions.Review.Provider = "antigravity" }, []string{"ANTHROPIC_API_KEY", "JEV_API_KEY"}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

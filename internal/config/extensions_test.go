@@ -24,9 +24,9 @@ func TestValidateExtensions(t *testing.T) {
 			t.Errorf("expected %q in:\n%s", want, got)
 		}
 	}
-	gemini := map[string]string{"investigate": "gemini", "review": "claude"}
-	if p := strings.Join(validateExtensions(ok, gemini, cli), "\n"); !strings.Contains(p, "only supported with provider claude or codex") {
-		t.Errorf("a gemini action must be refused: %s", p)
+	antigravity := map[string]string{"investigate": "antigravity", "review": "claude"}
+	if p := strings.Join(validateExtensions(ok, antigravity, cli), "\n"); !strings.Contains(p, "only supported with provider claude or codex") {
+		t.Errorf("a antigravity action must be refused: %s", p)
 	}
 }
 

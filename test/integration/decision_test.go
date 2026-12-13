@@ -25,7 +25,7 @@ const investigateResponse = `{"summary": "fix the operator", "steps": ["use +"],
 // the invocations log path.
 func decisionEnv(t *testing.T, repoDir string) (invocationsLog, promptsDir string) {
 	t.Helper()
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	for name, body := range map[string]string{

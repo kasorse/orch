@@ -9,7 +9,7 @@ import (
 	"github.com/kasorse/orch/internal/testutil/fakeexec"
 )
 
-// Scenarios 4-6 (MVP.md §29): missing Claude / Codex / Gemini. In every case config
+// Scenarios 4-6 (MVP.md §29): missing Claude / Codex / Antigravity (agy). In every case config
 // validation (including dependency checking) must fail before workflow execution -
 // i.e. before any AI call happens.
 func TestScenario456_MissingExecutable(t *testing.T) {
@@ -20,7 +20,7 @@ func TestScenario456_MissingExecutable(t *testing.T) {
 	}{
 		{
 			name:      "missing claude",
-			installed: []string{"codex", "gemini"},
+			installed: []string{"codex", "antigravity"},
 			missingAction: func(p providerSet) providerSet {
 				p.Research, p.Investigate, p.Implement, p.Review = "codex", "codex", "codex", "codex"
 				p.Translation = "claude" // only the translator needs claude
@@ -29,25 +29,25 @@ func TestScenario456_MissingExecutable(t *testing.T) {
 		},
 		{
 			name:      "missing codex",
-			installed: []string{"claude", "gemini"},
+			installed: []string{"claude", "agy"},
 			missingAction: func(p providerSet) providerSet {
 				p.Review = "codex" // needed only at the very end of a workflow
 				return p
 			},
 		},
 		{
-			name:      "missing gemini",
+			name:      "missing antigravity",
 			installed: []string{"claude", "codex"},
 			missingAction: func(p providerSet) providerSet {
-				p.Decision = "gemini" // the LLM decision provider
+				p.Decision = "antigravity" // the LLM decision provider
 				return p
 			},
 		},
 		{
-			name:      "missing gemini for the clarify step",
+			name:      "missing antigravity for the clarify step",
 			installed: []string{"claude", "codex"},
 			missingAction: func(p providerSet) providerSet {
-				p.Clarify = "gemini" // only the clarify step needs gemini
+				p.Clarify = "antigravity" // only the clarify step needs antigravity
 				return p
 			},
 		},

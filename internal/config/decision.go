@@ -31,7 +31,7 @@ const (
 var validOnFailure = map[OnFailure]bool{OnFailureAsk: true, OnFailureFail: true}
 
 // DecisionProviderJev is decision.provider's value for the Jev HTTP provider; any
-// other value names a CLI provider (claude, codex, gemini) answering the same
+// other value names a CLI provider (claude, codex, antigravity) answering the same
 // questions (T22).
 const DecisionProviderJev = "jev"
 
@@ -521,6 +521,8 @@ func validateDecision(d DecisionConfig) []string {
 	switch {
 	case strings.TrimSpace(d.Provider) == "":
 		problems = append(problems, "decision.provider is required")
+	case replacedProviderMessage(d.Provider) != "":
+		problems = append(problems, "decision.provider: "+replacedProviderMessage(d.Provider))
 	case d.Provider != DecisionProviderJev && !provider.IsSupported(d.Provider):
 		problems = append(problems, fmt.Sprintf(
 			"decision.provider %q is not supported (supported: %s, %s)",

@@ -469,6 +469,20 @@ func complexityNames() string {
 	return strings.Join(names, ", ")
 }
 
+// replacedProviders maps a provider id that no longer exists to the one that replaced it
+// (specs/antigravity/SPEC.md D1): a config that still names it is refused with
+// replacedProviderMessage, and this map is the only place the old id remains.
+var replacedProviders = map[string]string{"gemini": "antigravity"}
+
+// replacedProviderMessage is the refusal of a replaced provider id, or "" when id is not one.
+func replacedProviderMessage(id string) string {
+	by, ok := replacedProviders[id]
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("provider %q was replaced by %q (specs/antigravity)", id, by)
+}
+
 // EffortLevels are the values accepted by the Claude and Codex CLI adapters.
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
 
@@ -477,6 +491,8 @@ func validateProviderModel(action string, pm ProviderModel) []string {
 
 	if strings.TrimSpace(pm.Provider) == "" {
 		problems = append(problems, fmt.Sprintf("%s.provider is required", action))
+	} else if msg := replacedProviderMessage(pm.Provider); msg != "" {
+		problems = append(problems, fmt.Sprintf("%s.provider: %s", action, msg))
 	} else if !provider.IsSupported(pm.Provider) {
 		problems = append(problems, fmt.Sprintf(
 			"%s.provider %q is not a supported provider (supported: %s)",

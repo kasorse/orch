@@ -16,7 +16,7 @@ func validConfig() Config {
 	return Config{
 		Version: CurrentVersion,
 		Actions: ActionsConfig{
-			Research:    ActionConfig{ProviderModel: ProviderModel{Provider: "gemini", Model: "pro"}},
+			Research:    ActionConfig{ProviderModel: ProviderModel{Provider: "antigravity", Model: "pro"}},
 			Investigate: ActionConfig{ProviderModel: ProviderModel{Provider: "claude", Model: "sonnet"}},
 			Implement:   ActionConfig{ProviderModel: ProviderModel{Provider: "claude", Model: "opus"}},
 			Review:      ActionConfig{ProviderModel: ProviderModel{Provider: "codex", Model: "gpt"}},
@@ -325,9 +325,44 @@ func TestValidate_Effort(t *testing.T) {
 		t.Errorf("bad level not reported: %v", err)
 	}
 
-	cfg.Actions.Investigate.Effort, cfg.Actions.Investigate.Provider = "high", "gemini"
+	cfg.Actions.Investigate.Effort, cfg.Actions.Investigate.Provider = "high", "antigravity"
 	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "only supported with provider claude") {
-		t.Errorf("effort on gemini not refused: %v", err)
+		t.Errorf("effort on antigravity not refused: %v", err)
+	}
+}
+
+// TestValidate_ReplacedProvider: the old id is no provider any more; wherever a config names
+// one, the message says what replaced it (specs/antigravity/SPEC.md D1).
+func TestValidate_ReplacedProvider(t *testing.T) {
+	const want = `provider "gemini" was replaced by "antigravity" (specs/antigravity)`
+	gemini := ProviderModel{Provider: "gemini", Model: "pro"}
+	cases := []struct {
+		name   string
+		mutate func(*Config)
+		key    string
+	}{
+		{"an action", func(c *Config) { c.Actions.Review.ProviderModel = gemini }, "review.provider"},
+		{"translation", func(c *Config) { c.Translation.ProviderModel = gemini }, "translation.provider"},
+		{"clarify", func(c *Config) {
+			c.Clarify = &ClarifyConfig{Enabled: boolPtr(true), ProviderModel: gemini, Timeout: time.Minute}
+		}, "clarify.provider"},
+		{"decision", func(c *Config) { c.Decision.Provider = "gemini" }, "decision.provider"},
+		{"branch naming", func(c *Config) {
+			c.Worktree.Branch = BranchConfig{FromInstructions: &BranchInstructionsConfig{ProviderModel: gemini, Timeout: time.Minute}}
+		}, "worktree.branch.from_instructions.provider"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := validConfig()
+			tc.mutate(&cfg)
+			err := Validate(cfg)
+			if err == nil || !strings.Contains(err.Error(), tc.key+": "+want) {
+				t.Fatalf("want an error containing %q, got %v", tc.key+": "+want, err)
+			}
+			if strings.Contains(err.Error(), "is not a supported provider") || strings.Contains(err.Error(), "is not supported") {
+				t.Errorf("the refusal must replace the generic message, got %v", err)
+			}
+		})
 	}
 }
 
@@ -448,7 +483,7 @@ func TestValidate_Verify(t *testing.T) {
 	}{
 		{"no sandbox", func(c *Config) { c.Test.Sandbox = SandboxNone }, "actions.implement.verify needs test.sandbox bwrap"},
 		{"no test command", func(c *Config) { c.Test.Command = "" }, "actions.implement.verify needs test.command"},
-		{"not claude", func(c *Config) { c.Actions.Implement.Provider = "gemini" }, "actions.implement.verify is only supported with provider claude or codex"},
+		{"not claude", func(c *Config) { c.Actions.Implement.Provider = "antigravity" }, "actions.implement.verify is only supported with provider claude or codex"},
 		{"on review", func(c *Config) { c.Actions.Review.Verify = true }, "actions.review.verify: unknown key"},
 		{"written on investigate", func(c *Config) { c.Actions.Investigate.verifySet = true }, "actions.investigate.verify: unknown key"},
 		{"zero calls", func(c *Config) { c.Limits.Verify.MaxCallsPerStep = &zero }, "limits.verify.max_calls_per_step must be between 1 and 50, got 0"},

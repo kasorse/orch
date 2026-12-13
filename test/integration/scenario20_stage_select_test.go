@@ -334,7 +334,7 @@ func TestScenario20i_ResumeManualRun(t *testing.T) {
 func TestScenario20j_FailFast(t *testing.T) {
 	t.Run("missing codex for review", func(t *testing.T) {
 		repoDir := dirtyFixture(t)
-		installFakeProviders(t, "claude", "gemini")
+		installFakeProviders(t, "claude", "agy")
 		invocationsLog := filepath.Join(t.TempDir(), "invocations.log")
 		t.Setenv("INVOCATIONS_LOG", invocationsLog)
 		t.Setenv("JEV_API_KEY", jevKey)

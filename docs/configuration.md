@@ -11,7 +11,7 @@ config path; override with `--config <path>`) and adjust it. Version 2 is requir
 version: 2
 
 decision:
-  provider: jev              # jev | claude | codex | gemini
+  provider: jev              # jev | claude | codex | antigravity
   model: jev-1.13.0          # jev: a version, not an alias; CLI provider: its model
   timeout: 5s                # jev: one HTTP request; CLI provider: one call
   complexity:
@@ -98,7 +98,7 @@ security:
     deterministic answers from keywords in the request. Useful while you have no API
     access; a warning is printed and the trace marks the model as `mock:<model>`. The
     numbers are plausible, not calibrated.
-  - `claude` / `codex` / `gemini` — the same questions answered by that CLI (today only
+  - `claude` / `codex` / `antigravity` (`agy`) — the same questions answered by that CLI (today only
     `claude` passes the authority check, see [Security model](security.md#security-model)).
   - The flow is the same for all of them. A failing provider never falls back to another:
     with `on_failure: ask` you choose the complexity and stages yourself (interactive runs
@@ -137,12 +137,12 @@ security:
 - **`context`** bounds the project context sent to the decision provider; `extra_deny`
   adds glob patterns that are never read.
 - Each entry under **`actions`** independently chooses a `provider` (`claude` | `codex` |
-  `gemini`) and a `model` string passed straight through to that provider's CLI — there's no
+  `antigravity`) and a `model` string passed straight through to that provider's CLI — there's no
   automatic "best model" selection, fallback, or benchmarking. `timeout` optionally tightens
   that action's share of `execution.timeout`. A provider must be able to enforce the
   action's authority: Codex supports the `read` and `edit` workflow routes; its `none` and
-  `web` routes remain unavailable. Gemini is still refused until its permission flags are
-  verified.
+  `web` routes remain unavailable. Antigravity (`agy`) supports no authority yet (specs/antigravity),
+  so every route to it is refused; the old id `gemini` is refused with a pointer to it.
 - `test.command` runs via `sh -c` in the target repository (the one place a shell is used —
   it's trusted operator configuration, not user input). It runs under bubblewrap unless
   `test.sandbox: none` — see [Sandboxing the test step](security.md#sandboxing-the-test-step);

@@ -1,5 +1,5 @@
 // Package integration exercises the orchestrator end-to-end (MVP.md §29) via
-// app.Run, using fake "claude"/"codex"/"gemini" executables on PATH instead of real
+// app.Run, using fake "claude"/"codex"/"agy" executables on PATH instead of real
 // AI provider CLIs, and a real throwaway git fixture repository.
 package integration
 
@@ -393,9 +393,9 @@ func runOrchestrator(t *testing.T, repoDir, configPath string, args ...string) (
 }
 
 // installFakeProviders puts a fake executable on PATH for every name in names (e.g.
-// "claude", "codex", "gemini"), all sharing fakeexec.ProviderScript, and returns the
+// "claude", "codex", "agy"), all sharing fakeexec.ProviderScript, and returns the
 // directory they live in. The rest of PATH (go toolchain, git, sh, ...) is preserved,
-// but any existing directory that contains a real claude/codex/gemini executable is
+// but any existing directory that contains a real claude/codex/agy executable is
 // stripped out - so a provider deliberately left out of names is genuinely
 // unresolvable via exec.LookPath, even if a real install happens to be on the host
 // running these tests.
@@ -409,10 +409,10 @@ func installFakeProviders(t *testing.T, names ...string) string {
 	return dir
 }
 
-var providerExecutableNames = []string{"claude", "codex", "gemini"}
+var providerExecutableNames = []string{"claude", "codex", "agy"}
 
 // pathWithoutRealProviders returns fakeDir prepended to the current PATH, with any
-// other directory that contains a real claude/codex/gemini executable removed.
+// other directory that contains a real claude/codex/agy executable removed.
 func pathWithoutRealProviders(fakeDir string) string {
 	entries := filepath.SplitList(os.Getenv("PATH"))
 	filtered := []string{fakeDir}

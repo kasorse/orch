@@ -10,9 +10,9 @@ import (
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/execution"
 	"github.com/kasorse/orch/internal/provider"
+	"github.com/kasorse/orch/internal/provider/antigravity"
 	"github.com/kasorse/orch/internal/provider/claude"
 	"github.com/kasorse/orch/internal/provider/codex"
-	"github.com/kasorse/orch/internal/provider/gemini"
 )
 
 // fakeAuthorityChecker supports every authority for the listed providers and nothing for
@@ -79,7 +79,7 @@ func TestValidateAuthorities_JevDecisionNeedsNoProvider(t *testing.T) {
 
 func TestValidateAuthorities_UnsupportedRoute(t *testing.T) {
 	checker := &fakeAuthorityChecker{supported: map[string]bool{"claude": true}}
-	err := ValidateAuthorities(validConfig(), checker) // research -> gemini, review -> codex
+	err := ValidateAuthorities(validConfig(), checker) // research -> antigravity, review -> codex
 
 	var authErr *apperr.AuthorityError
 	if !errors.As(err, &authErr) {
@@ -87,7 +87,7 @@ func TestValidateAuthorities_UnsupportedRoute(t *testing.T) {
 	}
 	msg := err.Error()
 	for _, want := range []string{
-		`provider "gemini" cannot enforce the "web" authority required by "research"`,
+		`provider "antigravity" cannot enforce the "web" authority required by "research"`,
 		`provider "codex" cannot enforce the "read" authority required by "review"`,
 		"remedy: route review to a provider that supports it: claude (actions.review.provider: claude)",
 		"remedy: route research to a provider that supports it: claude (actions.research.provider: claude)",
@@ -100,13 +100,13 @@ func TestValidateAuthorities_UnsupportedRoute(t *testing.T) {
 
 func TestValidateAuthorities_UnsupportedTranslationAndDecision(t *testing.T) {
 	cfg := claudeOnlyConfig()
-	cfg.Translation.Provider = "gemini"
+	cfg.Translation.Provider = "antigravity"
 	cfg.Decision.Provider = "codex"
 	cfg.Decision.Model = "gpt"
 	checker := &fakeAuthorityChecker{supported: map[string]bool{"claude": true}}
 	msg := ValidateAuthorities(cfg, checker).Error()
 	for _, want := range []string{
-		`provider "gemini" cannot enforce the "none" authority required by "translation"`,
+		`provider "antigravity" cannot enforce the "none" authority required by "translation"`,
 		"(translation.provider: claude)",
 		`provider "codex" cannot enforce the "none" authority required by "decision"`,
 		"(decision.provider: claude)",
@@ -130,10 +130,10 @@ func TestValidateAuthorities_ClarifyRoute(t *testing.T) {
 		t.Errorf("asked %v, want %v (translation, then clarify, both none)", checker.asked, want)
 	}
 
-	cfg.Clarify.Provider = "gemini"
+	cfg.Clarify.Provider = "antigravity"
 	msg := ValidateAuthorities(cfg, checker).Error()
 	for _, want := range []string{
-		`provider "gemini" cannot enforce the "none" authority required by "clarify"`,
+		`provider "antigravity" cannot enforce the "none" authority required by "clarify"`,
 		"(clarify.provider: claude)",
 	} {
 		if !strings.Contains(msg, want) {
@@ -149,7 +149,7 @@ func TestValidateAuthorities_ClarifyRoute(t *testing.T) {
 		t.Errorf("a disabled clarify step routes no provider: %v", got)
 	}
 	cfg.Clarify.Enabled = nil
-	if got := ProvidersInUse(cfg); !slices.Equal(got, []string{"claude", "gemini"}) {
+	if got := ProvidersInUse(cfg); !slices.Equal(got, []string{"antigravity", "claude"}) {
 		t.Errorf("an enabled clarify step counts: %v", got)
 	}
 }
@@ -173,7 +173,7 @@ func TestValidateAuthorities_ExampleConfig(t *testing.T) {
 	registry := provider.NewRegistry()
 	registry.Register(provider.Claude, claude.New(exec))
 	registry.Register(provider.Codex, codex.New(exec))
-	registry.Register(provider.Gemini, gemini.New(exec))
+	registry.Register(provider.Antigravity, antigravity.New(exec))
 	if err := ValidateAuthorities(cfg, registry); err != nil {
 		t.Errorf("orchestrator.example.yaml must pass ValidateAuthorities: %v", err)
 	}
@@ -181,10 +181,10 @@ func TestValidateAuthorities_ExampleConfig(t *testing.T) {
 
 func TestProvidersInUse(t *testing.T) {
 	cfg := validConfig()
-	cfg.Actions.Investigate.Provider, cfg.Actions.Implement.Provider = "gemini", "gemini"
+	cfg.Actions.Investigate.Provider, cfg.Actions.Implement.Provider = "antigravity", "antigravity"
 	cfg.Translation.Provider = "claude"
 	got := ProvidersInUse(cfg)
-	if want := []string{"claude", "codex", "gemini"}; !slices.Equal(got, want) {
+	if want := []string{"antigravity", "claude", "codex"}; !slices.Equal(got, want) {
 		t.Errorf("ProvidersInUse = %v, want %v", got, want)
 	}
 	// A provider routed only for translation still counts.

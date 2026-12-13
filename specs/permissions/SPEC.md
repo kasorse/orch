@@ -209,6 +209,8 @@ Codex does not provide a tool-free or web-only exec profile, so those authoritie
 unsupported and fail closed. Gemini remains unsupported until its permission flags are
 verified against the real CLI.
 
+The `gemini` provider was replaced by `antigravity` (the `agy` CLI): see `specs/antigravity/SPEC.md`.
+
 ### 6.5 Fail-fast position
 
 `config.Load` → `Validate` → `ValidateDependencies` → **`ValidateAuthorities`**, all before

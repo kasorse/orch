@@ -13,7 +13,7 @@ import (
 // fails and loops back to implement before ever reaching review.
 func TestScenario3_TestLoop(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	stateDir := t.TempDir()

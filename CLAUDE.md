@@ -3,7 +3,7 @@
 A local Go CLI that takes one engineering task, decides which workflow stages it needs from
 probabilities returned by a decision provider (the Jev decision API or an LLM CLI), builds the
 workflow deterministically, and executes it by shelling out to locally-installed AI CLIs
-(`claude`, `codex`, `gemini`) against the current git repository, running real tests and
+(`claude`, `codex`, `antigravity` as `agy`) against the current git repository, running real tests and
 persisting run state to disk. Full spec: `MVP.md` — treat it as the source of truth; the
 decision layer in detail: `specs/JEV integration/SPEC.md` (normative) and
 `specs/JEV integration/TASKS.md` (plan, decisions, and what was built differently and why);
@@ -107,7 +107,7 @@ Responsibilities are strictly separated:
 
 Orchestrator/workflow code must never contain AI-provider-specific behavior. Per-provider CLI
 argv quirks — including how an authority becomes permission flags — are isolated in each
-provider's `buildArgs` function (`internal/provider/{claude,codex,gemini}/client.go`). On the
+provider's `buildArgs` function (`internal/provider/{claude,codex,antigravity}/client.go`). On the
 API transport (`providers.<p>.transport: api`, specs/api-transport) the Messages API's wire is
 isolated in `internal/provider/anthropic` and the Responses API's in `internal/provider/openai`
 (unexported types), over the provider-neutral `internal/provider/httpapi` (retries, SSE, the
