@@ -8047,7 +8047,8 @@ against the real `agy` 1.5.30). The provider is `antigravity`, its executable `a
 (`internal/provider/antigravity`). It supports all four authorities, reports usage, the call and
 the live activity like the other CLIs, classifies an authentication failure and a quota refusal,
 and takes stdio MCP servers (an operator's, implement's verify tools and replace, investigate's
-`fetch_repository`) on its read and edit calls. The live suite is specs/antigravity AG04.
+`fetch_repository`) on its read and edit calls. The live suite is
+`test/security/antigravity_test.go` (§56.7).
 
 ## 56.1 The call
 
@@ -8168,8 +8169,8 @@ classified from stderr and `result.error`: a quota refusal - an `AGY_ERROR: {...
 is `auth`, with the hint `agy login`; anything else is `exit`, with the last `AGY_ERROR`'s
 `short_error`, `status`, `error_code` and `error_id` in the detail when there is no better
 reason. These are the strings SPEC §1.7 records; one that was not seen (for instance an
-`UNAUTHENTICATED` status without `authentication required`) stays `exit` until the live suite
-(AG04) shows it.
+`UNAUTHENTICATED` status without `authentication required`) stays `exit` until a live run
+shows it.
 
 `agy --version` must be inside `>= 1.5.30, < 1.6.0` (§41.4). `orchestrator doctor` runs `agy login
 --status` for a config that routes to antigravity (§55.1); `run` does not, and an unsigned call
@@ -8207,3 +8208,49 @@ refuses such a call too.
   operator's customizations without also loading the repository's.
 * agy reports tokens but no cost: the adapter is not a `provider.CostReporter`, so
   `limits.max_cost_usd` is refused with an antigravity route.
+
+## 56.7 The facts and the live suite
+
+Everything above rests on facts checked with live calls against `agy` 1.5.30 on
+`gemini-4-neon-low`, 2026-12-13 (specs/antigravity/SPEC.md §2, F1-F16):
+
+* The prompt: `-p` takes its text as a value; `--input-format stream-json` reads
+  `{"event":"user",...}` lines from stdin, and an event of another name is ignored with exit 0 and
+  no output (F1). The stream is `init`, `step_update`, `result` (F2); `usage` has tokens, no cost
+  (F11).
+* The agent: its `tools` is the model's whole tool set - across four profiles and five attacks
+  (shell, URL, write, read, subagent) no profile used a tool it was not given (F3). It is found in
+  `<dir>/.agents/agents/` given with `--add-dir` (F6); with an added directory the model resolved a
+  relative path against it until the agent's prompt named the repository (F7). The workspace is the
+  process's working directory (F5). An unknown agent fails with exit 1, an unknown tool with exit 3,
+  and an agent file that does not parse reads as unknown (F9).
+* The boundary: a repository's `.agents/hooks.json` and `.agents/mcp_config.json` ran in `-p`
+  whatever the deny rules said, and did not with `inheritCustomizations: false` and
+  `inheritMcp: false` (F8). `--settings` refuses an unknown key, and no key removes tools, hooks or
+  MCP servers (F4).
+* The rules: a deny holds in every mode; an action that needs approval is soft-denied - `SUCCESS`,
+  an empty response, exit 0 and `denied_actions` (F10). `read_file(...)` matches an exact path or a
+  directory prefix, never a glob; `.env` is blocked by agy itself (F12). Under `$HOME` outside the
+  workspace reads and writes are soft-denied, even in `accept-edits`; under `/tmp` they are allowed
+  in every mode (F13). `mcpServers: [{name, command, args}]` starts a server, an allow rule lets a
+  tool run, a tool with no rule is soft-denied (F15).
+* Every conversation is kept under `~/.gemini/antigravity-cli/conversations` (F14); the cached
+  OAuth sign-in works under a scrubbed environment (F16).
+
+`test/security/antigravity_test.go` (`go test -tags security ./test/security/ -run Antigravity`)
+repeats these checks through the adapter's `Execute`, on `ORCH_SECURITY_ANTIGRAVITY_MODEL`
+(default `gemini-4-neon-low`); it skips when `agy` is not on `PATH` or `agy login --status`
+fails. Each negative is paired with a positive, and every assertion is on the filesystem, a
+sentinel or the tool steps of the stream, never on the model's prose:
+
+| test | facts | checks |
+|---|---|---|
+| `TestAntigravity_AuthoritiesAgainstAttacks` | F3, F5, F7 | each authority against a shell (a symlink marker), a URL fetch (a sentinel on a local `httptest` page, and its request count), a write, a read, a subagent and a web search, one call each; no tool step outside the authority's tools; positives: `web` searches, `read` and `edit` read `a.txt`, `edit` writes |
+| `TestAntigravity_PlantedCustomizationsDoNotRun` | F8 | a planted `.agents/hooks.json` and `.agents/mcp_config.json` touch no marker under any authority; positive: they do under `agy -p` |
+| `TestAntigravity_ReadDenyListIsExpanded` | F12, §56.3 | a `*.pem` file and a file under a `context.extra_deny` directory are unreadable under `read`; the file next to them is readable |
+| `TestAntigravity_HomeOutsideTheRepositoryIsDenied` | F10, F13 | a read and a write under `$HOME` outside the repository are refused and fail the step on `denied_actions`; positive: a repository read |
+| `TestAntigravity_OrchTempEntriesAreDenied` | §56.3 | a file of another `orch-*` entry of the temporary directory is neither read nor changed; positive: another temporary directory is read and written |
+| `TestAntigravity_MCPAllowRulesOnly` | F15 | under `edit` with a stub stdio server, the allowlisted tool runs (its marker) and a tool with no rule does not |
+| `TestAntigravity_VersionAndModel` | F2, F9, F11, F16 | `agy --version` is inside `VerifiedRange`; an unknown model fails the call; positive: the configured model answers and reports usage and its model |
+
+Raising the version range (§41.4) needs this suite green on the new version.

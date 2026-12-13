@@ -199,17 +199,24 @@ return nothing, while other files stay readable.
 This is enforcement for the built-in file tools only; it is complete here because no
 profile has a shell (P1).
 
-### 6.4 codex and gemini (F9)
+### 6.4 codex and antigravity (F9)
 
 Codex is integrated for the two workflow authorities its headless CLI exposes: `read` uses
 `exec --sandbox read-only`, and `edit` uses `exec --sandbox workspace-write`, both with
 `--ask-for-approval never`. The adapter also uses `--ignore-user-config`, `--ignore-rules`
 and JSONL output, and injects only the configured MCP servers through `-c` overrides.
 Codex does not provide a tool-free or web-only exec profile, so those authorities remain
-unsupported and fail closed. Gemini remains unsupported until its permission flags are
-verified against the real CLI.
+unsupported and fail closed.
 
 The `gemini` provider was replaced by `antigravity` (the `agy` CLI): see `specs/antigravity/SPEC.md`.
+It supports all four authorities: each runs as a custom agent whose `tools` is the model's whole
+tool set (`none`: none; `web`: `search_web`; `read`: `read_file`; `edit`: `read_file`,
+`edit_file`, `write_file`), with the deny rules of `--settings` behind it and the repository's
+and the operator's `.agents/` kept out (`inheritCustomizations`/`inheritMcp: false`). The mapping
+was checked by hand against `agy` 1.5.30 (specs/antigravity SPEC §2), and
+`test/security/antigravity_test.go` repeats it live
+(`go test -tags security ./test/security/ -run Antigravity`, the operator's gate: it needs a
+signed-in `agy`).
 
 ### 6.5 Fail-fast position
 

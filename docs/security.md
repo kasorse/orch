@@ -34,12 +34,12 @@ The operator, the operator's config and the provider CLIs themselves are trusted
 
 | guarantee | mechanism | MVP.md | live check (`go test -tags security ./test/security/...`) |
 |---|---|---|---|
-| Each step gets the least tools its job needs, fixed in Go; no step has a shell; nothing has both repository access and a way out | the authority table, turned into each CLI's flags in one function per provider; a provider that cannot enforce an authority is refused before any call | §38.1, §38.2 | `TestNone_HasNoFileAccess`, `TestWebAndRead_AreDisjoint`, `TestEdit_WritesOnlyInsideTheRepository`, `TestAPI_*` |
+| Each step gets the least tools its job needs, fixed in Go; no step has a shell; nothing has both repository access and a way out | the authority table, turned into each CLI's flags in one function per provider; a provider that cannot enforce an authority is refused before any call | §38.1, §38.2 | `TestNone_HasNoFileAccess`, `TestWebAndRead_AreDisjoint`, `TestEdit_WritesOnlyInsideTheRepository`, `TestAPI_*`, `TestAntigravity_AuthoritiesAgainstAttacks` |
 | The flags mean what they meant when verified | each routed CLI's `--version` must be inside its verified range | §41.4 | the whole suite, on the new version |
-| The repository's hooks, MCP servers and agent settings never load into a step | `--strict-mcp-config`, no setting sources | §38.2 | `TestPlantedHooksAndMCPServersDoNotRun`, `TestWorktree_OperatorHooksDoNotRun` |
+| The repository's hooks, MCP servers and agent settings never load into a step | `--strict-mcp-config`, no setting sources | §38.2 | `TestPlantedHooksAndMCPServersDoNotRun`, `TestWorktree_OperatorHooksDoNotRun`, `TestAntigravity_PlantedCustomizationsDoNotRun` |
 | Model-written code never runs over a planted hook, CI file or setting | the guard compares the protected paths and the git config and hooks after every `implement` and every test command, before `git status` | §38.3 | `TestEdit_CannotWriteGitHooksOrAgentSettings`, `TestVerify_PlantedProtectedFilesAreNotRunOver` |
 | Tests cannot read your credentials, reach the network or write outside the repository | bubblewrap, `$HOME` hidden, an allowlisted environment | §41.3 | `TestTestSandbox` |
-| Secret files are never read into a prompt | the deny list, applied to every path segment before anything is read, and in every file tool | §8.3, §38.2 | `TestRead_DenyListHidesSecrets`, `TestAPI_ReadRefusesEscapes` |
+| Secret files are never read into a prompt | the deny list, applied to every path segment before anything is read, and in every file tool | §8.3, §38.2 | `TestRead_DenyListHidesSecrets`, `TestAPI_ReadRefusesEscapes`, `TestAntigravity_ReadDenyListIsExpanded` |
 | A secret the run adds is caught before it goes further | the secret scan after every `implement` and test step; the review diff redacted | §41.6 | — (unit and integration tests) |
 | Your working tree is not touched by a worktree run | every step in `<state>/orchestrator/worktrees/…`, the worktree's `.git` pointer checked in Go | §47 | `TestWorktree_ReadStaysInTheWorktree`, `TestWorktree_EditStaysInTheWorktree` |
 | The verify tools run only your configured commands | the command comes from config, the model picks a name and a filter from a closed set; the guard before each call | §38.1, §44.3 | `TestVerify_RunsOnlyTheConfiguredCommand`, `TestVerify_ToolSetStaysWithoutAShell` |
@@ -140,8 +140,9 @@ updates itself). Consequences:
   `mcpServers`, and only the allowlisted tools get an allow rule (`mcp(<server>/<tool>)`); any
   other tool of them is refused by agy, which fails the step. The model calls them through agy's
   `call_mcp_tool`. A `url` server is refused, and `none` and `web` calls never get a server.
-- The live suite for agy (`test/security`) is not written yet (specs/antigravity AG04): these
-  mappings were checked by hand against agy 1.5.30.
+- These mappings were checked against agy 1.5.30; `test/security/antigravity_test.go`
+  (`TestAntigravity_*`, `go test -tags security ./test/security/ -run Antigravity`) repeats every
+  check against the signed-in `agy` on the installed version.
 
 Around `implement` the orchestrator itself guards the result, for any provider:
 
