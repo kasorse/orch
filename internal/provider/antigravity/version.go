@@ -72,7 +72,7 @@ func (c *Client) CLIVersion(ctx context.Context) (string, bool, error) {
 	res, err := c.Executor.Run(ctx, execution.Spec{
 		Executable: executable,
 		Args:       []string{"--version"},
-		Env:        execution.ScrubbedEnv(),
+		Env:        callEnv(),
 	})
 	if err != nil {
 		return "", false, fmt.Errorf("%s --version: %w", executable, err)
@@ -98,7 +98,7 @@ func (c *Client) SignedIn(ctx context.Context) (bool, error) {
 	res, err := c.Executor.Run(ctx, execution.Spec{
 		Executable: executable,
 		Args:       []string{"login", "--status"},
-		Env:        execution.ScrubbedEnv(),
+		Env:        callEnv(),
 	})
 	if err != nil {
 		return false, fmt.Errorf("%s login --status: %w", executable, err)

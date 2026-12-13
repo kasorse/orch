@@ -170,6 +170,9 @@ func mcpAllowRule(tool string) string {
 
 // agySettings is the --settings document (SPEC §1.3); the field order is the order agy gets.
 type agySettings struct {
+	// Always "", written out: a user's modelProvider "gemini" never moves a call to the
+	// Gemini API's per-token billing (SPEC D5).
+	ModelProvider  string         `json:"modelProvider"`
 	ToolPermission string         `json:"toolPermission"`
 	AgentMode      string         `json:"agentMode"`
 	Permissions    agyPermissions `json:"permissions"`
@@ -236,10 +239,27 @@ func buildSettings(a domain.Authority, wd string, orchEntries, denyRead, allow [
 		allow = []string{}
 	}
 	return jsonText(agySettings{
+		ModelProvider:  "",
 		ToolPermission: "request-review",
 		AgentMode:      mode,
 		Permissions:    agyPermissions{Allow: allow, Deny: deny},
 	})
+}
+
+// apiKeyVars are the credentials agy would bill to Google Cloud instead of the sign-in's plan
+// quota (SPEC D5): the Gemini API keys and ADC's switch. No agy process gets them.
+var apiKeyVars = map[string]bool{"GEMINI_API_KEY": true, "GOOGLE_API_KEY": true, "AGY_ADC_AUTH": true}
+
+// callEnv is execution.ScrubbedEnv without apiKeyVars: every agy process runs on its sign-in.
+func callEnv() []string {
+	env := execution.ScrubbedEnv()
+	out := env[:0]
+	for _, kv := range env {
+		if name, _, _ := strings.Cut(kv, "="); !apiKeyVars[name] {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // userEvent is the one stream-json input line that carries the prompt (SPEC §1).
@@ -388,7 +408,7 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		Args:       args,
 		Stdin:      streamInput(req.Prompt),
 		WorkingDir: req.WorkingDir,
-		Env:        execution.ScrubbedEnv(),
+		Env:        callEnv(),
 	}
 	if req.Stream != nil || req.Activity != nil {
 		// The raw stream is JSON; what is shown live is the readable activity (SPEC §1.7).

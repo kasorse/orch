@@ -8174,8 +8174,11 @@ shows it.
 
 `agy --version` must be inside `>= 1.5.30, < 1.6.0` (§41.4). `orchestrator doctor` runs `agy login
 --status` for a config that routes to antigravity (§55.1); `run` does not, and an unsigned call
-fails. The credential is the CLI's own sign-in (`agy login`): there is no `providers.antigravity`
-section. `effort` takes the shared levels (`low|medium|high|xhigh|max`) and is passed as
+fails. The credential is the CLI's own sign-in (`agy login`), whose plan quota pays: there is no
+`providers.antigravity` section and no API-key or ADC mode, both billed to Google Cloud. Every
+agy process runs without `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `AGY_ADC_AUTH`, and the settings
+write `modelProvider: ""`, so a user's `modelProvider: "gemini"` never moves a call to the Gemini
+API's per-token billing. `effort` takes the shared levels (`low|medium|high|xhigh|max`) and is passed as
 `--effort`; the model slugs (`agy models`) are passed through as they are.
 
 ## 56.5 MCP

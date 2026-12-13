@@ -17,7 +17,7 @@
   `>= 2.1.283, < 2.2.0`); outside it the run refuses to start, see
   [Security model](security.md#security-model).
 - For `antigravity`: `agy` between `>= 1.5.30, < 1.6.0`, signed in with `agy login` (Google
-  OAuth, or ADC with `AGY_ADC_AUTH`). `orchestrator doctor` checks the sign-in
+  OAuth; an API key or ADC is never passed to it). `orchestrator doctor` checks the sign-in
   (`agy login --status`); a run does not, and a call without it fails. agy keeps every
   conversation under `~/.gemini/antigravity-cli/conversations`.
 - [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`): the test command runs

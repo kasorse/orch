@@ -143,7 +143,9 @@ security:
   that action's share of `execution.timeout`. A provider must be able to enforce the
   action's authority: Codex supports the `read` and `edit` workflow routes; its `none` and
   `web` routes remain unavailable. Antigravity (`agy`, MVP.md §56) supports every authority; it
-  uses the CLI's own sign-in (`agy login`, there is no `providers.antigravity` section), reports
+  uses the CLI's own sign-in (`agy login`, there is no `providers.antigravity` section, and
+  `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `AGY_ADC_AUTH` never reach it, so a call is never billed
+  to Google Cloud), reports
   no cost (so `limits.max_cost_usd` is refused with an antigravity route) but records tokens
   like the others, and takes no `extensions.user_settings` (agy cannot load your customizations
   without the repository's). It takes `extensions.mcp` stdio servers (`command`) on

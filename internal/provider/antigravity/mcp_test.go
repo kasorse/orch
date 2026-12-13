@@ -57,13 +57,13 @@ func TestBuildSettings_GoldenWithVerifyServer(t *testing.T) {
 	tail := `"read_file(/tmp/orch-verify-1)","write_file(/tmp/orch-verify-1)"`
 	allowJSON := `["mcp(orch/run_tests)","mcp(orch/run_check)","mcp(orch/replace)"]`
 	for a, want := range map[domain.Authority]string{
-		domain.AuthorityEdit: `{"toolPermission":"request-review","agentMode":"accept-edits","permissions":{"allow":` + allowJSON + `,"deny":[` + common +
+		domain.AuthorityEdit: `{"modelProvider":"","toolPermission":"request-review","agentMode":"accept-edits","permissions":{"allow":` + allowJSON + `,"deny":[` + common +
 			`"read_url(*)","write_file(/w/.git)","write_file(/w/.agents)",` + tail + `]}}`,
-		domain.AuthorityRead: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":` + allowJSON + `,"deny":[` + common +
+		domain.AuthorityRead: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":` + allowJSON + `,"deny":[` + common +
 			`"write_file(*)","read_url(*)",` + tail + `]}}`,
-		domain.AuthorityNone: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityNone: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
 			`"read_file(*)","write_file(*)","read_url(*)","mcp(*)",` + tail + `]}}`,
-		domain.AuthorityWeb: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityWeb: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
 			`"read_file(*)","write_file(*)","mcp(*)",` + tail + `]}}`,
 	} {
 		got := buildSettings(a, "/w", []string{"/tmp/orch-verify-1"}, nil, allow)

@@ -103,13 +103,13 @@ func TestBuildSettings_Golden(t *testing.T) {
 	common := `"command(*)","unsandboxed(*)","execute_url(*)",`
 	tail := `"read_file(/tmp/orch-agy-1)","write_file(/tmp/orch-agy-1)","read_file(/tmp/orch-verify-2)","write_file(/tmp/orch-verify-2)","read_file(/w/.env)"`
 	for a, want := range map[domain.Authority]string{
-		domain.AuthorityNone: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityNone: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
 			`"read_file(*)","write_file(*)","read_url(*)","mcp(*)",` + tail + `]}}`,
-		domain.AuthorityWeb: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityWeb: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
 			`"read_file(*)","write_file(*)","mcp(*)",` + tail + `]}}`,
-		domain.AuthorityRead: `{"toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityRead: `{"modelProvider":"","toolPermission":"request-review","agentMode":"","permissions":{"allow":[],"deny":[` + common +
 			`"write_file(*)","read_url(*)","mcp(*)",` + tail + `]}}`,
-		domain.AuthorityEdit: `{"toolPermission":"request-review","agentMode":"accept-edits","permissions":{"allow":[],"deny":[` + common +
+		domain.AuthorityEdit: `{"modelProvider":"","toolPermission":"request-review","agentMode":"accept-edits","permissions":{"allow":[],"deny":[` + common +
 			`"read_url(*)","write_file(/w/.git)","write_file(/w/.agents)","mcp(*)",` + tail + `]}}`,
 	} {
 		got := buildSettings(a, "/w", entries, deny, nil)
@@ -446,5 +446,22 @@ func TestClient_IsNoCostReporter(t *testing.T) {
 	}
 	if _, ok := provider.Client(New(nil)).(provider.VersionVerifier); !ok {
 		t.Error("antigravity.Client must be a provider.VersionVerifier")
+	}
+}
+
+// No agy process gets a Gemini API key (SPEC D5): the sign-in's plan pays, never the API.
+func TestCallEnvDropsAPIKeys(t *testing.T) {
+	t.Setenv("GEMINI_API_KEY", "x")
+	t.Setenv("GOOGLE_API_KEY", "x")
+	t.Setenv("AGY_ADC_AUTH", "true")
+	t.Setenv("AGY_KEEP_ME", "1")
+	env := strings.Join(callEnv(), "\n")
+	for _, name := range []string{"GEMINI_API_KEY=", "GOOGLE_API_KEY=", "AGY_ADC_AUTH="} {
+		if strings.Contains(env, name) {
+			t.Errorf("callEnv keeps %s", name)
+		}
+	}
+	if !strings.Contains(env, "AGY_KEEP_ME=1") {
+		t.Error("callEnv dropped an unrelated variable")
 	}
 }
