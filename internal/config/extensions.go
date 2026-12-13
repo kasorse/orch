@@ -176,8 +176,16 @@ func validateExtensions(e ExtensionsConfig, providers map[string]string, usesAPI
 	}
 	if e.UserSettings {
 		for _, a := range extensionActions {
-			if p := providers[a]; p == "codex" && e.UserSettingsFor(domain.ActionType(a)) && !usesAPI(p) {
+			if !e.UserSettingsFor(domain.ActionType(a)) {
+				continue
+			}
+			switch p := providers[a]; {
+			case p == "codex" && !usesAPI(p):
 				problems = append(problems, fmt.Sprintf("extensions.user_settings: action %s runs on the codex CLI; user settings are supported only with provider claude or providers.codex.transport: api", a))
+			case p == "antigravity":
+				// agy cannot load the operator's customizations without also loading the
+				// repository's (specs/antigravity/SPEC.md D6, F8).
+				problems = append(problems, fmt.Sprintf("extensions.user_settings: action %s runs on antigravity; agy cannot load your customizations without the repository's (specs/antigravity/SPEC.md D6), so route it to claude or leave it out of user_settings_actions", a))
 			}
 		}
 	}

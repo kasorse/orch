@@ -30,6 +30,28 @@ func TestValidateExtensions(t *testing.T) {
 	}
 }
 
+// agy cannot load the operator's customizations without the repository's (specs/antigravity/SPEC.md
+// D6): user_settings covering an action routed to antigravity is refused, one it does not cover is
+// not.
+func TestValidateExtensions_UserSettingsOnAntigravity(t *testing.T) {
+	routes := map[string]string{"investigate": "antigravity", "implement": "claude", "review": "antigravity"}
+	cli := func(string) bool { return false }
+	p := strings.Join(validateExtensions(ExtensionsConfig{UserSettings: true}, routes, cli), "\n")
+	for _, want := range []string{"action investigate runs on antigravity", "action review runs on antigravity", "D6"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("expected %q in: %q", want, p)
+		}
+	}
+	listed := ExtensionsConfig{UserSettings: true, UserSettingsActions: []string{"review"}}
+	if p := strings.Join(validateExtensions(listed, routes, cli), "\n"); !strings.Contains(p, "action review runs on antigravity") || strings.Contains(p, "investigate") {
+		t.Errorf("user_settings_actions [review]: %q", p)
+	}
+	only := ExtensionsConfig{UserSettings: true, UserSettingsActions: []string{"implement"}}
+	if p := validateExtensions(only, routes, cli); len(p) != 0 {
+		t.Errorf("an antigravity action without user_settings refused: %v", p)
+	}
+}
+
 // The codex CLI loads no user settings; over the API transport user_settings is the skill tool
 // (specs/api-transport/SPEC.md §5.4), and an action outside user_settings_actions is not asked.
 func TestValidateExtensions_UserSettingsOnCodex(t *testing.T) {

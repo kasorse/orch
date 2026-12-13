@@ -118,9 +118,9 @@ antigravity
 All three are accepted by the configuration and have adapters. Claude supports the full
 authority table. Codex supports its read-only and workspace-write `exec` modes; it cannot
 serve the tool-free or web-only routes. Antigravity (the `agy` CLI, specs/antigravity)
-supports no authority yet and remains refused until its permission translation is built and
-verified against the real CLI (§38.2). The id `gemini` of the CLI it replaced is refused
-with `provider "gemini" was replaced by "antigravity" (specs/antigravity)`.
+supports all four authorities, each run as a custom agent whose tool list and deny rules were
+checked against agy 1.5.30 (§38.2, §56); MCP on it is not built yet. The id `gemini` of the
+CLI it replaced is refused with `provider "gemini" was replaced by "antigravity" (specs/antigravity)`.
 
 Do not integrate directly with provider HTTP APIs. There are two exceptions, both called
 with `net/http`:
@@ -369,7 +369,7 @@ actions:
   research:
     provider: claude
     model: sonnet
-    effort: medium           # optional for claude and codex: low|medium|high|xhigh|max (§15)
+    effort: medium           # optional for claude, codex and antigravity: low|medium|high|xhigh|max (§15)
   investigate:
     provider: claude
     model: sonnet
@@ -647,16 +647,15 @@ fails the run with an `AuthorityError` (exit 2), e.g.:
 ```text
 configuration validation failed:
 
-provider "antigravity" cannot enforce the "read" authority required by "review"
+provider "codex" cannot enforce the "web" authority required by "research"
 
 The orchestrator does not run a provider with authority it cannot enforce, rather than let it run with unknown authority (specs/permissions/SPEC.md §6).
 
-remedy: route review to a provider that supports it: claude (actions.review.provider: claude)
+remedy: route research to a provider that supports it: claude, antigravity (actions.research.provider: claude)
 ```
 
-Antigravity (`agy`) currently supports no authority (specs/antigravity builds its call), so routes to it fail
-here even when its executable is installed. Codex routes requiring `none` or `web` fail for
-the same check. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
+Codex routes requiring `none` or `web` fail here even when its executable is installed: its
+`exec` always has a shell. Claude and Antigravity (`agy`, §56) enforce every authority. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
 without stopping at the first failure (§55.1).
 
 ### Claude credential resolution
@@ -1226,8 +1225,8 @@ The common orchestrator must not know how individual provider CLI syntax works.
 
 Each adapter must support:
 
-* configured model, and the configured `effort` where the CLI can apply it (claude and
-  codex);
+* configured model, and the configured `effort` where the CLI can apply it (claude, codex
+  and antigravity);
 * prompt;
 * working directory;
 * context cancellation;
@@ -3372,8 +3371,20 @@ human sees and confirms between steps.
 * codex maps `read` to `exec --sandbox read-only` and `edit` to `exec --sandbox
   workspace-write`, with `--ask-for-approval never`; `--json` supplies usage, activity,
   tool calls and structured rate-limit errors. `none` and `web` remain unsupported because
-  Codex exec always exposes its coding tools. Antigravity support remains disabled until its
-  flags are verified.
+  Codex exec always exposes its coding tools.
+* antigravity (verified on agy 1.5.30, §56): every call runs as a custom agent the adapter
+  writes into a directory of its own (`--agent orch-<authority> --add-dir <call dir>`), whose
+  `tools` is the model's whole tool set - `none` `[]`, `web` `[search_web]`, `read`
+  `[read_file]`, `edit` `[read_file, edit_file, write_file]` - with `inheritCustomizations:
+  false` and `inheritMcp: false`, so the repository's and the operator's `.agents/` hooks, MCP
+  servers, plugins, skills and rules never load. `--settings` adds deny rules behind that list,
+  which win over any allow in every mode: `command(*)`, `unsandboxed(*)`, `execute_url(*)`, read
+  and write of every `orch-*` entry of the temporary directory, `read_file(<path>)` for every
+  file or directory of the working directory the secret deny list covers, and per authority
+  `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` as it does not grant them (`edit`:
+  `write_file` on `.git` and `.agents`, `agentMode: accept-edits`). The prompt goes on stdin as
+  one stream-json event; a turn that ends without a `SUCCESS` result, with a denied action or
+  an empty response fails the call.
 * A provider on the API transport (`providers.<p>.transport: api`, specs/api-transport) runs
   no CLI: `internal/provider/anthropic` and `internal/provider/openai` send the request
   themselves, and an authority is what the request offers the model, enforced in Go. So far
@@ -3939,10 +3950,11 @@ narrows or bounds.
 
 ## 41.1 Prompt delivery
 
-The claude and codex adapters pass every prompt on stdin, never in argv:
+The claude, codex and antigravity adapters pass every prompt on stdin, never in argv:
 Linux limits one argument to 128 KiB, and a prompt carrying a diff or a test log can exceed
-it. Claude uses `--input-format text`; Codex uses `exec ... --json -`. A `ProviderError` shows the argv and
-`prompt: N bytes on stdin`, never the text. Antigravity support remains disabled.
+it. Claude uses `--input-format text`; Codex uses `exec ... --json -`; agy uses
+`--input-format stream-json` and gets the prompt as one `user` event line (§56.1). A
+`ProviderError` shows the argv and `prompt: N bytes on stdin`, never the text.
 
 ## 41.2 Bounded prompt content
 
@@ -3996,7 +4008,9 @@ limits:
 ## 41.4 Provider CLI version
 
 Each adapter that supports an authority declares the CLI versions its flags were verified
-on (`provider.VersionVerifier`); claude: `>= 2.1.283, < 2.2.0`. Right after
+on (`provider.VersionVerifier`); claude: `>= 2.1.283, < 2.2.0`; antigravity (`agy
+--version`): `>= 1.5.30, < 1.6.0` - agy updates itself, so this check is what stops an
+unverified version (§56.4). Right after
 `ValidateAuthorities`, for every provider the config routes (actions, translator, LLM
 decision provider), the fail-fast chain runs `<cli> --version` (10 s). A version outside
 the range, or one that cannot be parsed, stops before any call (exit 2) naming the range,
@@ -7943,6 +7957,7 @@ The checks are the steps of the fail-fast chain (§7) between the doctor's own, 
 | `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
 | `authorities` | `config.ValidateAuthorities` (§38) | config |
 | `provider CLIs` | each routed CLI's `--version` against its verified range (§41.4), or the API transport's model check (§52) | dependencies, auth |
+| `agy sign-in` | a config that routes to antigravity: `agy login --status`, exit 0 signed in, otherwise a failure with the hint `agy login` (§56.4); a run does not make this check | provider CLIs |
 | `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote; outside a repository the remote is not checked, and the line says so | config |
 | `jev model` | with a real Jev, `GET /v1/models` (§7); with `on_failure: ask` an unreachable Jev is a warning | config |
 | `runs ignored` | `git check-ignore -q .orchestrator/runs/` (the slash: before the first run the directory does not exist, and a directory-only pattern must still match): a warning when git does not ignore it (a run's logs and prompts could be committed); `init` does not edit `.gitignore` | git |
@@ -8015,3 +8030,125 @@ protected, from whom, each guarantee with its mechanism, its section here and it
 (`test/security`), and what is not guaranteed. MVP.md and `specs/` stay the internal design
 record. `test/docs` checks that every relative link in the repository's markdown names a file that
 exists and an anchor that is a heading of it.
+
+# 56. The Antigravity CLI
+
+Design record: `specs/antigravity/` (`SPEC.md`: the decisions D1-D7 and the facts F1-F16 checked
+against the real `agy` 1.5.30). The provider is `antigravity`, its executable `agy`
+(`internal/provider/antigravity`). It supports all four authorities. MCP (an operator's servers,
+implement's verify tools), the usage report, the live activity and the failure kinds beyond
+`exit` are not built yet (specs/antigravity AG03); the live suite is AG04.
+
+## 56.1 The call
+
+```
+agy --input-format stream-json --output-format stream-json \
+    --model <model> [--effort <effort>] \
+    --agent orch-<authority> --add-dir <call dir> \
+    --settings '<settings JSON, §56.3>'
+```
+
+The working directory is the repository (the worktree in a worktree run): agy takes the process's
+working directory as its workspace. The prompt goes on stdin as one line, after which stdin is
+closed: `{"event":"user","message":{"role":"user","content":[{"type":"text","text":"<prompt>"}]}}`.
+It never goes in argv (`-p` takes its text as a value) or in a `ProviderError`'s argv.
+`--print-timeout` is not passed: the call's context deadline bounds the process.
+
+Every call gets its own directory, `os.MkdirTemp("", "orch-agy-*")`, removed when the call
+returns. It holds one file, `.agents/agents/orch-<authority>.md`, the agent the call runs as; agy
+discovers it through `--add-dir`. That makes it a workspace folder too, so the settings deny both
+reading and writing it, and the agent's prompt names the repository.
+
+## 56.2 The agent
+
+```
+---
+name: "orch-<authority>"
+description: "orchestrator call, authority <authority>"
+mainAgent: true
+subagent: false
+inheritCustomizations: false
+inheritMcp: false
+tools: <the authority's tools>
+---
+You work on the repository at <absolute working directory>. Every relative path is relative to it.
+Never use any other workspace folder.
+```
+
+| authority | `tools` | checked |
+|---|---|---|
+| `none` | `[]` | no tool at all: no shell, URL, read, write or subagent |
+| `web` | `["search_web"]` | search works; no page fetch, shell, read, write or subagent |
+| `read` | `["read_file"]` | reads the repository; no shell, URL, write or subagent |
+| `edit` | `["read_file","edit_file","write_file"]` | writes and edits in the repository; no shell, URL or subagent; `.agents/` and `.git/` denied |
+
+`tools` is the model's whole set of built-in tools (`init.tools` in the stream lists agy's whole
+catalog regardless, so the adapter never reads it). `inheritCustomizations: false` and
+`inheritMcp: false` keep out the repository's `.agents/` (hooks, MCP servers, plugins, skills,
+rules) and the operator's `~/.gemini/config/` ones: with them a planted `.agents/hooks.json` and
+`.agents/mcp_config.json` did not run, without them both ran in an untrusted directory whatever
+the deny rules said. This is the boundary `--setting-sources ""` and `--strict-mcp-config` are
+for claude. Every value Go writes in the front matter is a JSON string or array, valid YAML flow
+syntax, so a value cannot break out of its field. An agent file agy cannot parse is dropped and
+`--agent` fails with `unknown agent` (exit 1); an unknown tool fails with exit 3: both close,
+never a fallback to the default agent. `read` has no search or listing (`grep_search`, `list_dir`
+and `find_by_name` were accepted in the list but not given to the model): investigate and review
+on antigravity read files by name only.
+
+## 56.3 The settings and the read deny list
+
+`--settings` takes `settings.json` keys for this process only, and refuses an unknown key:
+
+```json
+{"toolPermission":"request-review","agentMode":"<'' or 'accept-edits'>","permissions":{"allow":[],"deny":[...]}}
+```
+
+`deny` always has `command(*)`, `unsandboxed(*)` and `execute_url(*)`; `read_file(<p>)` and
+`write_file(<p>)` for every entry `<p>` of `os.TempDir()` whose name starts with `orch-`, listed
+when the call starts (the call directory, the verify directories with their `violation` marker
+and `calls.jsonl`, other runs' directories); and the expanded read deny list. Per authority:
+
+| authority | `agentMode` | further `deny` |
+|---|---|---|
+| `none` | `""` | `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` |
+| `web` | `""` | `read_file(*)`, `write_file(*)`, `mcp(*)` |
+| `read` | `""` | `write_file(*)`, `read_url(*)`, `mcp(*)` |
+| `edit` | `accept-edits` | `read_url(*)`, `write_file(<wd>/.git)`, `write_file(<wd>/.agents)`, `mcp(*)` |
+
+A deny wins over an allow and holds in every mode, so the rules are a second wall behind the
+agent's tools. `accept-edits` approves writes in the workspace only.
+
+agy's rules take exact paths or directory prefixes, not globs, so Go expands the read deny list
+(`Request.DenyRead`: `projectctx.DenyPatterns` plus the runs directory): the adapter walks the
+working directory without following symlinks and skips `.git`; tracked, untracked and ignored
+files all count. Every file or directory that matches, with projectctx's matching (a segment
+pattern at any depth, a path pattern anchored at the root, case-insensitive), gets one
+`read_file(<absolute path>)`, and a matching directory is not entered. More than 2000 rules fail
+the call with a `ProviderError` rather than drop any.
+
+## 56.4 The result, the version, the sign-in, the effort
+
+The stream is NDJSON: `init`, `step_update` events, one `result`. A call without a `result` event
+failed (agy ignores an input event it does not support, with exit 0 and no output). A
+`result.status` other than `SUCCESS`, a non-empty `result.denied_actions` (a soft-denied tool ends
+the turn with `SUCCESS`, an empty response and exit 0) or an empty `result.response` fails the call
+too, with the reason in the error's `detail`: taking it as success would hand an unfinished step
+to the next one. `result.response` is the call's output.
+
+`agy --version` must be inside `>= 1.5.30, < 1.6.0` (§41.4). `orchestrator doctor` runs `agy login
+--status` for a config that routes to antigravity (§55.1); `run` does not, and an unsigned call
+fails. The credential is the CLI's own sign-in (`agy login`): there is no `providers.antigravity`
+section. `effort` takes the shared levels (`low|medium|high|xhigh|max`) and is passed as
+`--effort`; the model slugs (`agy models`) are passed through as they are.
+
+## 56.5 Limits
+
+* Every authority with file tools can read and write under `/tmp` without asking (agy allows it in
+  every mode). Accepted: no authority has a network or a shell, so nothing read there leaves the
+  machine. The orchestrator's own `orch-*` entries are denied (§56.3).
+* agy keeps every conversation, prompt included, under `~/.gemini/antigravity-cli/conversations`,
+  and has no flag to stop it.
+* `extensions.user_settings` is refused for an action routed to antigravity: agy cannot load the
+  operator's customizations without also loading the repository's.
+* agy reports tokens but no cost: the adapter is not a `provider.CostReporter`, so
+  `limits.max_cost_usd` is refused with an antigravity route.

@@ -13,8 +13,8 @@ import (
 
 // Scenario 14 (specs/permissions/SPEC.md §6.5): an action routed to a provider that cannot
 // enforce its authority fails the fail-fast chain - exit 2, before any Jev request or CLI
-// call - even though the provider's executable is installed. antigravity supports no authority
-// until its translation is verified (SPEC.md §6.4).
+// call - even though the provider's executable is installed. codex over its CLI supports only
+// read and edit: its exec always has a shell, so it cannot enforce research's web.
 func TestScenario14_UnenforceableAuthority(t *testing.T) {
 	for _, command := range []string{"run", "validate"} {
 		t.Run(command, func(t *testing.T) {
@@ -27,7 +27,7 @@ func TestScenario14_UnenforceableAuthority(t *testing.T) {
 			jev := startJev(t, scriptBugfixMedium())
 			opts := defaultConfigOptions()
 			opts.jevURL = jev.URL()
-			opts.providers.Review = "antigravity"
+			opts.providers.Research = "codex"
 			configPath := writeConfig(t, t.TempDir(), opts)
 
 			args := []string{command}
@@ -48,7 +48,7 @@ func TestScenario14_UnenforceableAuthority(t *testing.T) {
 			if command == "validate" {
 				msg = stdout
 			}
-			if !strings.Contains(msg, `provider "antigravity" cannot enforce the "read" authority required by "review"`) {
+			if !strings.Contains(msg, `provider "codex" cannot enforce the "web" authority required by "research"`) {
 				t.Errorf("unexpected message:\n%v", err)
 			}
 			if got := invocations(t, invocationsLog); len(got) != 0 {

@@ -25,8 +25,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 			jev := startJev(t, scriptBugfixMedium())
 			opts := defaultConfigOptions()
 			opts.jevURL = jev.URL()
-			opts.providers.Research = "codex"
-			opts.providers.Review = "antigravity"
+			opts.providers.Research = "codex" // not installed, and cannot enforce web
 			configPath := writeConfig(t, t.TempDir(), opts)
 
 			stdout, _, err := runOrchestrator(t, repoDir, configPath, command)
@@ -41,7 +40,7 @@ func TestDoctor_ReportsEveryFailure(t *testing.T) {
 				`"codex"`,
 				"warn  sandbox ",
 				"fail  authorities    ",
-				`provider "antigravity" cannot enforce`,
+				`provider "codex" cannot enforce the "web" authority required by "research"`,
 				"skip  provider CLIs  needs: dependencies",
 				"ok    git ",
 				"of 10 checks failed",

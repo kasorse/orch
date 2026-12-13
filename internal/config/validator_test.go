@@ -325,9 +325,14 @@ func TestValidate_Effort(t *testing.T) {
 		t.Errorf("bad level not reported: %v", err)
 	}
 
+	// agy's --effort takes the same levels (specs/antigravity/SPEC.md §1.8).
 	cfg.Actions.Investigate.Effort, cfg.Actions.Investigate.Provider = "high", "antigravity"
-	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "only supported with provider claude") {
-		t.Errorf("effort on antigravity not refused: %v", err)
+	if err := Validate(cfg); err != nil {
+		t.Errorf("effort on antigravity refused: %v", err)
+	}
+	cfg.Actions.Investigate.Effort = "turbo"
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "investigate.effort") {
+		t.Errorf("bad level on antigravity not reported: %v", err)
 	}
 }
 

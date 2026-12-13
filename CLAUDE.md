@@ -267,6 +267,14 @@ and review), without it, as the last read-only step, it writes the answer.
   editor or OpenAI's `apply_patch`; with `user_settings`, read and edit also the `skill` tool over
   the operator's skills, read once by `app`, never for an action without it), every tool runs in `internal/provider/tools` and confines its
   path in Go, and no tool runs a command or opens a connection.
+  On `agy` (antigravity, MVP.md §56, `specs/antigravity/`) the authority is the custom agent the
+  adapter writes per call (`agentFile`: `tools` is the model's whole tool set) and the deny rules
+  of `--settings` (`buildSettings`) behind it, both beside `buildArgs` in
+  `internal/provider/antigravity/client.go`. The agent's `inheritCustomizations: false` and
+  `inheritMcp: false` are the boundary `--setting-sources ""` and `--strict-mcp-config` are for
+  claude: without them a repository's planted `.agents/hooks.json` or `mcp_config.json` runs
+  whatever the deny rules say. Never drop them, never write an unquoted value into the agent's
+  front matter, and keep the `orch-*` temporary entries and the expanded read deny list denied.
 - **The operator's tree is never touched in worktree mode** (MVP.md §47). A workflow with
   `implement` runs in a worktree by default (`execution.isolation: worktree`; `run --inplace` or
   `isolation: inplace` opts out, `run --worktree` overrides an `inplace` config) and runs every step, guard,

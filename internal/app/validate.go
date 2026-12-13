@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/kasorse/orch/internal/apperr"
 	"github.com/kasorse/orch/internal/config"
 	"github.com/kasorse/orch/internal/execution"
 	"github.com/kasorse/orch/internal/logging"
+	"github.com/kasorse/orch/internal/provider"
 	"github.com/kasorse/orch/internal/repository"
 )
 
@@ -39,6 +41,7 @@ func runDoctor(ctx context.Context, configPath, claudeAuthFlag, codexAuthFlag st
 	}}}
 	checks = append(checks, configChecks()...)
 	checks = append(checks,
+		check{name: "agy sign-in", needs: []string{"provider CLIs"}, applies: routesTo(provider.Antigravity), run: checkAgySignIn},
 		check{name: "delivery", needs: []string{"config"}, run: func(ctx context.Context, c *chain) (checkOutcome, error) {
 			return checkValidateDelivery(ctx, c.cfg, push, repo)
 		}},
@@ -178,6 +181,38 @@ func checkRunsIgnored(ctx context.Context, repo *repository.Repository, executor
 	default:
 		return checkOutcome{text: runs, warns: []string{fmt.Sprintf("git check-ignore failed (exit code %d): %s", res.ExitCode, strings.TrimSpace(res.Stderr))}}
 	}
+}
+
+// routesTo is a check's applies for a provider the config routes a call to.
+func routesTo(id provider.ID) func(c *chain) bool {
+	return func(c *chain) bool { return slices.Contains(config.ProvidersInUse(c.cfg), string(id)) }
+}
+
+// signInChecker is an adapter that can tell whether its CLI is signed in (the antigravity one:
+// `agy login --status`, specs/antigravity/SPEC.md §1.8).
+type signInChecker interface {
+	SignedIn(ctx context.Context) (bool, error)
+}
+
+// checkAgySignIn is the doctor's sign-in check of agy. A run does not make it: an unsigned call
+// fails on its own.
+func checkAgySignIn(ctx context.Context, c *chain) (checkOutcome, error) {
+	client, err := c.registry.Resolve(string(provider.Antigravity))
+	if err != nil {
+		return checkOutcome{}, err
+	}
+	s, ok := client.(signInChecker)
+	if !ok {
+		return checkOutcome{hidden: true}, nil
+	}
+	signedIn, err := s.SignedIn(ctx)
+	if err != nil {
+		return checkOutcome{}, apperr.NewDependencyError("cannot tell whether agy is signed in: "+err.Error(), err)
+	}
+	if !signedIn {
+		return checkOutcome{}, apperr.NewDependencyError("agy is not signed in (agy login --status); run: agy login", nil)
+	}
+	return checkOutcome{text: "agy is signed in (agy login --status)"}, nil
 }
 
 // checkJevStep asks Jev whether it serves decision.model; a check that on_failure: ask lets go

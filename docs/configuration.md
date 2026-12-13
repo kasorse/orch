@@ -98,8 +98,9 @@ security:
     deterministic answers from keywords in the request. Useful while you have no API
     access; a warning is printed and the trace marks the model as `mock:<model>`. The
     numbers are plausible, not calibrated.
-  - `claude` / `codex` / `antigravity` (`agy`) — the same questions answered by that CLI (today only
-    `claude` passes the authority check, see [Security model](security.md#security-model)).
+  - `claude` / `codex` / `antigravity` (`agy`) — the same questions answered by that CLI (`claude`
+    and `antigravity` pass the authority check; `codex` cannot run a tool-free call, see
+    [Security model](security.md#security-model)).
   - The flow is the same for all of them. A failing provider never falls back to another:
     with `on_failure: ask` you choose the complexity and stages yourself (interactive runs
     only); with `fail` the run stops.
@@ -141,8 +142,16 @@ security:
   automatic "best model" selection, fallback, or benchmarking. `timeout` optionally tightens
   that action's share of `execution.timeout`. A provider must be able to enforce the
   action's authority: Codex supports the `read` and `edit` workflow routes; its `none` and
-  `web` routes remain unavailable. Antigravity (`agy`) supports no authority yet (specs/antigravity),
-  so every route to it is refused; the old id `gemini` is refused with a pointer to it.
+  `web` routes remain unavailable. Antigravity (`agy`, MVP.md §56) supports every authority; it
+  uses the CLI's own sign-in (`agy login`, there is no `providers.antigravity` section), reports
+  no cost (so `limits.max_cost_usd` is refused with an antigravity route), takes no MCP server
+  yet (`extensions.mcp` for an antigravity action is refused) and no
+  `extensions.user_settings` (agy cannot load your customizations without the repository's).
+  `agy --version` must be inside `>=1.5.30 <1.6.0`. The old id `gemini` is refused with a
+  pointer to it.
+- `effort` (optional, wherever a route takes one: an action, a `by_complexity` entry, `clarify`)
+  is one of `low`, `medium`, `high`, `xhigh`, `max`, for `claude`, `codex` and `antigravity`
+  alike (`--effort` on agy).
 - `test.command` runs via `sh -c` in the target repository (the one place a shell is used —
   it's trusted operator configuration, not user input). It runs under bubblewrap unless
   `test.sandbox: none` — see [Sandboxing the test step](security.md#sandboxing-the-test-step);
