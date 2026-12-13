@@ -38,3 +38,10 @@ behaviour. The adapter still supports no authority: AG02 gives it its call.
 
 - `grep -rn -i gemini` over `internal/`, `test/`, `cmd/` finds only the refusal message and its
   test; `scripts/check.sh` passes.
+
+## As built (2026-12-13)
+
+Run `7b192b0d-36e0-4340-8d9f-362217a7efe3` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/antigravity/AG01` on `spec/antigravity` @ 4758e92, commit 78d6743.
+Cost $2.15. Implementation summary: Rename gemini provider to antigravity (agy), still refusing authority.
+Conflicts with spec/antigravity: none.

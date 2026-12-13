@@ -37,3 +37,10 @@ activity, the failure kinds) and §1.5 (MCP: `SupportsMCP`, so implement gets th
 
 - A run routed to `antigravity` records `usage` and `call` in `run.json` like the other providers;
   `scripts/check.sh` passes.
+
+## As built (2026-12-13)
+
+Run `0fb746b5-058b-47a7-bee7-36a04ba9095a` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/antigravity/AG03` on `story/antigravity/AG02` @ 648b7c2, commit faf1e52.
+Cost $5.54. Implementation summary: Report usage, activity, failure kinds and MCP on the agy adapter.
+Conflicts with spec/antigravity: none.

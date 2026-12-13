@@ -50,3 +50,10 @@ Read `specs/antigravity/SPEC.md` first. This task: SPEC §1.1–§1.4, §1.6, th
 ## Acceptance
 
 - `config.ValidateAuthorities` accepts every route to `antigravity`; `scripts/check.sh` passes.
+
+## As built (2026-12-13)
+
+Run `ccf312dd-186b-4cea-b784-aa0771e0a5b8` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/antigravity/AG02` on `story/antigravity/AG01` @ 78d6743, commit 648b7c2.
+Cost $7.20. Implementation summary: Run agy calls as per-authority agents; antigravity supports all four.
+Conflicts with spec/antigravity: none.

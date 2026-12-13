@@ -45,3 +45,10 @@ the filesystem and on sentinels, never on the model's prose.
 - `go vet -tags security ./test/security/...` and `scripts/check.sh` pass.
 - The live run (`go test -tags security ./test/security/ -run Antigravity`) is the operator's gate
   (it needs a signed-in `agy` and spends calls): leave AG04 unticked, and say so in its As built.
+
+## As built (2026-12-13)
+
+Run `ceee7488-6a95-400a-8b59-196196bcd1d7` in orch: completed, 0 fix iterations, tests passed, review pass.
+Branch `story/antigravity/AG04` on `story/antigravity/AG03` @ faf1e52, commit c03b012.
+Cost $3.34. Implementation summary: Add the live security suite for agy.
+Conflicts with spec/antigravity: none.
