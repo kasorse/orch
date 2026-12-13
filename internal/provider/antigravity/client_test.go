@@ -91,7 +91,7 @@ func TestAgentFile_Golden(t *testing.T) {
 			`description: "orchestrator call, authority ` + string(a) + `"` + "\n" +
 			"mainAgent: true\nsubagent: false\n" + tail +
 			"tools: " + tools + "\n" + body
-		if got := agentFile(a, "/work/repo"); got != want {
+		if got := agentFile(a, "/work/repo", nil); got != want {
 			t.Errorf("%s:\n got:\n%s\nwant:\n%s", a, got, want)
 		}
 	}
@@ -112,7 +112,7 @@ func TestBuildSettings_Golden(t *testing.T) {
 		domain.AuthorityEdit: `{"toolPermission":"request-review","agentMode":"accept-edits","permissions":{"allow":[],"deny":[` + common +
 			`"read_url(*)","write_file(/w/.git)","write_file(/w/.agents)","mcp(*)",` + tail + `]}}`,
 	} {
-		got := buildSettings(a, "/w", entries, deny)
+		got := buildSettings(a, "/w", entries, deny, nil)
 		if got != want {
 			t.Errorf("%s:\n got %s\nwant %s", a, got, want)
 		}
@@ -196,7 +196,7 @@ func TestExecute_TheCall(t *testing.T) {
 			if filepath.Dir(callDir) != tmp || !strings.HasPrefix(filepath.Base(callDir), "orch-agy-") {
 				t.Errorf("call dir %q is not an orch-agy-* entry of %s", callDir, tmp)
 			}
-			if agent != agentFile(a, wd) {
+			if agent != agentFile(a, wd, nil) {
 				t.Errorf("agent file:\n%s", agent)
 			}
 			if _, err := os.Stat(callDir); !errors.Is(err, os.ErrNotExist) {
@@ -313,7 +313,7 @@ func TestExecute_RunErrors(t *testing.T) {
 	}
 }
 
-// TestClient_SupportsEveryAuthority: the four authorities of SPEC §1.4, no MCP yet (AG03), and
+// TestClient_SupportsEveryAuthority: the four authorities of SPEC §1.4, MCP (SPEC §1.5), and
 // the zero authority refused without a process.
 func TestClient_SupportsEveryAuthority(t *testing.T) {
 	c := New(&execution.FakeProcessExecutor{})
@@ -322,8 +322,11 @@ func TestClient_SupportsEveryAuthority(t *testing.T) {
 			t.Errorf("Supports(%q) = false, want true", a)
 		}
 	}
-	if c.Supports("") || c.SupportsMCP() {
-		t.Error("the zero authority and MCP must not be supported")
+	if c.Supports("") {
+		t.Error("the zero authority must not be supported")
+	}
+	if s, ok := provider.Client(c).(provider.MCPSupporter); !ok || !s.SupportsMCP() {
+		t.Error("antigravity.Client must be a provider.MCPSupporter that supports MCP")
 	}
 	fake := &execution.FakeProcessExecutor{}
 	_, err := New(fake).Execute(context.Background(), provider.Request{Prompt: "x", Model: "m"})

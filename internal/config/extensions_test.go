@@ -24,9 +24,29 @@ func TestValidateExtensions(t *testing.T) {
 			t.Errorf("expected %q in:\n%s", want, got)
 		}
 	}
-	antigravity := map[string]string{"investigate": "antigravity", "review": "claude"}
-	if p := strings.Join(validateExtensions(ok, antigravity, cli), "\n"); !strings.Contains(p, "only supported with provider claude or codex") {
-		t.Errorf("a antigravity action must be refused: %s", p)
+	other := map[string]string{"investigate": "someother", "review": "claude"}
+	if p := strings.Join(validateExtensions(ok, other, cli), "\n"); !strings.Contains(p, "only supported with provider claude, codex or antigravity") {
+		t.Errorf("an action on another provider must be refused: %s", p)
+	}
+}
+
+// agy takes stdio MCP servers on read and edit calls (specs/antigravity/SPEC.md §1.5): a URL
+// server, or a server offered to research (a web call, which denies every MCP tool), on an
+// action routed to antigravity is refused.
+func TestValidateExtensions_MCPOnAntigravity(t *testing.T) {
+	cli := func(string) bool { return false }
+	routes := map[string]string{"research": "antigravity", "investigate": "antigravity", "implement": "antigravity", "review": "claude"}
+	stdio := ExtensionsConfig{MCP: map[string]MCPServerConfig{"graphify": {Command: "graphify-mcp", Tools: []string{"query_graph"}, Actions: []string{"investigate", "implement"}}}}
+	if p := validateExtensions(stdio, routes, cli); len(p) != 0 {
+		t.Errorf("a stdio server on antigravity refused: %v", p)
+	}
+	url := ExtensionsConfig{MCP: map[string]MCPServerConfig{"remote": {URL: "https://mcp.example/x", Tools: []string{"t"}}}}
+	if p := strings.Join(validateExtensions(url, routes, cli), "\n"); !strings.Contains(p, "action investigate runs on antigravity, which takes only stdio servers") {
+		t.Errorf("a URL server on antigravity must be refused: %q", p)
+	}
+	research := ExtensionsConfig{MCP: map[string]MCPServerConfig{"graphify": {Command: "g", Tools: []string{"t"}, Actions: []string{"research"}}}}
+	if p := strings.Join(validateExtensions(research, routes, cli), "\n"); !strings.Contains(p, "action research runs on antigravity, where a web call gets no MCP server") {
+		t.Errorf("a server on research on antigravity must be refused: %q", p)
 	}
 }
 

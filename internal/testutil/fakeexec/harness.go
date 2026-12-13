@@ -134,7 +134,11 @@ func PrependPath(t *testing.T, dir string) {
 //     and a result event whose response is the canned response. The fake agy answers --version
 //     with FAKE_AGY_VERSION (default 1.5.30, inside the adapter's verified range; every other
 //     name answers FAKE_CLI_VERSION), and "login --status" with exit 0, or exit 1 when
-//     FAKE_AGY_SIGNED_IN is 0.
+//     FAKE_AGY_SIGNED_IN is 0. With FAKE_ARGS_DIR set, the agent file of the call (the one .md
+//     under <--add-dir>/.agents/agents/, removed when the call returns) is saved to
+//     <dir>/<action>.agent. With FAKE_AGY_MCP_SERVER set, an implement call fails (exit 1)
+//     unless its agent file's mcpServers holds a server of that name and its --settings allow
+//     a tool of it ("mcp(<name>/..."); the fake never starts the server.
 //
 // The action itself is determined by scanning the prompt on stdin and every element of "$@"
 // for the literal "ACTION: <name>" marker line that every real prompt builder emits as the
@@ -229,6 +233,38 @@ if [ -n "${FAKE_ENV_DIR:-}" ]; then
 fi
 if [ -n "${FAKE_CWD_DIR:-}" ]; then
   pwd -P > "$FAKE_CWD_DIR/$action.cwd"
+fi
+# agy: the agent file the call runs as (in the directory given with --add-dir) and its settings.
+if [ -n "$agy_stream" ]; then
+  agy_dir=""
+  agy_settings=""
+  prev=""
+  for arg in "$@"; do
+    case "$prev" in
+      --add-dir) agy_dir="$arg" ;;
+      --settings) agy_settings="$arg" ;;
+    esac
+    prev="$arg"
+  done
+  agy_agent=""
+  if [ -n "$agy_dir" ]; then
+    for f in "$agy_dir"/.agents/agents/*.md; do
+      [ -f "$f" ] && agy_agent="$f"
+    done
+  fi
+  if [ -n "${FAKE_ARGS_DIR:-}" ] && [ -n "$agy_agent" ]; then
+    cp "$agy_agent" "$FAKE_ARGS_DIR/$action.agent"
+  fi
+  if [ -n "${FAKE_AGY_MCP_SERVER:-}" ] && [ "$action" = "implement" ]; then
+    if [ -z "$agy_agent" ] || ! grep -q "^mcpServers: .*\"name\":\"$FAKE_AGY_MCP_SERVER\"" "$agy_agent"; then
+      echo "fakeexec: the agent file has no MCP server $FAKE_AGY_MCP_SERVER" >&2
+      exit 1
+    fi
+    case "$agy_settings" in
+      *"\"mcp($FAKE_AGY_MCP_SERVER/"*) ;;
+      *) echo "fakeexec: the settings allow no tool of MCP server $FAKE_AGY_MCP_SERVER" >&2; exit 1 ;;
+    esac
+  fi
 fi
 current_branch=""
 if [ -n "${FAKE_SLEEP_BRANCH:-}" ] || [ -n "${FAKE_FAIL_BRANCH:-}" ]; then

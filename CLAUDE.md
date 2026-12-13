@@ -275,6 +275,9 @@ and review), without it, as the last read-only step, it writes the answer.
   claude: without them a repository's planted `.agents/hooks.json` or `mcp_config.json` runs
   whatever the deny rules say. Never drop them, never write an unquoted value into the agent's
   front matter, and keep the `orch-*` temporary entries and the expanded read deny list denied.
+  The call's own MCP servers (stdio only) are the agent's `mcpServers` and its allowlisted tools
+  allow rules (`mcp(<server>/<tool>)`); `mcp(*)` is dropped only for a `read` or `edit` call
+  that has such rules, and `none` and `web` never get a server.
 - **The operator's tree is never touched in worktree mode** (MVP.md §47). A workflow with
   `implement` runs in a worktree by default (`execution.isolation: worktree`; `run --inplace` or
   `isolation: inplace` opts out, `run --worktree` overrides an `inplace` config) and runs every step, guard,

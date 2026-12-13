@@ -144,9 +144,12 @@ security:
   action's authority: Codex supports the `read` and `edit` workflow routes; its `none` and
   `web` routes remain unavailable. Antigravity (`agy`, MVP.md §56) supports every authority; it
   uses the CLI's own sign-in (`agy login`, there is no `providers.antigravity` section), reports
-  no cost (so `limits.max_cost_usd` is refused with an antigravity route), takes no MCP server
-  yet (`extensions.mcp` for an antigravity action is refused) and no
-  `extensions.user_settings` (agy cannot load your customizations without the repository's).
+  no cost (so `limits.max_cost_usd` is refused with an antigravity route) but records tokens
+  like the others, and takes no `extensions.user_settings` (agy cannot load your customizations
+  without the repository's). It takes `extensions.mcp` stdio servers (`command`) on
+  `investigate`, `implement` and `review`, and `actions.implement.verify`; a `url` server, or a
+  server offered to `research`, on an antigravity action is refused. A signed-out call fails as
+  `auth`, a quota refusal as `rate_limit`.
   `agy --version` must be inside `>=1.5.30 <1.6.0`. The old id `gemini` is refused with a
   pointer to it.
 - `effort` (optional, wherever a route takes one: an action, a `by_complexity` entry, `clarify`)

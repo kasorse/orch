@@ -119,7 +119,8 @@ All three are accepted by the configuration and have adapters. Claude supports t
 authority table. Codex supports its read-only and workspace-write `exec` modes; it cannot
 serve the tool-free or web-only routes. Antigravity (the `agy` CLI, specs/antigravity)
 supports all four authorities, each run as a custom agent whose tool list and deny rules were
-checked against agy 1.5.30 (§38.2, §56); MCP on it is not built yet. The id `gemini` of the
+checked against agy 1.5.30 (§38.2, §56), and takes stdio MCP servers on its read and edit calls
+(§56.5), so implement's verify tools reach it. The id `gemini` of the
 CLI it replaced is refused with `provider "gemini" was replaced by "antigravity" (specs/antigravity)`.
 
 Do not integrate directly with provider HTTP APIs. There are two exceptions, both called
@@ -3382,9 +3383,11 @@ human sees and confirms between steps.
   and write of every `orch-*` entry of the temporary directory, `read_file(<path>)` for every
   file or directory of the working directory the secret deny list covers, and per authority
   `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` as it does not grant them (`edit`:
-  `write_file` on `.git` and `.agents`, `agentMode: accept-edits`). The prompt goes on stdin as
-  one stream-json event; a turn that ends without a `SUCCESS` result, with a denied action or
-  an empty response fails the call.
+  `write_file` on `.git` and `.agents`, `agentMode: accept-edits`). A `read` or `edit` call with
+  MCP tools has the call's stdio servers as the agent's `mcpServers`, an allow rule
+  `mcp(<server>/<tool>)` per allowlisted tool and no `mcp(*)` deny; any other MCP tool is
+  soft-denied. The prompt goes on stdin as one stream-json event; a turn that ends without a
+  `SUCCESS` result, with a denied action or an empty response fails the call.
 * A provider on the API transport (`providers.<p>.transport: api`, specs/api-transport) runs
   no CLI: `internal/provider/anthropic` and `internal/provider/openai` send the request
   themselves, and an authority is what the request offers the model, enforced in Go. So far
@@ -4534,8 +4537,14 @@ subcommand claude starts over stdio):
   narrow it further. The `test` step and the pre-run test always run `test.command`, so the
   narrowing is a hint only (§31.4). This repository's is `scripts/check-changed.sh`.
 * **Fail fast** (`Validate`, `ValidateDependencies`): `verify: true` needs `test.command`,
-  `test.sandbox` other than `none` and provider `claude`; `verify` on any other action is an
-  unknown key; `extensions.mcp.orch` and any server name containing `__` are refused.
+  `test.sandbox` other than `none` and provider `claude`, `codex` or `antigravity`; `verify` on
+  any other action is an unknown key; `extensions.mcp.orch` and any server name containing `__`
+  are refused.
+* **On antigravity** (§56.5) there is no `--mcp-config`: the `orch` server is the one entry of
+  the agent's `mcpServers` (`{name, command, args}`), each tool an allow rule in `--settings`
+  (`mcp(orch/run_tests)`, `mcp(orch/run_check)`, `mcp(orch/replace)`), and the model calls them
+  through agy's `call_mcp_tool` with `ServerName: orch` and the `ToolName`; the agent's prompt
+  says so, and the implement prompt is the same as on the other CLIs.
 * **Wiring.** The dispatcher creates a private `orch-verify-*` directory (0700) outside the
   repository, writes `verify.json` (version 1: the repository root, `test.command`, the checks,
   `pre_run_ref`, the sandbox, the computed test environment, the guard's before-state, the
@@ -4563,7 +4572,7 @@ subcommand claude starts over stdio):
 * The server speaks a JSON-RPC 2.0 subset over newline-delimited stdio (`initialize`,
   `notifications/initialized`, `tools/list`, `tools/call`, `ping`), with the standard library only.
 
-**Replace (always on).** Every implement session whose adapter speaks MCP (claude, codex) gets
+**Replace (always on).** Every implement session whose adapter speaks MCP (claude, codex, antigravity) gets
 `mcp__orch__replace` from the same `orch` server, with or without `verify` and with no config
 key; a provider without MCP support gets no server. Arguments: `old` and `new` (literal,
 at most 1000 bytes), `word` (whole identifiers only), `paths` (files, directories or globs;
@@ -8035,9 +8044,10 @@ exists and an anchor that is a heading of it.
 
 Design record: `specs/antigravity/` (`SPEC.md`: the decisions D1-D7 and the facts F1-F16 checked
 against the real `agy` 1.5.30). The provider is `antigravity`, its executable `agy`
-(`internal/provider/antigravity`). It supports all four authorities. MCP (an operator's servers,
-implement's verify tools), the usage report, the live activity and the failure kinds beyond
-`exit` are not built yet (specs/antigravity AG03); the live suite is AG04.
+(`internal/provider/antigravity`). It supports all four authorities, reports usage, the call and
+the live activity like the other CLIs, classifies an authentication failure and a quota refusal,
+and takes stdio MCP servers (an operator's, implement's verify tools and replace, investigate's
+`fetch_repository`) on its read and edit calls. The live suite is specs/antigravity AG04.
 
 ## 56.1 The call
 
@@ -8070,9 +8080,11 @@ subagent: false
 inheritCustomizations: false
 inheritMcp: false
 tools: <the authority's tools>
+mcpServers: <only with MCP, §56.5>
 ---
 You work on the repository at <absolute working directory>. Every relative path is relative to it.
 Never use any other workspace folder.
+<only with MCP: how to call an mcp__<server>__<tool> through call_mcp_tool>
 ```
 
 | authority | `tools` | checked |
@@ -8100,7 +8112,7 @@ on antigravity read files by name only.
 `--settings` takes `settings.json` keys for this process only, and refuses an unknown key:
 
 ```json
-{"toolPermission":"request-review","agentMode":"<'' or 'accept-edits'>","permissions":{"allow":[],"deny":[...]}}
+{"toolPermission":"request-review","agentMode":"<'' or 'accept-edits'>","permissions":{"allow":[...],"deny":[...]}}
 ```
 
 `deny` always has `command(*)`, `unsandboxed(*)` and `execute_url(*)`; `read_file(<p>)` and
@@ -8108,12 +8120,12 @@ on antigravity read files by name only.
 when the call starts (the call directory, the verify directories with their `violation` marker
 and `calls.jsonl`, other runs' directories); and the expanded read deny list. Per authority:
 
-| authority | `agentMode` | further `deny` |
-|---|---|---|
-| `none` | `""` | `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` |
-| `web` | `""` | `read_file(*)`, `write_file(*)`, `mcp(*)` |
-| `read` | `""` | `write_file(*)`, `read_url(*)`, `mcp(*)` |
-| `edit` | `accept-edits` | `read_url(*)`, `write_file(<wd>/.git)`, `write_file(<wd>/.agents)`, `mcp(*)` |
+| authority | `agentMode` | further `deny` | `allow` |
+|---|---|---|---|
+| `none` | `""` | `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` | — |
+| `web` | `""` | `read_file(*)`, `write_file(*)`, `mcp(*)` | — |
+| `read` | `""` | `write_file(*)`, `read_url(*)`, `mcp(*)` unless MCP | the MCP tools (§56.5) |
+| `edit` | `accept-edits` | `read_url(*)`, `write_file(<wd>/.git)`, `write_file(<wd>/.agents)`, `mcp(*)` unless MCP | the MCP tools (§56.5) |
 
 A deny wins over an allow and holds in every mode, so the rules are a second wall behind the
 agent's tools. `accept-edits` approves writes in the workspace only.
@@ -8135,13 +8147,56 @@ the turn with `SUCCESS`, an empty response and exit 0) or an empty `result.respo
 too, with the reason in the error's `detail`: taking it as success would hand an unfinished step
 to the next one. `result.response` is the call's output.
 
+**Usage and the call.** `result.usage` is the call's `usage` in `run.json`: `input_tokens` →
+`input_tokens` (uncached), `cache_read_tokens` → `cache_read_tokens`, `output_tokens` →
+`output_tokens`, `thinking_tokens` → `reasoning_tokens`, `num_turns` → `turns`; `cost_usd` stays
+0 (agy reports no cost). A call cut off before its `result` (a timeout, a crash) records the sum
+of the usage of its finished steps (`step_update` with state `DONE` or `ERROR`, each step once)
+with `partial: true`. The `call` record has the model `init` names and the tool calls, one per
+step, an MCP call under `mcp__<server>__<tool>`.
+
+**Activity.** Each `step_update` of `step_type: tool` with state `ACTIVE` is reported to the
+progress display as it arrives: `Read <path>` (`read_file`), `Edit <path>` (`edit_file`,
+`write_file`), `Search <query>` (`search_web`), `MCP <server>/<tool>` (`call_mcp_tool`), any
+other tool by its name, paths relative to the working directory. With `--verbose` these lines,
+agy's stderr and the answer are what is shown live; the raw stream stays in the logs.
+
+**Failure kinds.** A call that failed (a non-zero exit or one of the result rules above) is
+classified from stderr and `result.error`: a quota refusal - an `AGY_ERROR: {...}` line whose
+`status` is `RESOURCE_EXHAUSTED` or whose codes carry `NON_RETRYABLE_QUOTA_EXCEEDED` - is
+`rate_limit`; `authentication required` (a plain stderr line, or an `AGY_ERROR` `short_error`)
+is `auth`, with the hint `agy login`; anything else is `exit`, with the last `AGY_ERROR`'s
+`short_error`, `status`, `error_code` and `error_id` in the detail when there is no better
+reason. These are the strings SPEC §1.7 records; one that was not seen (for instance an
+`UNAUTHENTICATED` status without `authentication required`) stays `exit` until the live suite
+(AG04) shows it.
+
 `agy --version` must be inside `>= 1.5.30, < 1.6.0` (§41.4). `orchestrator doctor` runs `agy login
 --status` for a config that routes to antigravity (§55.1); `run` does not, and an unsigned call
 fails. The credential is the CLI's own sign-in (`agy login`): there is no `providers.antigravity`
 section. `effort` takes the shared levels (`low|medium|high|xhigh|max`) and is passed as
 `--effort`; the model slugs (`agy models`) are passed through as they are.
 
-## 56.5 Limits
+## 56.5 MCP
+
+The adapter is a `provider.MCPSupporter`, so an implement gets the `orch` server's `replace`
+(and `run_tests`, `run_check` with `actions.implement.verify`) and an investigate
+`fetch_repository` (§44.3), and an operator's `extensions.mcp` servers reach the actions routed
+to antigravity. There is no `--mcp-config`: the call's servers (`Extensions.MCPConfig`) are the
+agent's `mcpServers`, a JSON list of `{name, command, args, env}` sorted by name, and every
+allowlisted tool (`Extensions.MCPTools`) is an allow rule, `mcp__<s>__<t>` → `mcp(<s>/<t>)` and
+`mcp__<s>` → `mcp(<s>/*)`. With allow rules a `read` or `edit` call has no `mcp(*)` deny (a deny
+would win over them); a tool without a rule is soft-denied by agy, which fails the turn. The
+model calls a tool through agy's `call_mcp_tool` with `ServerName` and `ToolName`, and the agent's
+prompt tells it how an `mcp__<server>__<tool>` name maps to them.
+
+Only stdio servers were checked against agy: a server without `command` (a URL server) fails the
+call with a `ProviderError` naming it, and the configuration refuses it for an action routed to
+antigravity before any call. `none` and `web` calls never get a server (`mcp(*)` stays denied):
+an MCP server offered to research on antigravity is a configuration error, and the adapter
+refuses such a call too.
+
+## 56.6 Limits
 
 * Every authority with file tools can read and write under `/tmp` without asking (agy allows it in
   every mode). Accepted: no authority has a network or a shell, so nothing read there leaves the

@@ -115,8 +115,9 @@ For `antigravity` (`agy`, MVP.md §56) every call runs as an agent the orchestra
 in a temporary directory of its own that is removed afterwards. The agent's tool list is all the
 model gets — nothing for `none`, web search for `web`, `read_file` for `read`, `read_file`,
 `edit_file` and `write_file` for `edit` — and `--settings` adds deny rules behind it: no command,
-no unsandboxed command, no URL execution, no MCP, nothing outside the authority. Every
-`agy --version` is checked against `>= 1.5.30, < 1.6.0` (agy updates itself). Consequences:
+no unsandboxed command, no URL execution, nothing outside the authority, and no MCP tool but the
+ones the call is given. Every `agy --version` is checked against `>= 1.5.30, < 1.6.0` (agy
+updates itself). Consequences:
 
 - The repository's `.agents/` (hooks, MCP servers, plugins, skills, rules) and your own
   `~/.gemini/config/` customizations are never loaded (`inheritCustomizations: false`,
@@ -134,6 +135,11 @@ no unsandboxed command, no URL execution, no MCP, nothing outside the authority.
 - **Not protected:** agy keeps every conversation, prompt included, under
   `~/.gemini/antigravity-cli/conversations`, and has no switch to stop it.
 - `read` has no search or directory listing on agy: investigate and review read files by name.
+- MCP on agy: a `read` or `edit` call's servers — the orchestrator's own `orch` (verify,
+  `replace`, `fetch_repository`) and your `extensions.mcp` stdio servers — are the agent's
+  `mcpServers`, and only the allowlisted tools get an allow rule (`mcp(<server>/<tool>)`); any
+  other tool of them is refused by agy, which fails the step. The model calls them through agy's
+  `call_mcp_tool`. A `url` server is refused, and `none` and `web` calls never get a server.
 - The live suite for agy (`test/security`) is not written yet (specs/antigravity AG04): these
   mappings were checked by hand against agy 1.5.30.
 
@@ -275,7 +281,8 @@ extensions:
   that says to run a command still has no tool to run it with. Hooks do not run; the run says so
   once. `research` (web) gets no skills. Here `user_settings` works for codex too.
 
-MCP servers work with provider `claude` and `codex` (not yet `antigravity`); `user_settings` with
+MCP servers work with provider `claude` and `codex`, and with `antigravity` for stdio servers
+(`command`) on `investigate`, `implement` and `review`; `user_settings` with
 `claude`, and with `codex` only over the API transport, never with `antigravity`; `validate`
 refuses them elsewhere. The server names `orch`
 (the orchestrator's own) and any name with `__` are refused.
@@ -288,7 +295,8 @@ orchestrator itself (`orchestrator mcp-verify`, a hidden subcommand), `run_tests
 
 - The model picks only a check name or a test filter (`[A-Za-z0-9_./:-]`, reaching the command
   as `ORCH_TEST_FILTER`); the command is `test.command` or a check from your config, never
-  model text. It needs `test.command`, `test.sandbox: bwrap` and provider `claude`.
+  model text. It needs `test.command`, `test.sandbox: bwrap` and provider `claude`, `codex` or
+  `antigravity` (where the model calls the tools through agy's `call_mcp_tool`).
 - `test.verify_command` (optional) is what `run_tests` runs instead of `test.command`, e.g. a
   script that tests only what the run changed since `$ORCH_BASE_REF` (this repository's
   `scripts/check-changed.sh`). The `test` step always runs `test.command`.

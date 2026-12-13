@@ -222,8 +222,8 @@ func verifyProblems(cfg Config) []string {
 		if !cfg.Test.Sandboxed() {
 			problems = append(problems, "actions.implement.verify needs test.sandbox bwrap: the model triggers these runs, so they never run unsandboxed")
 		}
-		if p := cfg.Actions.Implement.Provider; p != "" && p != "claude" && p != "codex" {
-			problems = append(problems, fmt.Sprintf("actions.implement.verify is only supported with provider claude or codex, got %s", p))
+		if p := cfg.Actions.Implement.Provider; p != "" && p != "claude" && p != "codex" && p != "antigravity" {
+			problems = append(problems, fmt.Sprintf("actions.implement.verify is only supported with provider claude, codex or antigravity, got %s", p))
 		}
 	}
 	v := cfg.Limits.Verify

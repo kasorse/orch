@@ -2,9 +2,10 @@
 // interface (specs/antigravity/SPEC.md). A call runs as a custom agent the adapter writes into
 // a directory of its own: the agent's tool list is the model's whole tool set, and
 // inheritCustomizations/inheritMcp false keep the repository's and the operator's .agents/
-// (hooks, MCP servers, plugins, skills, rules) out of it (SPEC §1.2). The settings passed with
-// --settings add deny rules behind that list (SPEC §1.3). The prompt goes on stdin as one
-// stream-json event, never in argv (SPEC §1).
+// (hooks, MCP servers, plugins, skills, rules) out of it (SPEC §1.2); the call's own MCP
+// servers are the agent's mcpServers (SPEC §1.5). The settings passed with --settings add deny
+// rules behind that list, and allow rules for the MCP tools (SPEC §1.3). The prompt goes on
+// stdin as one stream-json event, never in argv (SPEC §1).
 package antigravity
 
 import (
@@ -15,6 +16,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -70,9 +72,10 @@ func buildArgs(a domain.Authority, model, effort, callDir, settings string) []st
 	)
 }
 
-// agentFile is the agent a call runs as (SPEC §1.2). Every value written into the front matter
-// is a JSON string or array, valid YAML flow syntax, so no value can break out of its field.
-func agentFile(a domain.Authority, wd string) string {
+// agentFile is the agent a call runs as (SPEC §1.2), with the MCP servers of the call, if any
+// (SPEC §1.5). Every value written into the front matter is a JSON string, array or object,
+// valid YAML flow syntax, so no value can break out of its field.
+func agentFile(a domain.Authority, wd string, servers []mcpServer) string {
 	tools := agentTools[a]
 	if tools == nil {
 		tools = []string{}
@@ -86,10 +89,83 @@ func agentFile(a domain.Authority, wd string) string {
 	b.WriteString("inheritCustomizations: false\n")
 	b.WriteString("inheritMcp: false\n")
 	fmt.Fprintf(&b, "tools: %s\n", jsonText(tools))
+	if len(servers) > 0 {
+		fmt.Fprintf(&b, "mcpServers: %s\n", jsonText(servers))
+	}
 	b.WriteString("---\n")
 	fmt.Fprintf(&b, "You work on the repository at %s. Every relative path is relative to it.\n", wd)
 	b.WriteString("Never use any other workspace folder.\n")
+	if len(servers) > 0 {
+		// The prompts name MCP tools as the other CLIs do; agy calls them through one tool.
+		fmt.Fprintf(&b, "Call an MCP tool named mcp__<server>__<tool> with %s, ServerName <server> and ToolName <tool>.\n", mcpTool)
+	}
 	return b.String()
+}
+
+// mcpServer is one entry of the agent's mcpServers list (SPEC §1.5, F15): a stdio server.
+type mcpServer struct {
+	Name    string            `json:"name"`
+	Command string            `json:"command"`
+	Args    []string          `json:"args"`
+	Env     map[string]string `json:"env,omitempty"`
+}
+
+// mcpSetup is the MCP part of a call (SPEC §1.5): Extensions.MCPConfig as the agent's
+// mcpServers, sorted by name, and Extensions.MCPTools as allow rules. A server without a
+// command (a URL server) is an error naming it: only stdio servers were verified on agy.
+func mcpSetup(ext provider.Extensions) ([]mcpServer, []string, error) {
+	var servers []mcpServer
+	if strings.TrimSpace(ext.MCPConfig) != "" {
+		var doc struct {
+			Servers map[string]struct {
+				Command string            `json:"command"`
+				Args    []string          `json:"args"`
+				Env     map[string]string `json:"env"`
+				URL     string            `json:"url"`
+			} `json:"mcpServers"`
+		}
+		if err := json.Unmarshal([]byte(ext.MCPConfig), &doc); err != nil {
+			return nil, nil, fmt.Errorf("the MCP configuration is not valid JSON: %w", err)
+		}
+		for _, name := range sortedNames(doc.Servers) {
+			s := doc.Servers[name]
+			if s.Command == "" {
+				return nil, nil, fmt.Errorf("MCP server %q has no command: agy is given stdio servers only, not a url (specs/antigravity/SPEC.md §1.5)", name)
+			}
+			args := s.Args
+			if args == nil {
+				args = []string{}
+			}
+			servers = append(servers, mcpServer{Name: name, Command: s.Command, Args: args, Env: s.Env})
+		}
+	}
+	var allow []string
+	for _, tool := range ext.MCPTools {
+		rule := mcpAllowRule(tool)
+		if rule != "" && !slices.Contains(allow, rule) {
+			allow = append(allow, rule)
+		}
+	}
+	return servers, allow, nil
+}
+
+// mcpAllowRule is the allow rule of one Extensions.MCPTools entry (SPEC §1.5):
+// mcp__<s>__<t> → mcp(<s>/<t>), mcp__<s> → mcp(<s>/*); "" for anything else.
+func mcpAllowRule(tool string) string {
+	rest, ok := strings.CutPrefix(tool, "mcp__")
+	if !ok || rest == "" {
+		return ""
+	}
+	server, name, found := strings.Cut(rest, "__")
+	switch {
+	case server == "":
+		return ""
+	case !found:
+		return "mcp(" + server + "/*)"
+	case name == "":
+		return ""
+	}
+	return "mcp(" + server + "/" + name + ")"
 }
 
 // agySettings is the --settings document (SPEC §1.3); the field order is the order agy gets.
@@ -104,30 +180,48 @@ type agyPermissions struct {
 	Deny  []string `json:"deny"`
 }
 
+// mcpAuthority reports whether calls of authority a may get MCP tools (SPEC §1.3): read and
+// edit; none and web always deny mcp(*).
+func mcpAuthority(a domain.Authority) bool {
+	return a == domain.AuthorityRead || a == domain.AuthorityEdit
+}
+
 // authorityDeny is the deny rules of each authority beyond the ones every call has (SPEC §1.3).
-// wd is the absolute working directory.
-func authorityDeny(a domain.Authority, wd string) []string {
+// wd is the absolute working directory. With mcp (read and edit only) there is no mcp(*) deny,
+// which would win over the MCP tools' allow rules.
+func authorityDeny(a domain.Authority, wd string, mcp bool) []string {
+	var deny []string
 	switch a {
 	case domain.AuthorityNone:
 		return []string{"read_file(*)", "write_file(*)", "read_url(*)", "mcp(*)"}
 	case domain.AuthorityWeb:
 		return []string{"read_file(*)", "write_file(*)", "mcp(*)"}
 	case domain.AuthorityRead:
-		return []string{"write_file(*)", "read_url(*)", "mcp(*)"}
+		deny = []string{"write_file(*)", "read_url(*)"}
 	case domain.AuthorityEdit:
-		return []string{"read_url(*)", "write_file(" + filepath.Join(wd, ".git") + ")", "write_file(" + filepath.Join(wd, ".agents") + ")", "mcp(*)"}
+		deny = []string{"read_url(*)", "write_file(" + filepath.Join(wd, ".git") + ")", "write_file(" + filepath.Join(wd, ".agents") + ")"}
+	default:
+		return nil
 	}
-	return nil
+	if !mcp {
+		deny = append(deny, "mcp(*)")
+	}
+	return deny
 }
 
 // buildSettings is the --settings JSON of a call (SPEC §1.3): the deny rules of every call (no
 // command, unsandboxed command or URL execution; no read or write of the orchestrator's own
 // entries of the temporary directory, orchEntries; no read of the expanded read deny list,
 // denyRead), then the authority's own. edit is the only authority whose writes in the workspace
-// are approved (accept-edits).
-func buildSettings(a domain.Authority, wd string, orchEntries, denyRead []string) string {
+// are approved (accept-edits). allow is the MCP tools' allow rules (SPEC §1.5): with any, a read
+// or edit call has no mcp(*) deny; a tool without a rule is soft-denied by agy (F15).
+func buildSettings(a domain.Authority, wd string, orchEntries, denyRead, allow []string) string {
+	mcp := len(allow) > 0 && mcpAuthority(a)
+	if !mcp {
+		allow = nil
+	}
 	deny := []string{"command(*)", "unsandboxed(*)", "execute_url(*)"}
-	deny = append(deny, authorityDeny(a, wd)...)
+	deny = append(deny, authorityDeny(a, wd, mcp)...)
 	for _, p := range orchEntries {
 		deny = append(deny, "read_file("+p+")", "write_file("+p+")")
 	}
@@ -138,10 +232,13 @@ func buildSettings(a domain.Authority, wd string, orchEntries, denyRead []string
 	if a == domain.AuthorityEdit {
 		mode = "accept-edits"
 	}
+	if allow == nil {
+		allow = []string{}
+	}
 	return jsonText(agySettings{
 		ToolPermission: "request-review",
 		AgentMode:      mode,
-		Permissions:    agyPermissions{Allow: []string{}, Deny: deny},
+		Permissions:    agyPermissions{Allow: allow, Deny: deny},
 	})
 }
 
@@ -206,9 +303,11 @@ func (c *Client) Supports(a domain.Authority) bool {
 	return ok
 }
 
-// SupportsMCP is false until MCP on agy is built (specs/antigravity AG03): a call gets no MCP
-// server, and the agent's mcp(*) deny rule stays.
-func (c *Client) SupportsMCP() bool { return false }
+// SupportsMCP is true: Extensions.MCPConfig becomes the agent's mcpServers and MCPTools the
+// settings' allow rules (specs/antigravity/SPEC.md §1.5, F15), so action gives an implement the
+// verify tools and replace, and an investigate fetch_repository. It makes *Client a
+// provider.MCPSupporter.
+func (c *Client) SupportsMCP() bool { return true }
 
 func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Result, error) {
 	if !c.Supports(req.Authority) {
@@ -241,6 +340,20 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		}
 	}
 
+	servers, allow, err := mcpSetup(req.Extensions)
+	if err != nil {
+		return provider.Result{}, setupErr(err.Error(), err)
+	}
+	if (len(servers) > 0 || len(allow) > 0) && !mcpAuthority(req.Authority) {
+		// none and web deny every MCP tool (SPEC §1.3); the config refuses this, and the
+		// adapter does not trust that it did.
+		return provider.Result{}, &apperr.AuthorityError{
+			Provider:  string(provider.Antigravity),
+			Authority: string(req.Authority),
+			Reason:    "MCP servers are offered only to read and edit calls on antigravity (specs/antigravity/SPEC.md §1.3).",
+		}
+	}
+
 	wd, err := filepath.Abs(req.WorkingDir)
 	if err != nil {
 		return provider.Result{}, setupErr("the working directory: "+err.Error(), err)
@@ -260,7 +373,7 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		return provider.Result{}, setupErr("the call directory: "+err.Error(), err)
 	}
 	agentPath := filepath.Join(agentDir, agentName(req.Authority)+".md")
-	if err := os.WriteFile(agentPath, []byte(agentFile(req.Authority, wd)), 0o600); err != nil {
+	if err := os.WriteFile(agentPath, []byte(agentFile(req.Authority, wd, servers)), 0o600); err != nil {
 		return provider.Result{}, setupErr("the agent file: "+err.Error(), err)
 	}
 	// Listed after the call directory exists, so it is one of them.
@@ -269,7 +382,7 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		return provider.Result{}, setupErr("listing the temporary directory: "+err.Error(), err)
 	}
 
-	args := buildArgs(req.Authority, req.Model, req.Effort, callDir, buildSettings(req.Authority, wd, orchEntries, denyRead))
+	args := buildArgs(req.Authority, req.Model, req.Effort, callDir, buildSettings(req.Authority, wd, orchEntries, denyRead, allow))
 	spec := execution.Spec{
 		Executable: executable,
 		Args:       args,
@@ -277,8 +390,18 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		WorkingDir: req.WorkingDir,
 		Env:        execution.ScrubbedEnv(),
 	}
+	if req.Stream != nil || req.Activity != nil {
+		// The raw stream is JSON; what is shown live is the readable activity (SPEC §1.7).
+		spec.StdoutSink = &activityWriter{dir: wd, report: func(what string) {
+			if req.Activity != nil {
+				req.Activity(what)
+			}
+			if req.Stream != nil {
+				_, _ = req.Stream.Write([]byte("→ " + what + "\n"))
+			}
+		}}
+	}
 	if req.Stream != nil {
-		spec.StdoutSink = req.Stream
 		spec.StderrSink = req.Stream
 	}
 
@@ -287,12 +410,22 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 	output := res.Stdout
 	if rep.seen && rep.response != "" {
 		output = rep.response
+		if req.Stream != nil {
+			_, _ = req.Stream.Write([]byte(strings.TrimRight(rep.response, "\n") + "\n"))
+		}
+	}
+	call := rep.call
+	if call == nil && req.Model != "" && rep.seen {
+		// agy's init names the model; without it the configured one answered.
+		call = &domain.CallReport{Models: []domain.ModelUse{{Model: req.Model}}}
 	}
 	result := provider.Result{
 		Output:   output,
 		Stderr:   res.Stderr,
 		ExitCode: res.ExitCode,
 		Duration: res.Duration,
+		Usage:    rep.usage,
+		Call:     call,
 	}
 	fail := func(kind apperr.FailureKind, detail string, err error) error {
 		return &apperr.ProviderError{
@@ -323,10 +456,12 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		return result, fail(kind, "", runErr)
 	}
 	if res.ExitCode != 0 {
-		return result, fail(apperr.FailureExit, rep.errorText, nil)
+		kind, detail := classify(res.Stderr, rep, rep.errorText)
+		return result, fail(kind, detail, nil)
 	}
-	if detail := rep.failure(); detail != "" {
-		return result, fail(apperr.FailureExit, detail, nil)
+	if reason := rep.failure(); reason != "" {
+		kind, detail := classify(res.Stderr, rep, reason)
+		return result, fail(kind, detail, nil)
 	}
 	return result, nil
 }

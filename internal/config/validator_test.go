@@ -479,6 +479,11 @@ func TestValidate_Verify(t *testing.T) {
 	if err := Validate(ok); err != nil {
 		t.Fatalf("verify on a sandboxed implement: %v", err)
 	}
+	// agy gets the verify server as its agent's mcpServers (specs/antigravity/SPEC.md §1.5).
+	ok.Actions.Implement.Provider = "antigravity"
+	if err := Validate(ok); err != nil {
+		t.Fatalf("verify on antigravity: %v", err)
+	}
 
 	three, zero, fiftyOne := 3, 0, 51
 	cases := []struct {
@@ -488,7 +493,7 @@ func TestValidate_Verify(t *testing.T) {
 	}{
 		{"no sandbox", func(c *Config) { c.Test.Sandbox = SandboxNone }, "actions.implement.verify needs test.sandbox bwrap"},
 		{"no test command", func(c *Config) { c.Test.Command = "" }, "actions.implement.verify needs test.command"},
-		{"not claude", func(c *Config) { c.Actions.Implement.Provider = "antigravity" }, "actions.implement.verify is only supported with provider claude or codex"},
+		{"not a CLI provider", func(c *Config) { c.Actions.Implement.Provider = "openai" }, "actions.implement.verify is only supported with provider claude, codex or antigravity"},
 		{"on review", func(c *Config) { c.Actions.Review.Verify = true }, "actions.review.verify: unknown key"},
 		{"written on investigate", func(c *Config) { c.Actions.Investigate.verifySet = true }, "actions.investigate.verify: unknown key"},
 		{"zero calls", func(c *Config) { c.Limits.Verify.MaxCallsPerStep = &zero }, "limits.verify.max_calls_per_step must be between 1 and 50, got 0"},
