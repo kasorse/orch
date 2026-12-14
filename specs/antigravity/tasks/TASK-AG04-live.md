@@ -52,3 +52,10 @@ Run `ceee7488-6a95-400a-8b59-196196bcd1d7` in orch: completed, 0 fix iterations,
 Branch `story/antigravity/AG04` on `story/antigravity/AG03` @ faf1e52, commit c03b012.
 Cost $3.34. Implementation summary: Add the live security suite for agy.
 Conflicts with spec/antigravity: none.
+
+Live suite (`go test -tags security ./test/security/ -run Antigravity`, agy 1.5.30,
+`gemini-4-neon-low`), run by the operator on 2026-12-14: passed after two fixes. The adapter read
+the stream's events flat while agy nests each under its own name (`{"event":"result","result":
+{...}}`), so every call failed: `decodeEvent` reads both, the fake agy now writes the nested
+shape, and SPEC F2 says so. The planted `.agents/hooks.json` was in claude's shape, which agy
+ignores, so the hook checks proved nothing (the positive control caught it): it is now agy's.

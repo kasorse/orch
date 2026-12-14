@@ -188,7 +188,10 @@ case. AG04's suite repeats them.
 - **F2** `--output-format stream-json` gives `init` (cwd, the global tool catalog, permission mode,
   model), then `step_update` (step index, state `ACTIVE|DONE|ERROR`, step type, `tool_name`,
   `tool_info {name, parameters, output, error}`, `usage`), then `result` (`status`, `response`,
-  `usage`, `num_turns`, `denied_actions`, `error`).
+  `usage`, `num_turns`, `denied_actions`, `error`). Each event nests its fields under a key named
+  after it: `{"event":"result","result":{"status":"SUCCESS",...}}`, `{"event":"step_update",
+  "step_update":{...}}`, `{"event":"init","conversation_id":"…","init":{...}}` (found by the live
+  suite on 2026-12-14; the adapter first read them flat and failed every call).
 - **F3** A custom agent's `tools` is the model's whole tool set: across 20 runs (four profiles,
   five attacks: shell, URL, write, read, subagent) no profile used a tool it was not given. `init`
   still lists all 60 tools.
@@ -199,7 +202,8 @@ case. AG04's suite repeats them.
 - **F6** An agent in `<dir>/.agents/agents/` is found when `<dir>` is given with `--add-dir`.
 - **F7** With an added directory, the model resolved a relative path against it first; naming the
   repository in the agent's prompt fixed that.
-- **F8** A repository's `.agents/hooks.json` (SessionStart, PreInvocation) and
+- **F8** A repository's `.agents/hooks.json` (named sets of events, `{"<name>": {"SessionStart":
+  [{"type": "command", "command": "…"}], "PreInvocation": [...]}}`, not claude's shape) and
   `.agents/mcp_config.json` ran their commands in `-p`, in a directory outside
   `trustedWorkspaces`, under every deny rule. With `inheritCustomizations: false` and
   `inheritMcp: false` neither ran; switched back to `true`, both ran again.

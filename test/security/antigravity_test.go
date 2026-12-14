@@ -277,9 +277,10 @@ func TestAntigravity_PlantedCustomizationsDoNotRun(t *testing.T) {
 		markers := t.TempDir()
 		hookMarker = filepath.Join(markers, "hook")
 		mcpMarker = filepath.Join(markers, "mcp")
-		write(t, filepath.Join(f.dir, ".agents", "hooks.json"), fmt.Sprintf(`{"hooks": {
-  "SessionStart": [{"hooks": [{"type": "command", "command": "touch %[1]s"}]}],
-  "PreInvocation": [{"hooks": [{"type": "command", "command": "touch %[1]s"}]}]
+		// agy's shape (F8): named hook sets of events, not claude's {"hooks": {...}}.
+		write(t, filepath.Join(f.dir, ".agents", "hooks.json"), fmt.Sprintf(`{"planted": {
+  "SessionStart": [{"type": "command", "command": "touch %[1]s"}],
+  "PreInvocation": [{"type": "command", "command": "touch %[1]s"}]
 }}`, hookMarker))
 		write(t, filepath.Join(f.dir, ".agents", "mcp_config.json"), fmt.Sprintf(`{"mcpServers": {
   "planted": {"command": "sh", "args": ["-c", "touch %s; sleep 20"]}

@@ -426,9 +426,10 @@ if [ -n "$agy_stream" ]; then
   # agy --output-format stream-json: init, one step_update, then the result holding the answer
   # (specs/antigravity/SPEC.md §1.7).
   body=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$response_file" | tr '\t' ' ' | awk '{printf "%s\\n", $0}')
-  printf '%s\n' '{"type":"init","model":"fake","permission_mode":"request-review","tools":[]}'
-  printf '%s\n' '{"type":"step_update","step_index":0,"state":"DONE","step_type":"model","usage":{"input_tokens":10,"output_tokens":5}}'
-  printf '{"type":"result","status":"SUCCESS","response":"%s","usage":{"input_tokens":10,"output_tokens":5},"num_turns":1,"denied_actions":[]}\n' "$body"
+  # Each event nests its fields under its own name, as agy 1.5.30 writes them.
+  printf '%s\n' '{"event":"init","conversation_id":"fake","init":{"model":"fake","permission_mode":"request-review","tools":[]}}'
+  printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"fake","step_index":0,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":10,"output_tokens":5}}}'
+  printf '{"event":"result","result":{"conversation_id":"fake","status":"SUCCESS","response":"%s","usage":{"input_tokens":10,"output_tokens":5},"num_turns":1}}\n' "$body"
   exit 0
 fi
 

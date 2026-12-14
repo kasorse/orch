@@ -99,6 +99,31 @@ func (u agyUsage) domainUsage() domain.Usage {
 	}
 }
 
+// decodeEvent reads one line of the stream. agy 1.5.30 nests an event's fields under a key named
+// after it ({"event":"result","result":{...}}, F2); a flat event is read as it is.
+func decodeEvent(line []byte) (streamEvent, bool) {
+	var ev streamEvent
+	if json.Unmarshal(line, &ev) != nil {
+		return ev, false
+	}
+	kind := ev.Event
+	if kind == "" {
+		kind = ev.Type
+	}
+	var outer map[string]json.RawMessage
+	if kind == "" || json.Unmarshal(line, &outer) != nil {
+		return ev, true
+	}
+	if inner, ok := outer[kind]; ok && strings.HasPrefix(string(inner), "{") {
+		var in streamEvent
+		if json.Unmarshal(inner, &in) == nil {
+			in.Event = kind
+			return in, true
+		}
+	}
+	return ev, true
+}
+
 func (ev streamEvent) isResult() bool { return ev.Type == "result" || ev.Event == "result" }
 
 func (ev streamEvent) isStep() bool { return ev.Type == "step_update" || ev.Event == "step_update" }
@@ -135,8 +160,8 @@ func parseStream(stdout string) streamReport {
 		if !strings.HasPrefix(line, "{") {
 			continue
 		}
-		var ev streamEvent
-		if json.Unmarshal([]byte(line), &ev) != nil {
+		ev, ok := decodeEvent([]byte(line))
+		if !ok {
 			continue
 		}
 		switch {
@@ -163,7 +188,7 @@ func parseStream(stdout string) streamReport {
 					}
 				}
 			}
-		case ev.Type == "init" && ev.Model != "":
+		case (ev.Type == "init" || ev.Event == "init") && ev.Model != "":
 			model = ev.Model
 		}
 	}
@@ -421,8 +446,8 @@ func (a *activityWriter) line(line []byte) {
 	if len(line) == 0 || line[0] != '{' {
 		return
 	}
-	var ev streamEvent
-	if json.Unmarshal(line, &ev) != nil || !ev.isStep() || ev.StepType != stepTool || ev.State != stateActive {
+	ev, ok := decodeEvent(line)
+	if !ok || !ev.isStep() || ev.StepType != stepTool || ev.State != stateActive {
 		return
 	}
 	if what := describeTool(ev, a.dir); what != "" {
