@@ -8389,6 +8389,7 @@ subagent: false
 inheritCustomizations: false
 inheritMcp: false
 tools: <the authority's tools>
+rules: <read and edit only: the repository's root AGENTS.md, GEMINI.md, CLAUDE.md that exist>
 mcpServers: <only with MCP, §56.5>
 ---
 You work on the repository at <absolute working directory>. Every relative path is relative to it.
@@ -8409,8 +8410,14 @@ catalog regardless, so the adapter never reads it). `inheritCustomizations: fals
 rules) and the operator's `~/.gemini/config/` ones: with them a planted `.agents/hooks.json` and
 `.agents/mcp_config.json` did not run, without them both ran in an untrusted directory whatever
 the deny rules said. This is the boundary `--setting-sources ""` and `--strict-mcp-config` are
-for claude. Every value Go writes in the front matter is a JSON string or array, valid YAML flow
-syntax, so a value cannot break out of its field. An agent file agy cannot parse is dropped and
+for claude. Under it agy reads no instruction file of the repository (and inheriting, never
+`CLAUDE.md`, and an `@CLAUDE.md` line is not expanded), so a `read` or `edit` call names the root
+`AGENTS.md`, `GEMINI.md` and `CLAUDE.md` in `rules` (`repoRules`): each only when it is a regular
+file, never a symlink, and the read deny list does not cover it, since agy reads a rule itself,
+behind no `read_file` rule. `none` (the decision provider, the translator, clarify: they get no
+instruction file, §49) and `web` (research, which has the network) get none. Every value Go writes
+in the front matter is a JSON string or array, valid YAML flow syntax, so a value cannot break out
+of its field. An agent file agy cannot parse is dropped and
 `--agent` fails with `unknown agent` (exit 1); an unknown tool fails with exit 3: both close,
 never a fallback to the default agent. `read` has no search or listing (`grep_search`, `list_dir`
 and `find_by_name` were accepted in the list but not given to the model): investigate and review
@@ -8519,11 +8526,14 @@ refuses such a call too.
   operator's customizations without also loading the repository's.
 * agy reports tokens but no cost: the adapter is not a `provider.CostReporter`, so
   `limits.max_cost_usd` is refused with an antigravity route.
+* agy cuts each rule at 24 KB without a word, and the rules share a 20,000-token budget past which
+  a rule is only listed by path: keep a repository's `CLAUDE.md` under 24 KB for a call on agy.
 
 ## 56.7 The facts and the live suite
 
 Everything above rests on facts checked with live calls against `agy` 1.5.30 on
-`gemini-4-neon-low`, 2026-12-13 (specs/antigravity/SPEC.md §2, F1-F16):
+`gemini-4-neon-low`, 2026-12-13 (specs/antigravity/SPEC.md §2, F1-F16; F17, the rules, on
+2026-12-14):
 
 * The prompt: `-p` takes its text as a value; `--input-format stream-json` reads
   `{"event":"user",...}` lines from stdin, and an event of another name is ignored with exit 0 and

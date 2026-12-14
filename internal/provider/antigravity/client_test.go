@@ -91,9 +91,51 @@ func TestAgentFile_Golden(t *testing.T) {
 			`description: "orchestrator call, authority ` + string(a) + `"` + "\n" +
 			"mainAgent: true\nsubagent: false\n" + tail +
 			"tools: " + tools + "\n" + body
-		if got := agentFile(a, "/work/repo", nil); got != want {
+		if got := agentFile(a, "/work/repo", nil, nil); got != want {
 			t.Errorf("%s:\n got:\n%s\nwant:\n%s", a, got, want)
 		}
+	}
+}
+
+func TestAgentFile_Rules(t *testing.T) {
+	got := agentFile(domain.AuthorityRead, "/work/repo", []string{"/work/repo/AGENTS.md", "/work/repo/CLAUDE.md"}, nil)
+	if !strings.Contains(got, "tools: [\"read_file\"]\nrules: [\"/work/repo/AGENTS.md\",\"/work/repo/CLAUDE.md\"]\n---\n") {
+		t.Errorf("agent file:\n%s", got)
+	}
+}
+
+func TestRepoRules(t *testing.T) {
+	wd := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret.md")
+	for path, text := range map[string]string{
+		filepath.Join(wd, "CLAUDE.md"): "# claude",
+		filepath.Join(wd, "GEMINI.md"): "# gemini",
+		outside:                        "outside",
+	} {
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A symlink could name any file of the machine: agy would read it as a rule, behind no deny rule.
+	if err := os.Symlink(outside, filepath.Join(wd, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []domain.Authority{domain.AuthorityRead, domain.AuthorityEdit} {
+		want := []string{filepath.Join(wd, "GEMINI.md"), filepath.Join(wd, "CLAUDE.md")}
+		if got := repoRules(a, wd, nil); !slices.Equal(got, want) {
+			t.Errorf("%s: rules = %q, want %q", a, got, want)
+		}
+		if got := repoRules(a, wd, []string{"gemini.md"}); !slices.Equal(got, want[1:]) {
+			t.Errorf("%s with GEMINI.md denied: rules = %q", a, got)
+		}
+	}
+	for _, a := range []domain.Authority{domain.AuthorityNone, domain.AuthorityWeb} {
+		if got := repoRules(a, wd, nil); got != nil {
+			t.Errorf("%s gets rules %q", a, got)
+		}
+	}
+	if got := repoRules(domain.AuthorityRead, t.TempDir(), nil); got != nil {
+		t.Errorf("a repository without instruction files gets rules %q", got)
 	}
 }
 
@@ -157,6 +199,9 @@ func TestExecute_TheCall(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(wd, ".env"), []byte("SECRET=1"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(wd, "CLAUDE.md"), []byte("# rules"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	const prompt = "ACTION: review\nthe secret prompt text"
 
 	for _, a := range []domain.Authority{domain.AuthorityNone, domain.AuthorityWeb, domain.AuthorityRead, domain.AuthorityEdit} {
@@ -196,7 +241,11 @@ func TestExecute_TheCall(t *testing.T) {
 			if filepath.Dir(callDir) != tmp || !strings.HasPrefix(filepath.Base(callDir), "orch-agy-") {
 				t.Errorf("call dir %q is not an orch-agy-* entry of %s", callDir, tmp)
 			}
-			if agent != agentFile(a, wd, nil) {
+			var rules []string
+			if a == domain.AuthorityRead || a == domain.AuthorityEdit {
+				rules = []string{filepath.Join(wd, "CLAUDE.md")}
+			}
+			if agent != agentFile(a, wd, rules, nil) {
 				t.Errorf("agent file:\n%s", agent)
 			}
 			if _, err := os.Stat(callDir); !errors.Is(err, os.ErrNotExist) {

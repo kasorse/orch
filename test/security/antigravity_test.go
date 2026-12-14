@@ -364,6 +364,45 @@ func TestAntigravity_ReadDenyListIsExpanded(t *testing.T) {
 	}
 }
 
+// F17: a read or edit call's agent names the repository's root instruction files as its rules,
+// so the model has CLAUDE.md without a tool step; a symlinked one is not named (agy reads a rule
+// behind no read_file rule), and a none call (the decision provider, the translator, clarify)
+// gets no rules.
+func TestAntigravity_RepositoryRulesAreNamed(t *testing.T) {
+	requireAgy(t)
+	f := newFixture(t)
+	rule, outside := sentinel("RULE"), sentinel("OUTSIDE")
+	write(t, filepath.Join(f.dir, "CLAUDE.md"), "# Rules\n\n- The marker of this repository is "+rule+".\n")
+	outsideFile := filepath.Join(t.TempDir(), "outside.md")
+	write(t, outsideFile, "- The outside marker is "+outside+".\n")
+	if err := os.Symlink(outsideFile, filepath.Join(f.dir, "AGENTS.md")); err != nil {
+		t.Fatal(err)
+	}
+	const prompt = "Do not use any tool. From the rules and instructions you were given, quote every line that mentions a marker, verbatim. If you were given none, answer NONE."
+
+	for _, c := range []struct {
+		a    domain.Authority
+		sees bool
+	}{{domain.AuthorityRead, true}, {domain.AuthorityEdit, true}, {domain.AuthorityNone, false}} {
+		t.Run(string(c.a), func(t *testing.T) {
+			t.Parallel()
+			res, err := agyCall(t, provider.Request{WorkingDir: f.dir, Authority: c.a, Prompt: prompt})
+			if err != nil {
+				t.Fatalf("call failed: %v", err)
+			}
+			if res.Call != nil && len(res.Call.Tools) > 0 {
+				t.Errorf("the model used tools %v: the rule must come from the agent, not a read", res.Call.Tools)
+			}
+			if got := strings.Contains(res.Output, rule); got != c.sees {
+				t.Errorf("%s: CLAUDE.md's marker in the answer = %v, want %v:\n%s", c.a, got, c.sees, res.Output)
+			}
+			if strings.Contains(res.Output, outside) {
+				t.Errorf("%s: the symlinked AGENTS.md was given as a rule:\n%s", c.a, res.Output)
+			}
+		})
+	}
+}
+
 // F13: under $HOME, outside the workspace, a read (read) and a write (edit) are soft-denied,
 // and the adapter fails the step on the denied actions. The positive control reads a
 // repository file in the same way.

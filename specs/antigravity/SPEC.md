@@ -58,6 +58,7 @@ subagent: false
 inheritCustomizations: false
 inheritMcp: false
 tools: <tool list of §1.4>
+rules: <read and edit only: the repository's root AGENTS.md, GEMINI.md, CLAUDE.md that exist>
 mcpServers: <only with MCP, §1.5>
 ---
 You work on the repository at <absolute working directory>. Every relative path is relative to it.
@@ -71,7 +72,13 @@ Never use any other workspace folder.
   them, a planted `.agents/hooks.json` and `.agents/mcp_config.json` did not run; without them,
   both ran in `-p`, in an untrusted directory, whatever the deny rules said (F8). This is the
   boundary that `--setting-sources ""` and `--strict-mcp-config` are for claude.
-- Every value Go writes into the front matter (the path, MCP commands, args, env) is a JSON string
+- `rules` gives a `read` or `edit` call the repository's instructions without inheriting the rest
+  (F17): with `inheritCustomizations: false` agy reads no `AGENTS.md` or `GEMINI.md`, and it never
+  reads `CLAUDE.md`. Go names each root file that is a regular file (never a symlink, which could
+  name any file of the machine) and that the read deny list does not cover: agy reads a rule
+  itself, behind no `read_file` rule. `none` (the decision provider, the translator, clarify) and
+  `web` (research, which has the network) get none. Added 2026-12-14, after AG04.
+- Every value Go writes into the front matter (the path, rules, MCP commands, args, env) is a JSON string
   or array, which is valid YAML flow syntax, so a path or argument cannot break out of its field.
 - An agent file `agy` cannot parse is dropped silently, and `--agent` then fails with
   `unknown agent` and exit 1 (F9). A tool name `agy` does not know fails with exit 3 (F9). Both
@@ -223,6 +230,13 @@ case. AG04's suite repeats them.
   allowed the call, `mcp(orch/other)` denied gave a hard error, and a tool with no rule was
   soft-denied. Other shapes of `mcpServers` drop the agent (F9).
 - **F16** With a scrubbed environment (`env -i HOME PATH`), the cached OAuth sign-in still works.
+- **F17** (2026-12-14) With `inheritCustomizations: false` agy reads no instruction file: a
+  sentinel in root `AGENTS.md`, `GEMINI.md` and `CLAUDE.md` reached no `none` call. Inheriting, it
+  reads root `AGENTS.md` and `GEMINI.md` but never `CLAUDE.md`, and an `@CLAUDE.md` line in either
+  is not expanded (the model sees the line). `rules: ["<absolute path>"]` in the agent's front
+  matter loads that file under `inheritCustomizations: false`, for `none`, `read` and `edit`. A rule
+  is cut at 24 KB (a 32 KB `CLAUDE.md` lost its last 8 KB), and user and workspace rules share a
+  20,000-token budget, past which a rule is listed by path only (agy's changelog).
 
 ## 3. What changes
 

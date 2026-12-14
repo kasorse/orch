@@ -41,7 +41,7 @@ func TestAgentFile_GoldenWithVerifyServer(t *testing.T) {
 		"You work on the repository at /work/repo. Every relative path is relative to it.\n" +
 		"Never use any other workspace folder.\n" +
 		"Call an MCP tool named mcp__<server>__<tool> with call_mcp_tool, ServerName <server> and ToolName <tool>.\n"
-	if got := agentFile(domain.AuthorityEdit, "/work/repo", servers); got != want {
+	if got := agentFile(domain.AuthorityEdit, "/work/repo", nil, servers); got != want {
 		t.Errorf("agent file:\n got:\n%s\nwant:\n%s", got, want)
 	}
 	if want := []string{"mcp(orch/run_tests)", "mcp(orch/run_check)", "mcp(orch/replace)"}; !slices.Equal(allow, want) {
