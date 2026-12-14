@@ -54,16 +54,22 @@ func planWithSpecify(t *testing.T, out string, labels ...string) *epicEnv {
 // the children check looks for the issues linked to it.
 func TestChildren_TheChildrenOfAStoryAreLinkedToIt(t *testing.T) {
 	env := newEpicEnv(t, "To Do", "ref:g/pim/product-master")
-	env.jira.issueType = "Story"
+	env.jira.issueType, env.jira.parent, env.jira.sprintField = "Story", "PMC-9", "customfield_10018"
+	env.r.jira = env.jira.client()
 	env.r.cfg.Jira.Create.LinkByType = map[string]string{"story": "migration_parent"}
+	env.r.cfg.Jira.Create.SprintField = "customfield_10018"
 	env.plan()
 
 	if got, want := env.jira.writes(), []string{"issue", "issueLink", "issue", "issueLink", "issue", "issueLink", "issueLink"}; !slices.Equal(got, want) {
 		t.Fatalf("writes = %v, want %v\n%s", got, want, env.out.String())
 	}
+	// Each child goes under the Story's Epic and inherits its priority and active sprint.
 	for i, is := range env.jira.createdIssues() {
-		if is.Fields.Parent.Key != "" {
-			t.Errorf("child %d has the parent %s, want none", i, is.Fields.Parent.Key)
+		if f := is.Fields; f.Parent.Key != "PMC-9" || f.Priority.ID != "4" || f.Sprint != 8 {
+			t.Errorf("child %d: parent %q, priority %q, sprint %d; want PMC-9, 4, 8", i, f.Parent.Key, f.Priority.ID, f.Sprint)
+		}
+		if strings.Contains(is.Fields.Description, "PMC-") {
+			t.Errorf("child %d's description names an issue key:\n%s", i, is.Fields.Description)
 		}
 	}
 	for i, child := range []string{"PMC-2", "PMC-3", "PMC-4"} {
@@ -112,7 +118,7 @@ func TestChildren_ThreeChildrenWithTheirLabelsAndParentAndTheLinkTheRightWayRoun
 		t.Errorf("components of a service without one = %v", issues[1].Fields.Components)
 	}
 	// The story's line first, then the task's own text and nothing after it: no requirements, no plan.
-	want := "Story: PMC-1 — Digital categories migration · Service: sku\\-master (g/pim/sku\\-master)\n" +
+	want := "Story: Digital categories migration · Service: sku\\-master (g/pim/sku\\-master)\n" +
 		"References (read only): [https://gitlab.example/g/pim/product-master]\n----\nh2. Goal"
 	for i, is := range issues {
 		d := is.Fields.Description
@@ -236,7 +242,7 @@ func TestChildren_ATaskThatNeedsAnotherServiceNamesItAndIsNotLinked(t *testing.T
 		t.Errorf("links = %q, want the one of sku-master's chain only", got)
 	}
 	d := env.jira.createdIssues()[1].Fields.Description
-	if !strings.Contains(d, "Needs, not linked: PMC-2 (sku\\-master)") {
+	if !strings.Contains(d, "Needs, not linked: The dictionary (sku\\-master)") {
 		t.Errorf("the editor's description does not name what it needs:\n%s", d)
 	}
 }

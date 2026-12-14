@@ -273,9 +273,13 @@ func newListenerJiraClient(cfg config.Config) *jira.Client {
 	for i, f := range j.Fields {
 		fields[i] = jira.Field{ID: f.ID, Label: f.Label}
 	}
+	sprintField := ""
+	if j.Create != nil {
+		sprintField = j.Create.SprintField
+	}
 	return jira.NewHTTPClient(jira.Options{
 		BaseURL: j.BaseURL, Auth: j.Auth, EmailEnv: j.EmailEnv, TokenEnv: j.TokenEnv,
-		Timeout: j.Timeout, MaxRetries: j.MaxRetries, Fields: fields,
+		Timeout: j.Timeout, MaxRetries: j.MaxRetries, Fields: fields, SprintField: sprintField,
 		UserAgent: "orchestrator/" + Version,
 	}, creds)
 }

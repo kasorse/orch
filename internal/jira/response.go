@@ -110,6 +110,17 @@ func toTicket(raw []byte, requestedKey string, opts Options, now time.Time) (dom
 		return domain.Ticket{}, detail
 	}
 
+	priority, detail := toPriority(resp.Fields["priority"])
+	if detail != "" {
+		return domain.Ticket{}, detail
+	}
+	var sprint int
+	if opts.SprintField != "" {
+		if sprint, detail = toSprint(resp.Fields[opts.SprintField], opts.SprintField); detail != "" {
+			return domain.Ticket{}, detail
+		}
+	}
+
 	var fields []domain.TicketField
 	for _, f := range opts.Fields {
 		value, _, err := optionalString(resp.Fields[f.ID])
@@ -135,12 +146,59 @@ func toTicket(raw []byte, requestedKey string, opts Options, now time.Time) (dom
 		Status:      status,
 		Labels:      labels,
 		Reporter:    reporter,
+		Priority:    priority,
+		Sprint:      sprint,
 	}
 	// A moved issue answers under its new key (SPEC.md F6): keep both.
 	if key != requestedKey {
 		t.RequestedKey = requestedKey
 	}
 	return t, ""
+}
+
+// toPriority reads fields.priority's id; absent or null (priorities turned off) gives "".
+func toPriority(raw json.RawMessage) (string, string) {
+	if isNull(raw) {
+		return "", ""
+	}
+	var p struct {
+		ID *string `json:"id"`
+	}
+	if err := json.Unmarshal(raw, &p); err != nil || p.ID == nil || strings.TrimSpace(*p.ID) == "" {
+		return "", "fields.priority: not an object with an id"
+	}
+	return *p.ID, ""
+}
+
+// toSprint reads the Sprint field: the id of the issue's active sprint, else of a future one, else 0
+// (none, or only closed ones, which a new issue cannot join).
+// shortcut: Jira Cloud's sprint objects only; Data Center's "...Sprint@...[id=..]" strings are refused.
+func toSprint(raw json.RawMessage, field string) (int, string) {
+	if isNull(raw) {
+		return 0, ""
+	}
+	var sprints []struct {
+		ID    *int   `json:"id"`
+		State string `json:"state"`
+	}
+	if err := json.Unmarshal(raw, &sprints); err != nil {
+		return 0, fmt.Sprintf("fields.%s: not a list of sprints; check jira.create.sprint_field", field)
+	}
+	future := 0
+	for i, s := range sprints {
+		if s.ID == nil {
+			return 0, fmt.Sprintf("fields.%s[%d].id: missing", field, i)
+		}
+		switch strings.ToLower(s.State) {
+		case "active":
+			return *s.ID, ""
+		case "future":
+			if future == 0 {
+				future = *s.ID
+			}
+		}
+	}
+	return future, ""
 }
 
 const (

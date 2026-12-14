@@ -57,10 +57,12 @@ type epicJira struct {
 	jqls        []string
 	childStatus string
 	// issueType is the planned ticket's type, Epic unless a test sets it.
-	issueType  string
-	createMode func(n int) string
-	linkMode   func(n int) string
-	timeout    time.Duration
+	issueType string
+	// parent is the planned ticket's parent key, none when empty; sprintField the client's Sprint field.
+	parent, sprintField string
+	createMode          func(n int) string
+	linkMode            func(n int) string
+	timeout             time.Duration
 }
 
 // nameKey is a Jira reference by key or by name.
@@ -69,13 +71,15 @@ type nameKey struct{ Key, Name string }
 // childIssue is the fields of a creation the tests read.
 type childIssue struct {
 	Fields struct {
-		Project     nameKey   `json:"project"`
-		IssueType   nameKey   `json:"issuetype"`
-		Parent      nameKey   `json:"parent"`
-		Summary     string    `json:"summary"`
-		Description string    `json:"description"`
-		Labels      []string  `json:"labels"`
-		Components  []nameKey `json:"components"`
+		Project     nameKey             `json:"project"`
+		IssueType   nameKey             `json:"issuetype"`
+		Parent      nameKey             `json:"parent"`
+		Summary     string              `json:"summary"`
+		Description string              `json:"description"`
+		Labels      []string            `json:"labels"`
+		Components  []nameKey           `json:"components"`
+		Priority    struct{ ID string } `json:"priority"`
+		Sprint      int                 `json:"customfield_10018"`
 	} `json:"fields"`
 }
 
@@ -200,9 +204,14 @@ func (j *epicJira) handle(w http.ResponseWriter, req *http.Request) {
 		fmt.Fprintf(w, `{"key":"PMC-1","fields":{"status":{"name":%q}}}`, j.status)
 	case req.Method == http.MethodGet:
 		labels, _ := json.Marshal(j.labels)
-		fmt.Fprintf(w, `{"id":"10001","self":"https://ignored","key":"PMC-1","fields":{"summary":"Digital categories migration",`+
+		parent := "null"
+		if j.parent != "" {
+			parent = fmt.Sprintf(`{"key":%q,"fields":{"summary":"Stage 3"}}`, j.parent)
+		}
+		fmt.Fprintf(w, `{"id":"10001","self":"https://ignored","key":"PMC-1","fields":{"summary":"Digital categories migration","parent":%s,`+
+			`"priority":{"id":"4","name":"Standard"},"customfield_10018":[{"id":7,"state":"closed"},{"id":8,"state":"active"}],`+
 			`"issuetype":{"name":%q},"status":{"name":%q},"labels":%s,"components":[],"reporter":{"accountId":"rep-1"},`+
-			`"description":"Add a categories dictionary to sku-master and show it in sku-master-fe, as product-master does."}}`, cmp.Or(j.issueType, "Epic"), j.status, labels)
+			`"description":"Add a categories dictionary to sku-master and show it in sku-master-fe, as product-master does."}}`, parent, cmp.Or(j.issueType, "Epic"), j.status, labels)
 	default:
 		w.WriteHeader(http.StatusNotFound)
 	}
@@ -254,7 +263,7 @@ func (j *epicJira) personComments(body string) {
 }
 
 func (j *epicJira) client() *jira.Client {
-	return jira.NewHTTPClient(jira.Options{BaseURL: j.srv.URL, Auth: jira.AuthBasic, Timeout: j.timeout},
+	return jira.NewHTTPClient(jira.Options{BaseURL: j.srv.URL, Auth: jira.AuthBasic, Timeout: j.timeout, SprintField: j.sprintField},
 		jira.NewCredentials(jira.AuthBasic, "bot@example.com", "token"))
 }
 

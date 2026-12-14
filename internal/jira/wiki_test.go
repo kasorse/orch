@@ -119,15 +119,15 @@ func listenerTask() WikiTask {
 		Service:     "sku-master",
 		ServicePath: "g/pim/sku-master",
 		References:  []string{"https://gitlab.example/g/pim/product-master"},
-		Needs:       []WikiNeed{{Key: "PMC-3", Service: "sku-fe"}},
+		Needs:       []WikiNeed{{Summary: "FE: Show PMC-1", Service: "sku-fe"}},
 	}
 }
 
 // The story's lines come first and the task's own text last: nothing follows its Notes.
 func TestWiki_ListenerChild(t *testing.T) {
-	want := `Story: PMC-1 — Big \[thing\] · Service: sku\-master (g/pim/sku\-master)` + "\n" +
+	want := `Story: Big \[thing\] · Service: sku\-master (g/pim/sku\-master)` + "\n" +
 		"References (read only): [https://gitlab.example/g/pim/product-master]\n" +
-		`Needs, not linked: PMC-3 (sku\-fe)` + "\n" +
+		`Needs, not linked: FE: Show PMC\-1 (sku\-fe)` + "\n" +
 		"----\nh2. Goal\n\nDo it.\n\nh2. Notes\n\nMind the cache.\n"
 	if got := Wiki(listenerTask()); got != want {
 		t.Errorf("Wiki =\n%q\nwant\n%q", got, want)
@@ -135,8 +135,8 @@ func TestWiki_ListenerChild(t *testing.T) {
 }
 
 func TestWiki_ListenerChildWithoutReferencesOrNeeds(t *testing.T) {
-	got := Wiki(WikiTask{Body: "## Goal\n\nx", Epic: "PMC-1", Service: "svc"})
-	want := "Story: PMC-1 · Service: svc\n----\nh2. Goal\n\nx\n"
+	got := Wiki(WikiTask{Body: "## Goal\n\nx", Epic: "PMC-1", EpicSummary: "S", Service: "svc"})
+	want := "Story: S · Service: svc\n----\nh2. Goal\n\nx\n"
 	if got != want {
 		t.Errorf("Wiki =\n%q\nwant\n%q", got, want)
 	}

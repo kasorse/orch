@@ -4,8 +4,6 @@ import (
 	"regexp"
 	"strings"
 	"unicode/utf8"
-
-	"github.com/kasorse/orch/internal/domain"
 )
 
 // zeroWidth is a zero-width space. It sits after a literal backslash, so that backslash can
@@ -40,7 +38,9 @@ type WikiTask struct {
 	// description starts with the story's lines and ends with the task's own Notes, instead of the
 	// one-line trailer above, which Repo, SpecPath and DependencyKeys then do not feed.
 
-	// Epic and EpicSummary are the Epic the plan was made for: "Story: <Epic> — <summary>".
+	// Epic and EpicSummary are the Epic the plan was made for: "Story: <summary>". Epic only turns the
+	// listener's form on; no issue key is written, as Jira's automation links every key a description
+	// names ("mentioned by") and the children are already linked to the Epic and to each other.
 	Epic, EpicSummary string
 	// Service and ServicePath are the service the task changes and its project path.
 	Service, ServicePath string
@@ -54,8 +54,8 @@ type WikiTask struct {
 	Contracts []string
 }
 
-// WikiNeed is a task of another service that a task needs: its Jira key and its service.
-type WikiNeed struct{ Key, Service string }
+// WikiNeed is a task of another service that a task needs: its summary and its service.
+type WikiNeed struct{ Summary, Service string }
 
 // Wiki renders the task as Jira wiki markup. The Markdown structure is kept - headings, bullet
 // and numbered lists with their nesting, code blocks, inline code, bold - and every other
@@ -185,24 +185,12 @@ func markdown(src string) []string {
 // safeURLRE is a URL that can stand in a wiki link as it is: no character wiki markup reads.
 var safeURLRE = regexp.MustCompile(`^https?://[A-Za-z0-9._~:/-]+$`)
 
-// plainKey is an issue key as it is, so that Jira links it, or any other text escaped.
-func plainKey(s string) string {
-	if domain.ValidTicketKey(s) {
-		return s
-	}
-	return escape(s)
-}
-
 // listenerWiki is the description of a child the listener creates (specs/listener-story/SPEC.md
 // §8.2): the task's body, then the story and the service, the references, the tasks it needs, and the
 // plan's approach and contracts, cut so that the whole description is at most t.MaxBytes.
 func listenerWiki(t WikiTask, body []string) string {
 	// The story's lines come first, one each, so that nothing follows the task's own Notes.
-	story := "Story: " + plainKey(t.Epic)
-	if strings.TrimSpace(t.EpicSummary) != "" {
-		story += " — " + escape(t.EpicSummary)
-	}
-	story += " · Service: " + escape(t.Service)
+	story := "Story: " + escape(t.EpicSummary) + " · Service: " + escape(t.Service)
 	if t.ServicePath != "" {
 		story += " (" + escape(t.ServicePath) + ")"
 	}
@@ -221,7 +209,7 @@ func listenerWiki(t WikiTask, body []string) string {
 	if len(t.Needs) > 0 {
 		needs := make([]string, len(t.Needs))
 		for i, n := range t.Needs {
-			needs[i] = plainKey(n.Key) + " (" + escape(n.Service) + ")"
+			needs[i] = escape(n.Summary) + " (" + escape(n.Service) + ")"
 		}
 		lines = append(lines, "Needs, not linked: "+strings.Join(needs, ", "))
 	}

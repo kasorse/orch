@@ -155,7 +155,7 @@ func TestFetch_Request(t *testing.T) {
 			if r.Method != http.MethodGet || r.URL.Path != "/jira/rest/api/2/issue/PMC-2789" {
 				t.Errorf("got %s %s", r.Method, r.URL.Path)
 			}
-			if got, want := r.URL.RawQuery, "fields=summary,description,issuetype,parent,components,status,labels,reporter,customfield_10035,customfield_10036"; got != want {
+			if got, want := r.URL.RawQuery, "fields=summary,description,issuetype,parent,components,status,labels,reporter,priority,customfield_10035,customfield_10036"; got != want {
 				t.Errorf("query = %q, want %q", got, want)
 			}
 			if got := r.Header.Get("Authorization"); got != tc.want {

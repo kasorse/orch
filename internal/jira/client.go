@@ -41,7 +41,7 @@ const (
 )
 
 // systemFields are always requested; configured custom fields follow, in config order.
-var systemFields = []string{"summary", "description", "issuetype", "parent", "components", "status", "labels", "reporter"}
+var systemFields = []string{"summary", "description", "issuetype", "parent", "components", "status", "labels", "reporter", "priority"}
 
 // Credentials authenticate the request. It prints as [REDACTED], and the values sit
 // behind a pointer: fmt cannot call String on an unexported field (Client.creds), and a
@@ -120,7 +120,9 @@ type Options struct {
 	// MaxRetries is how many times a transient failure is retried (0 = no retry).
 	MaxRetries int
 	Fields     []Field
-	UserAgent  string
+	// SprintField is the Sprint custom field (jira.create.sprint_field), read into Ticket.Sprint; "" reads none.
+	SprintField string
+	UserAgent   string
 }
 
 // Client fetches issues from one Jira instance and creates the child issues of a story.
@@ -196,6 +198,9 @@ func (c *Client) requestURL(key string) string {
 	fields := append([]string(nil), systemFields...)
 	for _, f := range c.opts.Fields {
 		fields = append(fields, f.ID)
+	}
+	if c.opts.SprintField != "" {
+		fields = append(fields, c.opts.SprintField)
 	}
 	return c.opts.BaseURL + issuePath + url.PathEscape(key) + "?fields=" + strings.Join(fields, ",")
 }

@@ -81,6 +81,9 @@ type JiraCreateConfig struct {
 	// linked to it with, instead of link: a Story cannot be a Task's parent in Jira. The child is the
 	// link's outward issue, e.g. migration_parent: "<child> is a child of <story>".
 	LinkByType map[string]string `yaml:"link_by_type"`
+	// SprintField is the Sprint custom field: a child joins its planned ticket's active (else future)
+	// sprint. Empty: the children get no sprint.
+	SprintField string `yaml:"sprint_field"`
 }
 
 // ChildLinkType is the issue link type the children of a ticket of type issueType are linked with,
@@ -335,6 +338,9 @@ func jiraCreateProblems(c JiraCreateConfig) []string {
 		if strings.TrimSpace(t) == "" || strings.TrimSpace(link) == "" || strings.ContainsAny(link, "\r\n") {
 			problems = append(problems, fmt.Sprintf("jira.create.link_by_type.%s must name an issue link type on one line", t))
 		}
+	}
+	if c.SprintField != "" && !jiraFieldIDPattern.MatchString(c.SprintField) {
+		problems = append(problems, fmt.Sprintf("jira.create.sprint_field %q must be a custom field id (customfield_<N>)", c.SprintField))
 	}
 	for name, comp := range c.Components {
 		if strings.TrimSpace(comp) == "" {
