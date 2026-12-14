@@ -28,7 +28,7 @@ orchestrator run "add a --dry-run flag to the export command"
 
 `init` finds the stack at the root (Go, Node, Python, Rust, Maven), writes its test command,
 checks and sandbox caches, and prints what to check. `doctor` reports every problem at once;
-`doctor --network` also signs in to Jira and GitLab. Add `.orchestrator/` to your `.gitignore`.
+`doctor --network` also signs in to Jira and GitLab (and Slack, with `listener.slack`). Add `.orchestrator/` to your `.gitignore`.
 
 `run` prints the decided workflow, asks you to approve it and to pick a mode (`manual` confirms
 every step, `auto` asks nothing; `--mode` picks it up front). A task that changes code runs in a git worktree of its own, so your working tree is never
@@ -54,7 +54,10 @@ and every process's output in `logs/`. A failed or stopped run continues with
 - [Delivery](docs/delivery.md): the commit, the branch and the merge request.
 - [Jira](docs/jira.md): a ticket as the task, stories across services, the Jira listener (with
   its pipeline and review loops, and a ticket's end-to-end tests written first in their own
-  repository and checked against the deployed change).
+  repository and checked against the deployed change) and Slack as its second source of tasks
+  (mention the bot and the message runs in the listener's slots; its thread gets the progress, the
+  plan to approve with `mode: approve`, the questions of an unclear task, answered in the thread or
+  with Run anyway, and the merge request).
 - [CI and exit codes](docs/ci.md), [the API transport](docs/api-transport.md),
   [developing the orchestrator](docs/testing.md).
 

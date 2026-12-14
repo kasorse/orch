@@ -94,6 +94,7 @@ func ValidateDependencies(cfg Config, checker DependencyChecker, opts Dependency
 	}
 	if opts.Listener {
 		problems = append(problems, listenerCredentialProblems(cfg.GitLab, opts.getenv)...)
+		problems = append(problems, slackCredentialProblems(cfg.Listener, opts.getenv)...)
 		if _, err := checker.LookPath("git"); err != nil {
 			problems = append(problems, "the listener runs git, but executable \"git\" was not found in PATH")
 		}

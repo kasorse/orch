@@ -1,0 +1,9 @@
+*Plan* of run `3b3001ed-2068-4e11-b487-665ab316098e`:
+Workflow: investigate → implement → test → review.
+Complexity: medium.
+Stages:
+• research: 0.12 (threshold 0.50), off
+• development: 0.91 (threshold 0.50), on
+• testing: 1.00, on
+Decision cost $0.01.
+Press Run to start it or Cancel to drop it, until 2026-12-10 10:00 UTC.

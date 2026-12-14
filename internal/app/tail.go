@@ -163,6 +163,11 @@ type tailOptions struct {
 	onEdit   func(domain.Decision) error
 	// defaultMode is what an empty answer to the mode prompt picks; empty has no default.
 	defaultMode domain.RunMode
+	// approved is the approval given in advance by runTask's in-process caller, the listener
+	// (specs/slack-listener/SPEC.md §6): with mode set, review asks nothing on stdin and the run
+	// goes on in that mode - for plan, it stops after the decision, resumable. No flag and no config
+	// key sets it; only runTask does, for a listener task.
+	approved bool
 	// dirty is whether a run without executions starts on uncommitted changes, which
 	// makes its restore point a snapshot commit.
 	dirty bool
@@ -215,6 +220,9 @@ func executeWorkflow(ctx context.Context, s *session, opts tailOptions) error {
 		}
 		mode = resolvedMode
 		if mode == domain.ModePlan {
+			// A planned run stops here, pending with its decision and workflow, and a resume runs it
+			// from the first step (MVP.md §37.3): the listener's plan approved in advance
+			// (opts.approved) is resumed so once Run is pressed in Slack.
 			// A plan-mode resume changes nothing: the run stays resumable as it was.
 			if opts.resume == nil {
 				run.Mode = mode

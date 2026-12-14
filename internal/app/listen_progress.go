@@ -57,12 +57,15 @@ func stepProgress(run *domain.Run, action domain.ActionType) listener.Progress {
 	return p
 }
 
-// progressWriter keeps the progress comment of one ticket while its run goes.
+// progressWriter keeps the progress comment of one ticket, or the progress message of one Slack task
+// (specs/slack-listener/SPEC.md §5.2), while its run goes. What it writes to is its sink: the same
+// writer, the same newest-value-only loop, for both.
 type progressWriter struct {
-	r       *listenRunner
-	key     string
-	service string
-	attempt int
+	// text is a value as the sink shows it; put writes the text and reports whether the sink took
+	// it; off reports that nothing more may be written to the sink (its credential was refused).
+	text func(listener.Progress) string
+	put  func(text string) bool
+	off  func() bool
 
 	// mu guards latest, the newest value the run reported and the writer has not taken yet.
 	mu     sync.Mutex
@@ -70,8 +73,18 @@ type progressWriter struct {
 	wake   chan struct{}
 	quit   chan struct{}
 	done   chan struct{}
-	// sent is the text Jira holds, as far as the writer knows; only its goroutine reads it.
+	// sent is the text the sink holds, as far as the writer knows; only its goroutine reads it.
 	sent string
+}
+
+// newProgressWriter starts a writer whose sink is text, put and off.
+func newProgressWriter(text func(listener.Progress) string, put func(string) bool, off func() bool) *progressWriter {
+	w := &progressWriter{
+		text: text, put: put, off: off,
+		wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{}),
+	}
+	go w.loop()
+	return w
 }
 
 // startProgress starts the writer of key's progress comment, nil without listener.progress or when
@@ -85,12 +98,15 @@ func (r *listenRunner) startProgress(key string) *progressWriter {
 		r.logf("%s: its progress comment may have been posted without an answer; this cycle has none", key)
 		return nil
 	}
-	w := &progressWriter{
-		r: r, key: key, service: e.Service, attempt: e.Attempts + 1,
-		wake: make(chan struct{}, 1), quit: make(chan struct{}), done: make(chan struct{}),
-	}
-	go w.loop()
-	return w
+	service, attempt := e.Service, e.Attempts+1
+	return newProgressWriter(
+		func(p listener.Progress) string {
+			p.Service, p.Attempt, p.MaxAttempts, p.At = service, attempt, r.lc.MaxAttempts, r.now()
+			return listener.ProgressBody(jira.Escape, p, !r.lc.Unsigned)
+		},
+		func(text string) bool { return r.putProgress(r.ctx, key, text) },
+		r.jiraAuth.Load,
+	)
 }
 
 // report is the run's progress function: it stores p and wakes the writer, never waiting on it.
@@ -141,18 +157,16 @@ func (w *progressWriter) take() *listener.Progress {
 	return p
 }
 
-// send writes p's text, unless Jira already holds it.
+// send writes p's text, unless the sink already holds it.
 func (w *progressWriter) send(p listener.Progress) {
-	r := w.r
-	if r.jiraAuth.Load() {
+	if w.off() {
 		return
 	}
-	p.Service, p.Attempt, p.MaxAttempts, p.At = w.service, w.attempt, r.lc.MaxAttempts, r.now()
-	text := listener.ProgressBody(jira.Escape, p, !r.lc.Unsigned)
+	text := w.text(p)
 	if text == w.sent {
 		return
 	}
-	if r.putProgress(r.ctx, w.key, text) {
+	if w.put(text) {
 		w.sent = text
 	}
 }
@@ -214,4 +228,85 @@ func (r *listenRunner) endProgress(key, runID string, result listener.Result) {
 		return
 	}
 	r.putProgress(r.bg, key, listener.ProgressEnded(jira.Escape, runID, result, !r.lc.Unsigned))
+}
+
+// slackAttempts is the attempt count a Slack task's progress names as its most: the message and its
+// answers in the thread (specs/slack-listener/SPEC.md §7.1). A task the infrastructure sent back to
+// the queue may go past it, and then shows its own count.
+const slackAttempts = 1 + listener.MaxSlackRounds
+
+// startSlackProgress starts the writer of the Slack task key's progress message (specs/slack-listener/
+// SPEC.md §5.2): the same writer as a ticket's, with Slack as its sink, so a step never waits on
+// Slack either. It is nil without a client, or when the task has an intent without a ts: that message
+// may exist, so the task has none.
+func (r *listenRunner) startSlackProgress(key string) *progressWriter {
+	e, ok := r.slackEntry(key)
+	if !ok || r.slack == nil {
+		return nil
+	}
+	if e.Progress.Intent {
+		r.logf("%s: its progress message may have been posted without an answer; the task has none", slackRunKey(key))
+		return nil
+	}
+	service, attempt := e.Service, max(e.Attempts, 1)
+	return newProgressWriter(
+		func(p listener.Progress) string {
+			p.Service, p.Attempt, p.MaxAttempts, p.At = service, attempt, max(attempt, slackAttempts), r.now()
+			return listener.SlackProgressBody(p)
+		},
+		func(text string) bool { return r.putSlackProgress(r.ctx, key, text) },
+		r.slackAuth.Load,
+	)
+}
+
+// putSlackProgress writes text as the Slack task key's progress message and reports whether Slack
+// took it: an edit of the message the entry records, or, when it has none, a post in the task's
+// thread, with the intent saved before the post and the ts after the answer. A post that may have
+// reached Slack is never made again; a failure is a log line, and the run goes on.
+func (r *listenRunner) putSlackProgress(ctx context.Context, key, text string) bool {
+	e, ok := r.slackEntry(key)
+	switch {
+	case !ok || r.slack == nil || r.slackAuth.Load():
+		return false
+	case e.Progress.TS != "":
+		if err := r.slack.Update(ctx, e.Channel, e.Progress.TS, text); err != nil {
+			r.slackProblem(ctx, key, "cannot edit its progress message", err)
+			return false
+		}
+		return true
+	case e.Progress.Intent:
+		return false
+	}
+	if err := r.updateSlack(key, func(e *listener.SlackEntry) { e.Progress = listener.SlackWrite{Intent: true} }); err != nil {
+		r.logf("%s: no progress message: %v", slackRunKey(key), err)
+		return false
+	}
+	// Not cut off by a stop: a ts Slack gave is recorded, so the message is edited and never doubled.
+	ts, err := r.slack.Post(r.bg, e.Channel, e.TS, text)
+	if err != nil {
+		r.slackProblem(r.bg, key, "cannot post its progress message", err)
+		if slackNotSent(err) {
+			if err := r.updateSlack(key, func(e *listener.SlackEntry) { e.Progress = listener.SlackWrite{} }); err != nil {
+				r.logf("%s: %v", slackRunKey(key), err)
+			}
+		}
+		return false
+	}
+	if err := r.updateSlack(key, func(e *listener.SlackEntry) { e.Progress = listener.SlackWrite{TS: ts} }); err != nil {
+		r.logf("%s: cannot record its progress message %s: %v", slackRunKey(key), ts, err)
+		return false
+	}
+	return true
+}
+
+// endSlackProgress edits the Slack task's progress message, if it has one, to the line that says the
+// run runID ended with result; the outcome message follows it (SPEC §5.2).
+func (r *listenRunner) endSlackProgress(key, runID string, result listener.Result) {
+	if runID == "" {
+		return
+	}
+	if e, ok := r.slackEntry(key); !ok || e.Progress.TS == "" {
+		return
+	}
+	r.putSlackProgress(r.bg, key, listener.SlackProgressEnded(runID, result))
 }

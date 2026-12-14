@@ -73,6 +73,9 @@ func taskSourceLine(src *domain.TaskSource) string {
 	if src.Kind == domain.TaskSourceStory {
 		return storySourceLine(src)
 	}
+	if src.Kind == domain.TaskSourceSlack && src.Slack != nil {
+		return "Task from " + src.Slack.String() + " (the task persisted at the start)"
+	}
 	return fmt.Sprintf("Task from %s, fetched %s (not re-fetched)", src.Key, src.FetchedAt.Local().Format("2006-01-02 15:04"))
 }
 

@@ -63,12 +63,12 @@ func parseStageFlags(values []string) ([]domain.Stage, error) {
 // decision and the stages stay the operator's.
 func decideManual(ctx, userCtx context.Context, cfg config.Config, registry *provider.Registry, store *persistence.Store,
 	repo *repository.Repository, cwd string, run *domain.Run, stages []domain.Stage, task string, reporter *logging.ConsoleReporter,
-	prompter interaction.Prompter, interactive bool, stream, stderr io.Writer) (decisionOutcome, error) {
+	prompter interaction.Prompter, interactive bool, override string, stream, stderr io.Writer) (decisionOutcome, error) {
 	dec, err := domain.ManualDecision(stages)
 	if err != nil {
 		return decisionOutcome{}, &apperr.ConfigError{Msg: err.Error()}
 	}
-	clarity, err := askClarity(ctx, userCtx, cfg, registry, store, repo, cwd, run, task, reporter, prompter, interactive, stream, stderr)
+	clarity, err := askClarity(ctx, userCtx, cfg, registry, store, repo, cwd, run, task, reporter, prompter, interactive, override, stream, stderr)
 	trace := func(wf domain.Workflow) domain.DecisionTrace {
 		t := domain.ManualTrace(task, dec, wf)
 		t.Clarity = clarity.trace
@@ -109,11 +109,12 @@ type manualClarity struct {
 // warning, not a failed run: the trace then has no clarity. Below the threshold the clarify loop
 // runs, and its failures are those of a decided run: a failed clarify call fails the run, a task
 // that stays unclear stops it (*classification.NeedsInputError); a failed re-check is a warning,
-// and no clarification is recorded. The calls' usage is returned whenever it was reported, a
+// and no clarification is recorded. With override (a listener task's clarify_override) a task that
+// stays unclear goes on, overridden. The calls' usage is returned whenever it was reported, a
 // failed call's included.
 func askClarity(ctx, userCtx context.Context, cfg config.Config, registry *provider.Registry, store *persistence.Store,
 	repo *repository.Repository, cwd string, run *domain.Run, task string, reporter *logging.ConsoleReporter,
-	prompter interaction.Prompter, interactive bool, stream, stderr io.Writer) (manualClarity, error) {
+	prompter interaction.Prompter, interactive bool, override string, stream, stderr io.Writer) (manualClarity, error) {
 	var out manualClarity
 	decisions, err := newDecisionProvider(cfg, registry, store, run.ID, reporter, "Checking the task", stream, stderr)
 	if err != nil {
@@ -146,7 +147,7 @@ func askClarity(ctx, userCtx context.Context, cfg config.Config, registry *provi
 		return out, nil
 	}
 
-	loop := newClarifyLoop(cfg, registry, store, repo, cwd, decisions, reporter, prompter, interactive, stream)
+	loop := newClarifyLoop(cfg, registry, store, repo, cwd, decisions, reporter, prompter, interactive, override, stream)
 	res, err := loop.Run(ctx, classification.ClarifyInput{RunID: run.ID, Request: task, CheckText: task, First: d.PClear, UserCtx: userCtx})
 	out.usage.Clarify = res.Usage.Clarify
 	out.usage.ClarityRecheck = append(out.usage.ClarityRecheck, res.Usage.ClarityRecheck...)
@@ -154,7 +155,7 @@ func askClarity(ctx, userCtx context.Context, cfg config.Config, registry *provi
 	if err != nil {
 		return out, err
 	}
-	updated := policy.Clarity(res.Checks, pol)
+	updated := classification.ClarityTrace(res.Checks, pol, res.Clarification)
 	out.trace = &updated
 	if res.RecheckErr != nil {
 		fmt.Fprintf(stderr, "Warning: the clarity of the task was not checked again after the clarify step: %v\n", res.RecheckErr)
@@ -169,10 +170,11 @@ func askClarity(ctx, userCtx context.Context, cfg config.Config, registry *provi
 
 // decideWithProvider is the decision layer: translation, pre-check, project context and
 // classification (MVP.md §8-§9). storyTask is run --story-task and revise is orchestrator revise:
-// development is then forced on after the policy.
+// development is then forced on after the policy. override is a listener task's clarify_override
+// (newClarifyLoop), "" for every other run.
 func decideWithProvider(ctx, userCtx context.Context, cfg config.Config, registry *provider.Registry, store *persistence.Store,
 	repo *repository.Repository, cwd string, run *domain.Run, text string, reporter *logging.ConsoleReporter,
-	prompter interaction.Prompter, interactive, storyTask, revise bool, stream, stderr io.Writer) (decisionOutcome, error) {
+	prompter interaction.Prompter, interactive, storyTask, revise bool, override string, stream, stderr io.Writer) (decisionOutcome, error) {
 	decisions, err := newDecisionProvider(cfg, registry, store, run.ID, reporter, "Deciding the workflow", stream, stderr)
 	if err != nil {
 		return decisionOutcome{}, err
@@ -198,7 +200,7 @@ func decideWithProvider(ctx, userCtx context.Context, cfg config.Config, registr
 		AskOnFailure: cfg.Decision.OnFailure == config.OnFailureAsk,
 	}
 	if cfg.Clarify.Active() {
-		svc.Clarify = newClarifyLoop(cfg, registry, store, repo, cwd, decisions, reporter, prompter, interactive, stream)
+		svc.Clarify = newClarifyLoop(cfg, registry, store, repo, cwd, decisions, reporter, prompter, interactive, override, stream)
 	} else {
 		svc.ClarifyDisabled = true
 	}

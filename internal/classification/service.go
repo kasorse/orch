@@ -242,7 +242,7 @@ func (s *Service) clarify(ctx context.Context, req Request, res *Result, tr tran
 	if err != nil {
 		return nil, err
 	}
-	clarity := policy.Clarity(out.Checks, s.Policy)
+	clarity := ClarityTrace(out.Checks, s.Policy, out.Clarification)
 	res.Clarity = &clarity
 	if out.RecheckErr != nil {
 		return out.RecheckErr, nil

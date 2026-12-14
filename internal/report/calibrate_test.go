@@ -489,6 +489,32 @@ func TestRenderCalibration_ClarityDistributionAndNeedsInput(t *testing.T) {
 	}
 }
 
+// An overridden run (Run anyway, specs/slack-listener §7.2) counts as unclear, never as clear.
+func TestCalibrate_OverriddenCountsAsUnclear(t *testing.T) {
+	asked := func(id string, status domain.ClarityStatus, checks ...float64) RunEntry {
+		e := calibCase{id: id, key: jev113, threshold: 0.5, p: 0.6}.entry()
+		e.Trace.QuestionsHash = hashA
+		e.Trace.Clarity = &domain.ClarityTrace{Threshold: 0.8, Checks: checks, Status: status}
+		return e
+	}
+	es := []RunEntry{
+		asked("a1", domain.ClarityClear, 0.9),
+		asked("o1", domain.ClarityOverridden, 0.42, 0.5),
+		asked("u1", domain.ClarityUnclear, 0.3, 0.5),
+	}
+	c := Calibrate(es, nil, 4)
+	if len(c.Clarity) != 1 {
+		t.Fatalf("clarity groups = %+v", c.Clarity)
+	}
+	g := c.Clarity[0]
+	if g.Status[domain.ClarityClear] != 1 || g.Status[domain.ClarityUnclear] != 2 || g.Status[domain.ClarityOverridden] != 0 || g.Overridden != 1 {
+		t.Errorf("status = %v, overridden %d; want clear 1, unclear 2 of which 1 overridden", g.Status, g.Overridden)
+	}
+	if out := renderCalibration(es, nil, 4); !strings.Contains(out, "last check: clear 1, unclear 2 (1 overridden)\n") {
+		t.Errorf("report:\n%s", out)
+	}
+}
+
 func TestRenderCalibration_LowerProposal(t *testing.T) {
 	// Testing at 0.50: one of four runs above it paid off, and so did one of three explored
 	// runs at 0.45. Raising is out (a run above paid off), lowering to 0.40 is proposed.

@@ -107,8 +107,10 @@ func newClarifyArtifact(in action.ClarifyPromptInput, res action.ClarifyResult) 
 
 // newClarifyLoop builds the clarify step for a run: the decision provider that re-checks the
 // clarity, and, at a terminal outside --mode auto, the operator who answers and adds to the task.
+// override is the listener task's clarify_override as "slack:<user>" (listenerTask.clarifyOverride),
+// "" for every other run: no flag and no config key sets it.
 func newClarifyLoop(cfg config.Config, registry *provider.Registry, store *persistence.Store, repo *repository.Repository, cwd string,
-	decisions decision.Provider, reporter *logging.ConsoleReporter, prompter interaction.Prompter, interactive bool, stream io.Writer) *classification.ClarifyLoop {
+	decisions decision.Provider, reporter *logging.ConsoleReporter, prompter interaction.Prompter, interactive bool, override string, stream io.Writer) *classification.ClarifyLoop {
 	c := cfg.Clarify
 	loop := &classification.ClarifyLoop{
 		Docs: docsSource{root: cwd, opts: projectctx.DocsOptions{
@@ -122,6 +124,7 @@ func newClarifyLoop(cfg config.Config, registry *provider.Registry, store *persi
 		Policy:      cfg.DecisionPolicy(),
 		Interactive: interactive,
 		MaxRounds:   c.AdditionRounds(),
+		Override:    override,
 	}
 	if interactive {
 		loop.Operator = interaction.NewClarifier(prompter, reporter.PausingWriter())

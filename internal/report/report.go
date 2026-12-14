@@ -201,6 +201,9 @@ func sourceLine(src *domain.TaskSource) string {
 		}
 		return mdText(s)
 	}
+	if src.Kind == domain.TaskSourceSlack && src.Slack != nil {
+		return mdText(src.Slack.String())
+	}
 	if src.URL != "" && linkable(src.URL) {
 		return fmt.Sprintf("[%s](%s)", mdText(src.Key), src.URL)
 	}

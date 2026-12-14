@@ -128,6 +128,16 @@ func FromError(err error) int {
 		return ProviderExecution
 	}
 
+	// Slack refusing a token stops the listener like Jira's: the operator's to fix
+	// (specs/slack-listener/SPEC.md §9). Any other Slack failure is Slack failing.
+	var slackErr *apperr.SlackError
+	if errors.As(err, &slackErr) {
+		if slackErr.Kind == apperr.SlackAuth {
+			return ConfigOrDependency
+		}
+		return ProviderExecution
+	}
+
 	var limitErr *apperr.LimitExceededError
 	if errors.As(err, &limitErr) {
 		return WorkflowOrLimit
