@@ -294,6 +294,9 @@ and review), without it, as the last read-only step, it writes the answer.
   claude: without them a repository's planted `.agents/hooks.json` or `mcp_config.json` runs
   whatever the deny rules say. Never drop them, never write an unquoted value into the agent's
   front matter, and keep the `orch-*` temporary entries and the expanded read deny list denied.
+  The repository's instructions reach a `read` or `edit` call only as the agent's `rules`
+  (`repoRules`: root `AGENTS.md`, `GEMINI.md`, `CLAUDE.md`, a regular file only, never a symlink or a
+  deny-listed one, since agy reads a rule behind no `read_file` rule); `none` and `web` get none.
   The call's own MCP servers (stdio only) are the agent's `mcpServers` and its allowlisted tools
   allow rules (`mcp(<server>/<tool>)`); `mcp(*)` is dropped only for a `read` or `edit` call
   that has such rules, and `none` and `web` never get a server.

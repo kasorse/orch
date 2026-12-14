@@ -122,6 +122,9 @@ updates itself). Consequences:
 - The repository's `.agents/` (hooks, MCP servers, plugins, skills, rules) and your own
   `~/.gemini/config/` customizations are never loaded (`inheritCustomizations: false`,
   `inheritMcp: false`), so `extensions.user_settings` is refused for an antigravity action.
+- A `read` or `edit` call is given the repository's root `AGENTS.md`, `GEMINI.md` and `CLAUDE.md`
+  as the agent's `rules` (agy would read none of them otherwise): only a regular file, never a
+  symlink or a deny-listed one. `none` and `web` calls get none. agy cuts a rule at 24 KB.
 - agy's rules take exact paths, not globs, so the orchestrator walks the working directory
   (without following symlinks, skipping `.git`) and denies every file or directory the secret
   deny list covers, ignored files included. Here the match is case-insensitive. Over 2000 such

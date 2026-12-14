@@ -148,7 +148,8 @@ security:
   to Google Cloud), reports
   no cost (so `limits.max_cost_usd` is refused with an antigravity route) but records tokens
   like the others, and takes no `extensions.user_settings` (agy cannot load your customizations
-  without the repository's). It takes `extensions.mcp` stdio servers (`command`) on
+  without the repository's). Its `investigate`, `implement` and `review` calls get the root
+  `AGENTS.md`, `GEMINI.md` and `CLAUDE.md` as agy rules, each cut at 24 KB by agy. It takes `extensions.mcp` stdio servers (`command`) on
   `investigate`, `implement` and `review`, and `actions.implement.verify`; a `url` server, or a
   server offered to `research`, on an antigravity action is refused. A signed-out call fails as
   `auth`, a quota refusal as `rate_limit`.

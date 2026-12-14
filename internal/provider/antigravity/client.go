@@ -2,7 +2,8 @@
 // interface (specs/antigravity/SPEC.md). A call runs as a custom agent the adapter writes into
 // a directory of its own: the agent's tool list is the model's whole tool set, and
 // inheritCustomizations/inheritMcp false keep the repository's and the operator's .agents/
-// (hooks, MCP servers, plugins, skills, rules) out of it (SPEC §1.2); the call's own MCP
+// (hooks, MCP servers, plugins, skills, rules) out of it (SPEC §1.2); a read or edit call names
+// the repository's root AGENTS.md, GEMINI.md and CLAUDE.md as its rules (F17); the call's own MCP
 // servers are the agent's mcpServers (SPEC §1.5). The settings passed with --settings add deny
 // rules behind that list, and allow rules for the MCP tools (SPEC §1.3). The prompt goes on
 // stdin as one stream-json event, never in argv (SPEC §1).
@@ -23,6 +24,7 @@ import (
 	"github.com/kasorse/orch/internal/apperr"
 	"github.com/kasorse/orch/internal/domain"
 	"github.com/kasorse/orch/internal/execution"
+	"github.com/kasorse/orch/internal/projectctx"
 	"github.com/kasorse/orch/internal/provider"
 )
 
@@ -72,10 +74,36 @@ func buildArgs(a domain.Authority, model, effort, callDir, settings string) []st
 	)
 }
 
-// agentFile is the agent a call runs as (SPEC §1.2), with the MCP servers of the call, if any
-// (SPEC §1.5). Every value written into the front matter is a JSON string, array or object,
-// valid YAML flow syntax, so no value can break out of its field.
-func agentFile(a domain.Authority, wd string, servers []mcpServer) string {
+// ruleFiles are the repository's root instruction files a read or edit call names in its agent's
+// rules (SPEC §1.2, F17): under inheritCustomizations: false agy reads none of them, and inheriting
+// would bring the repository's hooks and MCP servers along (F8). agy never reads CLAUDE.md itself.
+var ruleFiles = []string{"AGENTS.md", "GEMINI.md", "CLAUDE.md"}
+
+// repoRules is the absolute paths of the rule files a call of authority a names: only read and
+// edit, the calls that work in the repository and have no way out (none is the decision provider,
+// the translator and the clarify step, which get no instruction file; web has the network). A
+// file counts only when it is a regular file at wd's root, never a symlink, and the read deny
+// list does not cover it: agy reads a rule itself, behind no read_file rule.
+func repoRules(a domain.Authority, wd string, denyRead []string) []string {
+	if a != domain.AuthorityRead && a != domain.AuthorityEdit {
+		return nil
+	}
+	denied := projectctx.DenyMatcher(denyRead)
+	var out []string
+	for _, name := range ruleFiles {
+		path := filepath.Join(wd, name)
+		if fi, err := os.Lstat(path); err != nil || !fi.Mode().IsRegular() || denied(name) {
+			continue
+		}
+		out = append(out, path)
+	}
+	return out
+}
+
+// agentFile is the agent a call runs as (SPEC §1.2), with the repository's rule files (repoRules)
+// and the MCP servers of the call, if any (SPEC §1.5). Every value written into the front matter
+// is a JSON string, array or object, valid YAML flow syntax, so no value can break out of its field.
+func agentFile(a domain.Authority, wd string, rules []string, servers []mcpServer) string {
 	tools := agentTools[a]
 	if tools == nil {
 		tools = []string{}
@@ -89,6 +117,9 @@ func agentFile(a domain.Authority, wd string, servers []mcpServer) string {
 	b.WriteString("inheritCustomizations: false\n")
 	b.WriteString("inheritMcp: false\n")
 	fmt.Fprintf(&b, "tools: %s\n", jsonText(tools))
+	if len(rules) > 0 {
+		fmt.Fprintf(&b, "rules: %s\n", jsonText(rules))
+	}
 	if len(servers) > 0 {
 		fmt.Fprintf(&b, "mcpServers: %s\n", jsonText(servers))
 	}
@@ -393,7 +424,7 @@ func (c *Client) Execute(ctx context.Context, req provider.Request) (provider.Re
 		return provider.Result{}, setupErr("the call directory: "+err.Error(), err)
 	}
 	agentPath := filepath.Join(agentDir, agentName(req.Authority)+".md")
-	if err := os.WriteFile(agentPath, []byte(agentFile(req.Authority, wd, servers)), 0o600); err != nil {
+	if err := os.WriteFile(agentPath, []byte(agentFile(req.Authority, wd, repoRules(req.Authority, wd, req.DenyRead), servers)), 0o600); err != nil {
 		return provider.Result{}, setupErr("the agent file: "+err.Error(), err)
 	}
 	// Listed after the call directory exists, so it is one of them.
