@@ -17,7 +17,7 @@ import (
 // the fixture repository is left untouched.
 func TestScenario8_InvalidDecisionResponse(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	invocationsLog := filepath.Join(t.TempDir(), "invocations.log")

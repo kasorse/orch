@@ -1,5 +1,5 @@
 // Package fakeexec provides helpers for the integration test harness described in
-// MVP.md §29: temporary fake "claude"/"codex"/"gemini" executables that stand in for
+// MVP.md §29: temporary fake "claude"/"codex"/"agy" executables that stand in for
 // real AI provider CLIs, plus a real (throwaway) git fixture repository to run the
 // orchestrator against.
 package fakeexec
@@ -29,7 +29,7 @@ func PrependPath(t *testing.T, dir string) {
 }
 
 // ProviderScript is the shared POSIX-sh body used for every fake "claude"/"codex"/
-// "gemini" executable. It is entirely driven by environment variables so one script
+// "agy" executable. It is entirely driven by environment variables so one script
 // can serve all required integration scenarios:
 //
 //   - INVOCATIONS_LOG: if set, the resolved action name is appended to this file on
@@ -73,8 +73,9 @@ func PrependPath(t *testing.T, dir string) {
 //     <dir>/<action>_<N>.txt as well (N = the call's 1-based number for that action, the
 //     one the numbered responses use), so a test can read the prompt of every attempt.
 //   - FAKE_ARGS_DIR: if set, the argv of each call is saved to <dir>/<action>.args, one
-//     argument per line (a prompt in argv, codex/gemini, shows as "<prompt>"; claude's is
-//     on stdin and not in the file; the last call of an action wins), so tests can assert the flags a step ran with.
+//     argument per line (a prompt in argv would show as "<prompt>"; claude, codex and agy take
+//     theirs on stdin, so it is not in the file; the last call of an action wins), so tests can
+//     assert the flags a step ran with.
 //   - FAKE_ENV_DIR: if set, the environment of each call is saved to
 //     <dir>/<action>.env (the output of env), so tests can assert what a provider CLI
 //     inherits.
@@ -127,21 +128,53 @@ func PrependPath(t *testing.T, dir string) {
 //     verify_<N>.stderr and verify_<N>.dir (the server's --dir, to assert it is removed).
 //     The server command is the orchestrator itself, so the integration package answers
 //     "mcp-verify" from its TestMain.
+//   - agy (specs/antigravity/SPEC.md §1): when stdin is one stream-json user event, as the agy
+//     adapter writes it, the script decodes the event's text and takes it as the prompt, and
+//     prints its answer as agy --output-format stream-json does: an init event, one step_update
+//     and a result event whose response is the canned response. The fake agy answers --version
+//     with FAKE_AGY_VERSION (default 1.5.30, inside the adapter's verified range; every other
+//     name answers FAKE_CLI_VERSION), and "login --status" with exit 0, or exit 1 when
+//     FAKE_AGY_SIGNED_IN is 0. With FAKE_ARGS_DIR set, the agent file of the call (the one .md
+//     under <--add-dir>/.agents/agents/, removed when the call returns) is saved to
+//     <dir>/<action>.agent. With FAKE_AGY_MCP_SERVER set, an implement call fails (exit 1)
+//     unless its agent file's mcpServers holds a server of that name and its --settings allow
+//     a tool of it ("mcp(<name>/..."); the fake never starts the server.
 //
-// The action itself is determined by scanning every element of "$@" for the literal
-// "ACTION: <name>" marker line that every real prompt builder emits as the first line
-// of its prompt - necessary because the prompt is not always the last argv entry
-// (e.g. codex/gemini put it second), so only scanning the last argument would miss it.
+// The action itself is determined by scanning the prompt on stdin and every element of "$@"
+// for the literal "ACTION: <name>" marker line that every real prompt builder emits as the
+// first line of its prompt.
 const ProviderScript = `#!/bin/sh
 
 if [ "$1" = "--version" ]; then
-  echo "${FAKE_CLI_VERSION:-2.1.289 (Claude Code)}"
+  case "$0" in
+    agy|*/agy) echo "${FAKE_AGY_VERSION:-1.5.30}" ;;
+    *) echo "${FAKE_CLI_VERSION:-2.1.289 (Claude Code)}" ;;
+  esac
   exit 0
 fi
 
-# The claude adapter sends the prompt on stdin; codex and gemini put it in argv. Read stdin
-# once (a CLI whose prompt is in argv gets none, and /dev/null never blocks it).
+# agy login --status: the doctor's sign-in check.
+if [ "$1" = "login" ] && [ "$2" = "--status" ]; then
+  if [ "${FAKE_AGY_SIGNED_IN:-1}" = 1 ]; then
+    echo "Signed in"
+    exit 0
+  fi
+  echo "Not signed in" >&2
+  exit 1
+fi
+
+# The claude and codex adapters send the prompt on stdin as it is; agy gets it as one
+# stream-json user event. Read stdin once (/dev/null never blocks it).
 prompt=$(cat)
+agy_stream=""
+case "$prompt" in
+  '{"event":"user","message":{"role":"user","content":[{"type":"text","text":"'*)
+    # Decode the event's text: the JSON escapes \" \\ \n \t (the adapter leaves < > & as they are).
+    agy_stream=1
+    prompt=$(printf '%s' "$prompt" | sed -e 's/^{"event":"user","message":{"role":"user","content":\[{"type":"text","text":"//' -e 's/"}\]}}$//' -e 's/\\"/"/g')
+    prompt=$(printf '%b' "$prompt")
+    ;;
+esac
 action=""
 action_arg=""
 for arg in "$prompt" "$@"; do
@@ -200,6 +233,38 @@ if [ -n "${FAKE_ENV_DIR:-}" ]; then
 fi
 if [ -n "${FAKE_CWD_DIR:-}" ]; then
   pwd -P > "$FAKE_CWD_DIR/$action.cwd"
+fi
+# agy: the agent file the call runs as (in the directory given with --add-dir) and its settings.
+if [ -n "$agy_stream" ]; then
+  agy_dir=""
+  agy_settings=""
+  prev=""
+  for arg in "$@"; do
+    case "$prev" in
+      --add-dir) agy_dir="$arg" ;;
+      --settings) agy_settings="$arg" ;;
+    esac
+    prev="$arg"
+  done
+  agy_agent=""
+  if [ -n "$agy_dir" ]; then
+    for f in "$agy_dir"/.agents/agents/*.md; do
+      [ -f "$f" ] && agy_agent="$f"
+    done
+  fi
+  if [ -n "${FAKE_ARGS_DIR:-}" ] && [ -n "$agy_agent" ]; then
+    cp "$agy_agent" "$FAKE_ARGS_DIR/$action.agent"
+  fi
+  if [ -n "${FAKE_AGY_MCP_SERVER:-}" ] && [ "$action" = "implement" ]; then
+    if [ -z "$agy_agent" ] || ! grep -q "^mcpServers: .*\"name\":\"$FAKE_AGY_MCP_SERVER\"" "$agy_agent"; then
+      echo "fakeexec: the agent file has no MCP server $FAKE_AGY_MCP_SERVER" >&2
+      exit 1
+    fi
+    case "$agy_settings" in
+      *"\"mcp($FAKE_AGY_MCP_SERVER/"*) ;;
+      *) echo "fakeexec: the settings allow no tool of MCP server $FAKE_AGY_MCP_SERVER" >&2; exit 1 ;;
+    esac
+  fi
 fi
 current_branch=""
 if [ -n "${FAKE_SLEEP_BRANCH:-}" ] || [ -n "${FAKE_FAIL_BRANCH:-}" ]; then
@@ -355,6 +420,17 @@ fi
 if [ -z "$response_file" ]; then
   echo "fakeexec: no response file configured for action $action" >&2
   exit 1
+fi
+
+if [ -n "$agy_stream" ]; then
+  # agy --output-format stream-json: init, one step_update, then the result holding the answer
+  # (specs/antigravity/SPEC.md §1.7).
+  body=$(sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' "$response_file" | tr '\t' ' ' | awk '{printf "%s\\n", $0}')
+  # Each event nests its fields under its own name, as agy 1.5.30 writes them.
+  printf '%s\n' '{"event":"init","conversation_id":"fake","init":{"model":"fake","permission_mode":"request-review","tools":[]}}'
+  printf '%s\n' '{"event":"step_update","step_update":{"conversation_id":"fake","step_index":0,"state":"DONE","step_type":"agent_response","usage":{"input_tokens":10,"output_tokens":5}}}'
+  printf '{"event":"result","result":{"conversation_id":"fake","status":"SUCCESS","response":"%s","usage":{"input_tokens":10,"output_tokens":5},"num_turns":1}}\n' "$body"
+  exit 0
 fi
 
 stream_source="${FAKE_API_KEY_SOURCE:-}"

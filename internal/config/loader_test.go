@@ -160,7 +160,7 @@ actions:
     model: gpt
     timeout: 20m
   answer:
-    provider: gemini
+    provider: antigravity
     model: pro
 
 execution:

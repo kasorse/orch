@@ -179,17 +179,24 @@ func TestValidate_ReviewModels(t *testing.T) {
 	}
 }
 
-func TestValidate_ByComplexityEffortNeedsClaude(t *testing.T) {
+// An effort in by_complexity is accepted on every CLI provider: claude, codex and antigravity
+// (specs/antigravity/SPEC.md §1.8), with the shared levels.
+func TestValidate_ByComplexityEffort(t *testing.T) {
 	cfg := validConfig()
-	cfg.Actions.Review.Provider = "gemini"
+	cfg.Actions.Review.Provider = "antigravity"
 	cfg.Actions.Review.ByComplexity = map[domain.Complexity]ModelEffort{domain.ComplexitySimple: {Effort: "low"}}
-	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), "actions.review.by_complexity.simple.effort is only supported with provider claude or codex") {
-		t.Errorf("effort on a gemini action must be refused, got %v", err)
+	if err := Validate(cfg); err != nil {
+		t.Errorf("effort on an antigravity action is valid: %v", err)
+	}
+
+	cfg.Actions.Review.ByComplexity = map[domain.Complexity]ModelEffort{domain.ComplexitySimple: {Effort: "turbo"}}
+	if err := Validate(cfg); err == nil || !strings.Contains(err.Error(), `actions.review.by_complexity.simple.effort "turbo" must be one of`) {
+		t.Errorf("an unknown level must be refused, got %v", err)
 	}
 
 	cfg.Actions.Review.ByComplexity = map[domain.Complexity]ModelEffort{domain.ComplexitySimple: {Model: "mini"}}
 	if err := Validate(cfg); err != nil {
-		t.Errorf("a model on a gemini action is valid: %v", err)
+		t.Errorf("a model on an antigravity action is valid: %v", err)
 	}
 }
 

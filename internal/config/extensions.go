@@ -161,8 +161,16 @@ func validateExtensions(e ExtensionsConfig, providers map[string]string, usesAPI
 			}
 		}
 		for _, a := range s.ActionsFor() {
-			if p := providers[a]; p != "" && p != "claude" && p != "codex" {
-				problems = append(problems, fmt.Sprintf("%s: action %s runs on %s; extensions are only supported with provider claude or codex", key, a, p))
+			switch p := providers[a]; {
+			case p == "antigravity" && s.URL != "":
+				// agy is given stdio servers only: a URL server was never checked against it
+				// (specs/antigravity/SPEC.md §1.5).
+				problems = append(problems, fmt.Sprintf("%s: action %s runs on antigravity, which takes only stdio servers (command), not a url (specs/antigravity/SPEC.md §1.5)", key, a))
+			case p == "antigravity" && domain.AuthorityFor(domain.ActionType(a)) == domain.AuthorityWeb:
+				// A web call on agy denies every MCP tool (specs/antigravity/SPEC.md §1.3).
+				problems = append(problems, fmt.Sprintf("%s: action %s runs on antigravity, where a web call gets no MCP server (specs/antigravity/SPEC.md §1.3)", key, a))
+			case p != "" && p != "claude" && p != "codex" && p != "antigravity":
+				problems = append(problems, fmt.Sprintf("%s: action %s runs on %s; extensions are only supported with provider claude, codex or antigravity", key, a, p))
 			}
 		}
 	}
@@ -176,8 +184,16 @@ func validateExtensions(e ExtensionsConfig, providers map[string]string, usesAPI
 	}
 	if e.UserSettings {
 		for _, a := range extensionActions {
-			if p := providers[a]; p == "codex" && e.UserSettingsFor(domain.ActionType(a)) && !usesAPI(p) {
+			if !e.UserSettingsFor(domain.ActionType(a)) {
+				continue
+			}
+			switch p := providers[a]; {
+			case p == "codex" && !usesAPI(p):
 				problems = append(problems, fmt.Sprintf("extensions.user_settings: action %s runs on the codex CLI; user settings are supported only with provider claude or providers.codex.transport: api", a))
+			case p == "antigravity":
+				// agy cannot load the operator's customizations without also loading the
+				// repository's (specs/antigravity/SPEC.md D6, F8).
+				problems = append(problems, fmt.Sprintf("extensions.user_settings: action %s runs on antigravity; agy cannot load your customizations without the repository's (specs/antigravity/SPEC.md D6), so route it to claude or leave it out of user_settings_actions", a))
 			}
 		}
 	}

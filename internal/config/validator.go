@@ -222,8 +222,8 @@ func verifyProblems(cfg Config) []string {
 		if !cfg.Test.Sandboxed() {
 			problems = append(problems, "actions.implement.verify needs test.sandbox bwrap: the model triggers these runs, so they never run unsandboxed")
 		}
-		if p := cfg.Actions.Implement.Provider; p != "" && p != "claude" && p != "codex" {
-			problems = append(problems, fmt.Sprintf("actions.implement.verify is only supported with provider claude or codex, got %s", p))
+		if p := cfg.Actions.Implement.Provider; p != "" && p != "claude" && p != "codex" && p != "antigravity" {
+			problems = append(problems, fmt.Sprintf("actions.implement.verify is only supported with provider claude, codex or antigravity, got %s", p))
 		}
 	}
 	v := cfg.Limits.Verify
@@ -335,8 +335,8 @@ func modelEffortProblems(key, model, effort, prov string) []string {
 		return nil
 	case !slices.Contains(EffortLevels, effort):
 		return []string{fmt.Sprintf("%s.effort %q must be one of: %s", key, effort, strings.Join(EffortLevels, ", "))}
-	case prov != string(provider.Claude) && prov != string(provider.Codex):
-		return []string{fmt.Sprintf("%s.effort is only supported with provider claude or codex, not %q", key, prov)}
+	case !takesEffort(prov):
+		return []string{fmt.Sprintf("%s.effort is only supported with provider claude, codex or antigravity, not %q", key, prov)}
 	}
 	return nil
 }
@@ -469,14 +469,40 @@ func complexityNames() string {
 	return strings.Join(names, ", ")
 }
 
-// EffortLevels are the values accepted by the Claude and Codex CLI adapters.
+// replacedProviders maps a provider id that no longer exists to the one that replaced it
+// (specs/antigravity/SPEC.md D1): a config that still names it is refused with
+// replacedProviderMessage, and this map is the only place the old id remains.
+var replacedProviders = map[string]string{"gemini": "antigravity"}
+
+// replacedProviderMessage is the refusal of a replaced provider id, or "" when id is not one.
+func replacedProviderMessage(id string) string {
+	by, ok := replacedProviders[id]
+	if !ok {
+		return ""
+	}
+	return fmt.Sprintf("provider %q was replaced by %q (specs/antigravity)", id, by)
+}
+
+// EffortLevels are the values accepted by the Claude, Codex and Antigravity CLI adapters
+// (specs/antigravity/SPEC.md §1.8: agy's --effort takes the same levels).
 var EffortLevels = []string{"low", "medium", "high", "xhigh", "max"}
+
+// takesEffort reports whether provider p's adapter passes an effort level to its CLI.
+func takesEffort(p string) bool {
+	switch provider.ID(p) {
+	case provider.Claude, provider.Codex, provider.Antigravity:
+		return true
+	}
+	return false
+}
 
 func validateProviderModel(action string, pm ProviderModel) []string {
 	var problems []string
 
 	if strings.TrimSpace(pm.Provider) == "" {
 		problems = append(problems, fmt.Sprintf("%s.provider is required", action))
+	} else if msg := replacedProviderMessage(pm.Provider); msg != "" {
+		problems = append(problems, fmt.Sprintf("%s.provider: %s", action, msg))
 	} else if !provider.IsSupported(pm.Provider) {
 		problems = append(problems, fmt.Sprintf(
 			"%s.provider %q is not a supported provider (supported: %s)",
@@ -492,8 +518,8 @@ func validateProviderModel(action string, pm ProviderModel) []string {
 		switch {
 		case !slices.Contains(EffortLevels, pm.Effort):
 			problems = append(problems, fmt.Sprintf("%s.effort %q must be one of: %s", action, pm.Effort, strings.Join(EffortLevels, ", ")))
-		case pm.Provider != string(provider.Claude) && pm.Provider != string(provider.Codex):
-			problems = append(problems, fmt.Sprintf("%s.effort is only supported with provider claude or codex, not %q", action, pm.Provider))
+		case !takesEffort(pm.Provider):
+			problems = append(problems, fmt.Sprintf("%s.effort is only supported with provider claude, codex or antigravity, not %q", action, pm.Provider))
 		}
 	}
 

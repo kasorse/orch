@@ -14,7 +14,7 @@ import (
 // hit, and stops before ever invoking review.
 func TestScenario9_MaxFixIterationsReached(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	stateDir := t.TempDir()

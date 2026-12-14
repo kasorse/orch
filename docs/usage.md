@@ -4,7 +4,7 @@
 
 - Go 1.26.1 or later.
 - `git`, on `PATH`, and the target repository must already be a git repo.
-- For each provider referenced in your config (`claude`, `codex`, and/or `gemini`) — by an
+- For each provider referenced in your config (`claude`, `codex`, and/or `antigravity`, whose CLI is `agy`) — by an
   action, the translator, or an LLM decision provider — that provider's CLI must be installed
   and resolvable via `PATH` (`exec.LookPath`). You only need the providers your config
   actually uses.
@@ -16,6 +16,10 @@
 - `claude` within the version range its permission flags were verified on (today
   `>= 2.1.283, < 2.2.0`); outside it the run refuses to start, see
   [Security model](security.md#security-model).
+- For `antigravity`: `agy` between `>= 1.5.30, < 1.6.0`, signed in with `agy login` (Google
+  OAuth; an API key or ADC is never passed to it). `orchestrator doctor` checks the sign-in
+  (`agy login --status`); a run does not, and a call without it fails. agy keeps every
+  conversation under `~/.gemini/antigravity-cli/conversations`.
 - [bubblewrap](https://github.com/containers/bubblewrap) (`bwrap`): the test command runs
   sandboxed by default. Linux only; on macOS, or a host where bwrap cannot sandbox, set
   `test.sandbox: none` (see [Sandboxing the test step](security.md#sandboxing-the-test-step)).

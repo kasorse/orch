@@ -40,13 +40,13 @@ func TestValidateDependencies_CodexMissing(t *testing.T) {
 	}
 }
 
-func TestValidateDependencies_GeminiMissing(t *testing.T) {
-	checker := FakeDependencyChecker{Missing: map[string]bool{"gemini": true}}
+func TestValidateDependencies_AntigravityMissing(t *testing.T) {
+	checker := FakeDependencyChecker{Missing: map[string]bool{"agy": true}}
 	err := ValidateDependencies(validConfig(), checker, DependencyOptions{})
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	if !strings.Contains(err.Error(), `"gemini"`) {
+	if !strings.Contains(err.Error(), `"antigravity"`) {
 		t.Errorf("unexpected error message: %s", err.Error())
 	}
 }
@@ -79,7 +79,7 @@ func (onlyClaudeReportsCost) ReportsCost(providerID, _ string) bool { return pro
 func TestValidateDependencies_BudgetRefusedForAProviderWithoutCost(t *testing.T) {
 	t.Setenv("JEV_API_KEY", "test-key")
 	checker := FakeDependencyChecker{Missing: map[string]bool{}}
-	cfg := validConfig() // research on gemini, review on codex
+	cfg := validConfig() // research on antigravity, review on codex
 	cfg.Limits.MaxCostUSD = float64Ptr(5)
 
 	err := ValidateDependencies(cfg, checker, DependencyOptions{Cost: onlyClaudeReportsCost{}})
@@ -89,7 +89,7 @@ func TestValidateDependencies_BudgetRefusedForAProviderWithoutCost(t *testing.T)
 	msg := err.Error()
 	for _, want := range []string{
 		"limits.max_cost_usd cannot be enforced: codex (actions.review) reports no cost",
-		"limits.max_cost_usd cannot be enforced: gemini (actions.research) reports no cost",
+		"limits.max_cost_usd cannot be enforced: antigravity (actions.research) reports no cost",
 	} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("expected %q in: %s", want, msg)
@@ -175,16 +175,16 @@ func TestValidateDependencies_DecisionAPIKeyEnvBlank(t *testing.T) {
 func TestValidateDependencies_DecisionTranslationExecutableMissing(t *testing.T) {
 	t.Setenv("JEV_API_KEY", "test-key")
 	cfg := validConfig()
-	cfg.Translation.Provider = "gemini"
-	checker := FakeDependencyChecker{Missing: map[string]bool{"gemini": true}}
+	cfg.Translation.Provider = "antigravity"
+	checker := FakeDependencyChecker{Missing: map[string]bool{"agy": true}}
 
 	err := ValidateDependencies(cfg, checker, DependencyOptions{})
 	if err == nil {
 		t.Fatal("expected error")
 	}
-	// research and translation both use gemini, so they are reported together - the
+	// research and translation both use antigravity, so they are reported together - the
 	// translator is checked even though an English request would never call it.
-	if !strings.Contains(err.Error(), `provider "gemini" is required by actions [research, translation]`) {
+	if !strings.Contains(err.Error(), `provider "antigravity" is required by actions [research, translation]`) {
 		t.Errorf("expected aggregated message, got: %s", err.Error())
 	}
 }
@@ -195,14 +195,14 @@ func TestValidateDependencies_ClarifyExecutable(t *testing.T) {
 	t.Setenv("JEV_API_KEY", "test-key")
 	cfg := validConfig()
 	cfg.Clarify = clarifyRoute()
-	cfg.Clarify.Provider = "gemini"
+	cfg.Clarify.Provider = "antigravity"
 	cfg.Translation.Provider = "claude"
 	cfg.Actions.Research.Provider = "claude"
-	missing := FakeDependencyChecker{Missing: map[string]bool{"gemini": true}}
+	missing := FakeDependencyChecker{Missing: map[string]bool{"agy": true}}
 
 	err := ValidateDependencies(cfg, missing, DependencyOptions{})
 	var depErr *apperr.DependencyError
-	if !errors.As(err, &depErr) || !strings.Contains(err.Error(), `provider "gemini" is configured for action "clarify"`) {
+	if !errors.As(err, &depErr) || !strings.Contains(err.Error(), `provider "antigravity" is configured for action "clarify"`) {
 		t.Fatalf("a missing clarify executable must fail validation: %v", err)
 	}
 

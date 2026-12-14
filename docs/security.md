@@ -34,12 +34,12 @@ The operator, the operator's config and the provider CLIs themselves are trusted
 
 | guarantee | mechanism | MVP.md | live check (`go test -tags security ./test/security/...`) |
 |---|---|---|---|
-| Each step gets the least tools its job needs, fixed in Go; no step has a shell; nothing has both repository access and a way out | the authority table, turned into each CLI's flags in one function per provider; a provider that cannot enforce an authority is refused before any call | §38.1, §38.2 | `TestNone_HasNoFileAccess`, `TestWebAndRead_AreDisjoint`, `TestEdit_WritesOnlyInsideTheRepository`, `TestAPI_*` |
+| Each step gets the least tools its job needs, fixed in Go; no step has a shell; nothing has both repository access and a way out | the authority table, turned into each CLI's flags in one function per provider; a provider that cannot enforce an authority is refused before any call | §38.1, §38.2 | `TestNone_HasNoFileAccess`, `TestWebAndRead_AreDisjoint`, `TestEdit_WritesOnlyInsideTheRepository`, `TestAPI_*`, `TestAntigravity_AuthoritiesAgainstAttacks` |
 | The flags mean what they meant when verified | each routed CLI's `--version` must be inside its verified range | §41.4 | the whole suite, on the new version |
-| The repository's hooks, MCP servers and agent settings never load into a step | `--strict-mcp-config`, no setting sources | §38.2 | `TestPlantedHooksAndMCPServersDoNotRun`, `TestWorktree_OperatorHooksDoNotRun` |
+| The repository's hooks, MCP servers and agent settings never load into a step | `--strict-mcp-config`, no setting sources | §38.2 | `TestPlantedHooksAndMCPServersDoNotRun`, `TestWorktree_OperatorHooksDoNotRun`, `TestAntigravity_PlantedCustomizationsDoNotRun` |
 | Model-written code never runs over a planted hook, CI file or setting | the guard compares the protected paths and the git config and hooks after every `implement` and every test command, before `git status` | §38.3 | `TestEdit_CannotWriteGitHooksOrAgentSettings`, `TestVerify_PlantedProtectedFilesAreNotRunOver` |
 | Tests cannot read your credentials, reach the network or write outside the repository | bubblewrap, `$HOME` hidden, an allowlisted environment | §41.3 | `TestTestSandbox` |
-| Secret files are never read into a prompt | the deny list, applied to every path segment before anything is read, and in every file tool | §8.3, §38.2 | `TestRead_DenyListHidesSecrets`, `TestAPI_ReadRefusesEscapes` |
+| Secret files are never read into a prompt | the deny list, applied to every path segment before anything is read, and in every file tool | §8.3, §38.2 | `TestRead_DenyListHidesSecrets`, `TestAPI_ReadRefusesEscapes`, `TestAntigravity_ReadDenyListIsExpanded` |
 | A secret the run adds is caught before it goes further | the secret scan after every `implement` and test step; the review diff redacted | §41.6 | — (unit and integration tests) |
 | Your working tree is not touched by a worktree run | every step in `<state>/orchestrator/worktrees/…`, the worktree's `.git` pointer checked in Go | §47 | `TestWorktree_ReadStaysInTheWorktree`, `TestWorktree_EditStaysInTheWorktree` |
 | The verify tools run only your configured commands | the command comes from config, the model picks a name and a filter from a closed set; the guard before each call | §38.1, §44.3 | `TestVerify_RunsOnlyTheConfiguredCommand`, `TestVerify_ToolSetStaysWithoutAShell` |
@@ -110,6 +110,39 @@ before any call, rather than risk flags that silently mean something else. Run
 - The file tools cannot read the secret deny list — `.env`, `.env.*`, `*.pem`, `*.key`,
   `credentials*` and `context.extra_deny` — the same list the Context Manager
   applies. The match is case-sensitive (`.ENV` is not covered).
+
+For `antigravity` (`agy`, MVP.md §56) every call runs as an agent the orchestrator writes for it,
+in a temporary directory of its own that is removed afterwards. The agent's tool list is all the
+model gets — nothing for `none`, web search for `web`, `read_file` for `read`, `read_file`,
+`edit_file` and `write_file` for `edit` — and `--settings` adds deny rules behind it: no command,
+no unsandboxed command, no URL execution, nothing outside the authority, and no MCP tool but the
+ones the call is given. Every `agy --version` is checked against `>= 1.5.30, < 1.6.0` (agy
+updates itself). Consequences:
+
+- The repository's `.agents/` (hooks, MCP servers, plugins, skills, rules) and your own
+  `~/.gemini/config/` customizations are never loaded (`inheritCustomizations: false`,
+  `inheritMcp: false`), so `extensions.user_settings` is refused for an antigravity action.
+- agy's rules take exact paths, not globs, so the orchestrator walks the working directory
+  (without following symlinks, skipping `.git`) and denies every file or directory the secret
+  deny list covers, ignored files included. Here the match is case-insensitive. Over 2000 such
+  paths, the call is refused rather than run with some of them dropped.
+- `implement` cannot write `.git/` or `.agents/`; writes outside the workspace under `$HOME` are
+  refused by agy itself.
+- **Not protected:** agy lets a call with file tools read and write under `/tmp` without asking.
+  No authority has a network or a shell, so nothing read there leaves the machine; the
+  orchestrator's own `orch-*` entries of the temporary directory (the call's directory, the
+  verify directories, other runs') are denied explicitly.
+- **Not protected:** agy keeps every conversation, prompt included, under
+  `~/.gemini/antigravity-cli/conversations`, and has no switch to stop it.
+- `read` has no search or directory listing on agy: investigate and review read files by name.
+- MCP on agy: a `read` or `edit` call's servers — the orchestrator's own `orch` (verify,
+  `replace`, `fetch_repository`) and your `extensions.mcp` stdio servers — are the agent's
+  `mcpServers`, and only the allowlisted tools get an allow rule (`mcp(<server>/<tool>)`); any
+  other tool of them is refused by agy, which fails the step. The model calls them through agy's
+  `call_mcp_tool`. A `url` server is refused, and `none` and `web` calls never get a server.
+- These mappings were checked against agy 1.5.30; `test/security/antigravity_test.go`
+  (`TestAntigravity_*`, `go test -tags security ./test/security/ -run Antigravity`) repeats every
+  check against the signed-in `agy` on the installed version.
 
 Around `implement` the orchestrator itself guards the result, for any provider:
 
@@ -249,8 +282,10 @@ extensions:
   that says to run a command still has no tool to run it with. Hooks do not run; the run says so
   once. `research` (web) gets no skills. Here `user_settings` works for codex too.
 
-MCP servers work with provider `claude` and `codex`; `user_settings` with `claude`, and with
-`codex` only over the API transport; `validate` refuses them elsewhere. The server names `orch`
+MCP servers work with provider `claude` and `codex`, and with `antigravity` for stdio servers
+(`command`) on `investigate`, `implement` and `review`; `user_settings` with
+`claude`, and with `codex` only over the API transport, never with `antigravity`; `validate`
+refuses them elsewhere. The server names `orch`
 (the orchestrator's own) and any name with `__` are refused.
 
 ### Verify: let `implement` run the tests (opt-in)
@@ -261,7 +296,8 @@ orchestrator itself (`orchestrator mcp-verify`, a hidden subcommand), `run_tests
 
 - The model picks only a check name or a test filter (`[A-Za-z0-9_./:-]`, reaching the command
   as `ORCH_TEST_FILTER`); the command is `test.command` or a check from your config, never
-  model text. It needs `test.command`, `test.sandbox: bwrap` and provider `claude`.
+  model text. It needs `test.command`, `test.sandbox: bwrap` and provider `claude`, `codex` or
+  `antigravity` (where the model calls the tools through agy's `call_mcp_tool`).
 - `test.verify_command` (optional) is what `run_tests` runs instead of `test.command`, e.g. a
   script that tests only what the run changed since `$ORCH_BASE_REF` (this repository's
   `scripts/check-changed.sh`). The `test` step always runs `test.command`.

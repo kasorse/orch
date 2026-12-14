@@ -213,8 +213,8 @@ func cliDisplayName(providerID string) string {
 		return "Claude CLI"
 	case string(provider.Codex):
 		return "Codex CLI"
-	case string(provider.Gemini):
-		return "Gemini CLI"
+	case string(provider.Antigravity):
+		return "Antigravity CLI (agy)"
 	default:
 		return providerID + " CLI"
 	}

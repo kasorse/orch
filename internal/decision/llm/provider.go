@@ -1,5 +1,5 @@
 // Package llm is the LLM decision provider (specs/JEV integration/TASKS.md T22): a
-// provider CLI (claude, codex, gemini) answers the same questions Jev does, over the
+// provider CLI (claude, codex, antigravity) answers the same questions Jev does, over the
 // same state, and returns the same domain types. It is a static config choice
 // (decision.provider), never an automatic fallback from Jev.
 package llm

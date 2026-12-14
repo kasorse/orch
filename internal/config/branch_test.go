@@ -108,14 +108,14 @@ func TestValidate_WorktreeBranch(t *testing.T) {
 // CLI version and credential checks.
 func TestWorktreeBranch_FailFastChain(t *testing.T) {
 	t.Setenv("JEV_API_KEY", "test-key")
-	fromGemini := &BranchInstructionsConfig{ProviderModel: ProviderModel{Provider: "gemini", Model: "flash"}, Timeout: time.Minute}
-	cfg := branchConfig(fromGemini, "")
-	cfg.Actions.Research.Provider = "claude" // gemini now backs the branch-name call alone
+	fromAntigravity := &BranchInstructionsConfig{ProviderModel: ProviderModel{Provider: "antigravity", Model: "flash"}, Timeout: time.Minute}
+	cfg := branchConfig(fromAntigravity, "")
+	cfg.Actions.Research.Provider = "claude" // antigravity now backs the branch-name call alone
 	cfg.Actions.Review.Provider = "claude"
 
-	err := ValidateDependencies(cfg, FakeDependencyChecker{Missing: map[string]bool{"gemini": true}}, DependencyOptions{})
+	err := ValidateDependencies(cfg, FakeDependencyChecker{Missing: map[string]bool{"agy": true}}, DependencyOptions{})
 	var depErr *apperr.DependencyError
-	if !errors.As(err, &depErr) || !strings.Contains(err.Error(), `provider "gemini" is configured for action "worktree.branch.from_instructions"`) {
+	if !errors.As(err, &depErr) || !strings.Contains(err.Error(), `provider "antigravity" is configured for action "worktree.branch.from_instructions"`) {
 		t.Errorf("a missing executable: got %v", err)
 	}
 	if err := ValidateDependencies(cfg, FakeDependencyChecker{}, DependencyOptions{}); err != nil {
@@ -133,8 +133,8 @@ func TestWorktreeBranch_FailFastChain(t *testing.T) {
 	}
 
 	// The CLI version and credential checks walk ProvidersInUse.
-	if !slices.Contains(ProvidersInUse(cfg), "gemini") {
-		t.Errorf("ProvidersInUse() = %v, want gemini for the branch-name call", ProvidersInUse(cfg))
+	if !slices.Contains(ProvidersInUse(cfg), "antigravity") {
+		t.Errorf("ProvidersInUse() = %v, want antigravity for the branch-name call", ProvidersInUse(cfg))
 	}
 
 	// The org file's allowed_models covers the call's model.
@@ -157,15 +157,15 @@ func (c costChecker) ReportsCost(providerID, _ string) bool { return c[providerI
 func TestWorktreeBranch_BudgetNeedsCostReporting(t *testing.T) {
 	t.Setenv("JEV_API_KEY", "test-key")
 	budget := 1.0
-	cfg := branchConfig(&BranchInstructionsConfig{ProviderModel: ProviderModel{Provider: "gemini", Model: "flash"}, Timeout: time.Minute}, "")
+	cfg := branchConfig(&BranchInstructionsConfig{ProviderModel: ProviderModel{Provider: "antigravity", Model: "flash"}, Timeout: time.Minute}, "")
 	cfg.Actions.Research.Provider = "claude"
 	cfg.Limits.MaxCostUSD = &budget
 
 	err := ValidateDependencies(cfg, FakeDependencyChecker{}, DependencyOptions{Cost: costChecker{"claude": true, "codex": true}})
-	if err == nil || !strings.Contains(err.Error(), "limits.max_cost_usd cannot be enforced: gemini (worktree.branch.from_instructions) reports no cost") {
+	if err == nil || !strings.Contains(err.Error(), "limits.max_cost_usd cannot be enforced: antigravity (worktree.branch.from_instructions) reports no cost") {
 		t.Errorf("got %v", err)
 	}
-	if err := ValidateDependencies(cfg, FakeDependencyChecker{}, DependencyOptions{Cost: costChecker{"claude": true, "codex": true, "gemini": true}}); err != nil {
+	if err := ValidateDependencies(cfg, FakeDependencyChecker{}, DependencyOptions{Cost: costChecker{"claude": true, "codex": true, "antigravity": true}}); err != nil {
 		t.Errorf("every call reports its cost: %v", err)
 	}
 }

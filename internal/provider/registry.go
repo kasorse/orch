@@ -7,7 +7,7 @@ import (
 )
 
 // Registry resolves a provider ID to its Client implementation. Constructed once at
-// startup with concrete adapters (see provider/claude, provider/codex, provider/gemini).
+// startup with concrete adapters (see provider/claude, provider/codex, provider/antigravity).
 type Registry struct {
 	clients map[ID]Client
 }

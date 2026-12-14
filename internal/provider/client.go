@@ -1,6 +1,6 @@
 // Package provider defines the common AI-provider abstraction. Workflow and action
 // code depends only on Client/Request/Result - provider-specific CLI syntax is
-// isolated inside the claude/codex/gemini subpackages.
+// isolated inside the claude/codex/antigravity subpackages.
 package provider
 
 import (
@@ -119,20 +119,20 @@ type MCPSupporter interface {
 type ID string
 
 const (
-	Claude ID = "claude"
-	Codex  ID = "codex"
-	Gemini ID = "gemini"
+	Claude      ID = "claude"
+	Codex       ID = "codex"
+	Antigravity ID = "antigravity"
 )
 
 var executables = map[ID]string{
-	Claude: "claude",
-	Codex:  "codex",
-	Gemini: "gemini",
+	Claude:      "claude",
+	Codex:       "codex",
+	Antigravity: "agy",
 }
 
 // SupportedProviders returns the fixed, ordered list of supported provider IDs.
 func SupportedProviders() []ID {
-	return []ID{Claude, Codex, Gemini}
+	return []ID{Claude, Codex, Antigravity}
 }
 
 func IsSupported(id string) bool {

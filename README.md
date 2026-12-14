@@ -2,7 +2,7 @@
 
 A local CLI that takes one engineering task, decides from a model's probabilities which stages it
 needs (research, investigation, implementation, testing, review), and runs them with the AI CLIs
-you have installed (`claude`, `codex`, `gemini`) against your git repository. Go code decides
+you have installed (`claude`, `codex`, `antigravity` as `agy`) against your git repository. Go code decides
 everything; models only reason, and only your test command's exit code says whether tests pass.
 
 ## Install

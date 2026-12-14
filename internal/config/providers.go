@@ -34,8 +34,8 @@ const DefaultClaudeAPIKeyEnv = "ANTHROPIC_API_KEY"
 // The Codex adapter maps it to CODEX_API_KEY for non-interactive codex exec calls.
 const DefaultCodexAPIKeyEnv = "OPENAI_API_KEY"
 
-// ProvidersConfig is the providers section. Gemini has no credential-specific settings yet,
-// so a providers.gemini key is still rejected by strict parsing.
+// ProvidersConfig is the providers section. Antigravity has no credential-specific settings
+// (specs/antigravity/SPEC.md D5), so a providers.antigravity key is rejected by strict parsing.
 type ProvidersConfig struct {
 	Claude ClaudeProviderConfig `yaml:"claude"`
 	Codex  CodexProviderConfig  `yaml:"codex"`

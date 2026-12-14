@@ -13,7 +13,7 @@ import (
 // only the review outcome differs between the two passes through the workflow.
 func TestScenario2_ReviewLoop(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	stateDir := t.TempDir()

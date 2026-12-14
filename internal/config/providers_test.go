@@ -276,7 +276,7 @@ func TestLoad_ProvidersStrictKeys(t *testing.T) {
 		extra string
 		want  string
 	}{
-		"other provider": {"providers:\n  gemini:\n    auth: api\n", "line 28: gemini"},
+		"other provider": {"providers:\n  antigravity:\n    auth: api\n", "line 28: antigravity"},
 		"unknown claude": {"providers:\n  claude:\n    autho: api\n", "line 29: autho"},
 	} {
 		t.Run(name, func(t *testing.T) {

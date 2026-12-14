@@ -16,7 +16,7 @@ import (
 // promptly, not hang until the test itself times out.
 func TestScenario13_DecisionTimeout(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	invocationsLog := filepath.Join(t.TempDir(), "invocations.log")
 

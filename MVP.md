@@ -112,13 +112,16 @@ Supported AI providers:
 ```text
 claude
 codex
-gemini
+antigravity
 ```
 
 All three are accepted by the configuration and have adapters. Claude supports the full
 authority table. Codex supports its read-only and workspace-write `exec` modes; it cannot
-serve the tool-free or web-only routes. Gemini remains refused until its permission flags
-are verified against the real CLI (§38.2).
+serve the tool-free or web-only routes. Antigravity (the `agy` CLI, specs/antigravity)
+supports all four authorities, each run as a custom agent whose tool list and deny rules were
+checked against agy 1.5.30 (§38.2, §56), and takes stdio MCP servers on its read and edit calls
+(§56.5), so implement's verify tools reach it. The id `gemini` of the
+CLI it replaced is refused with `provider "gemini" was replaced by "antigravity" (specs/antigravity)`.
 
 Do not integrate directly with provider HTTP APIs. There are two exceptions, both called
 with `net/http`:
@@ -304,7 +307,7 @@ Example (`orchestrator.example.yaml`):
 version: 2
 
 decision:
-  provider: jev              # jev | claude | codex | gemini
+  provider: jev              # jev | claude | codex | antigravity
   model: jev-1.13.0          # jev: a version, not an alias; CLI provider: its model
   timeout: 5s                # jev: one HTTP request; CLI provider: one call
   complexity:
@@ -367,7 +370,7 @@ actions:
   research:
     provider: claude
     model: sonnet
-    effort: medium           # optional for claude and codex: low|medium|high|xhigh|max (§15)
+    effort: medium           # optional for claude, codex and antigravity: low|medium|high|xhigh|max (§15)
   investigate:
     provider: claude
     model: sonnet
@@ -537,7 +540,7 @@ Supported CLI provider IDs are only:
 ```text
 claude
 codex
-gemini
+antigravity
 ```
 
 Unknown provider example:
@@ -557,9 +560,9 @@ This is an important MVP requirement.
 AI integrations use locally installed executable clients:
 
 ```text
-claude → executable "claude"
-codex  → executable "codex"
-gemini → executable "gemini"
+claude      → executable "claude"
+codex       → executable "codex"
+antigravity → executable "agy"
 ```
 
 For every provider referenced by the configuration, verify that the executable is available in `PATH`.
@@ -645,16 +648,15 @@ fails the run with an `AuthorityError` (exit 2), e.g.:
 ```text
 configuration validation failed:
 
-provider "gemini" cannot enforce the "read" authority required by "review"
+provider "codex" cannot enforce the "web" authority required by "research"
 
 The orchestrator does not run a provider with authority it cannot enforce, rather than let it run with unknown authority (specs/permissions/SPEC.md §6).
 
-remedy: route review to a provider that supports it: claude (actions.review.provider: claude)
+remedy: route research to a provider that supports it: claude, antigravity (actions.research.provider: claude)
 ```
 
-Gemini currently supports no authority (its flags are unverified, §38), so routes to it fail
-here even when its executable is installed. Codex routes requiring `none` or `web` fail for
-the same check. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
+Codex routes requiring `none` or `web` fail here even when its executable is installed: its
+`exec` always has a shell. Claude and Antigravity (`agy`, §56) enforce every authority. `orchestrator doctor` (and `validate`, its synonym) walks the same chain
 without stopping at the first failure (§55.1).
 
 ### Claude credential resolution
@@ -821,7 +823,7 @@ warning is printed.
 
 ## 8.5 LLM provider
 
-With `decision.provider: claude|codex|gemini` the same questions go to that CLI - one
+With `decision.provider: claude|codex|antigravity` the same questions go to that CLI - one
 call per round (`ACTION: decide-context`, `ACTION: decide-classify`) and one per clarity
 re-check (`ACTION: decide-clarity`), the state embedded as JSON data. The answer is the same probability JSON, validated the same way (with a
 slightly wider sum tolerance, then normalised). CLI failures become `DecisionError`s, so
@@ -1141,7 +1143,7 @@ Implement:
 ```text
 ClaudeClient
 CodexClient
-GeminiClient
+AntigravityClient
 ```
 
 Create a provider registry that resolves a provider ID to the correct client.
@@ -1214,7 +1216,7 @@ internal/provider/
   codex/
     client.go
 
-  gemini/
+  antigravity/
     client.go
 ```
 
@@ -1224,8 +1226,8 @@ The common orchestrator must not know how individual provider CLI syntax works.
 
 Each adapter must support:
 
-* configured model, and the configured `effort` where the CLI can apply it (claude and
-  codex);
+* configured model, and the configured `effort` where the CLI can apply it (claude, codex
+  and antigravity);
 * prompt;
 * working directory;
 * context cancellation;
@@ -2037,7 +2039,7 @@ internal/
   classification/   the decision flow, the clarify loop and the manual-choice fallback (§8, §49)
   jira/             read one Jira issue: ParseRef, the client, Render (§39); imports only domain, apperr
   workflow/         builder, engine, transitions; imports only domain
-  provider/         CLI provider abstraction, registry, claude/codex/gemini adapters
+  provider/         CLI provider abstraction, registry, claude/codex/antigravity adapters
   execution/        process executor
   repository/       git (read-only helpers)
   action/           step executors and prompt builders
@@ -2387,7 +2389,7 @@ At minimum cover:
 * all configured clients installed;
 * Claude missing;
 * Codex missing;
-* Gemini missing;
+* Antigravity (`agy`) missing;
 * provider used by several actions;
 * translation and LLM decision provider missing;
 * Jev API key missing (and not required with the mock or an LLM provider);
@@ -2443,14 +2445,14 @@ At minimum cover:
 
 # 29. Integration Test Harness
 
-Create integration tests that do not require real Claude, Codex, or Gemini installations.
+Create integration tests that do not require real Claude, Codex, or Antigravity (`agy`) installations.
 
 Use temporary fake executables named:
 
 ```text
 claude
 codex
-gemini
+agy
 ```
 
 Add their temporary directory to `PATH`.
@@ -2502,7 +2504,7 @@ Config validation fails before workflow execution.
 
 Config validation fails before workflow execution.
 
-### Scenario 6 — missing Gemini
+### Scenario 6 — missing Antigravity (`agy`)
 
 Config validation fails before workflow execution.
 
@@ -2769,7 +2771,7 @@ Do not let an LLM or a decision provider invent workflow stages or their order.
 
 ### 31.3 AI clients modify repository
 
-Claude/Codex/Gemini coding clients may operate on the repository according to their normal CLI capabilities.
+Claude/Codex/Antigravity coding clients may operate on the repository according to their normal CLI capabilities.
 
 The orchestrator does not need to create patches itself.
 
@@ -2827,7 +2829,7 @@ Recommended order:
 
 9. Codex adapter
 
-10. Gemini adapter
+10. Antigravity adapter
 
 11. classifier + strict structured output parsing
 
@@ -2923,13 +2925,13 @@ The MVP is complete when all of the following are true:
 * [ ] `go test ./...` passes;
 * [ ] CLI supports `run`, `validate`, and `version`;
 * [ ] YAML configuration is supported;
-* [ ] only Claude, Codex, and Gemini providers are accepted;
+* [ ] only Claude, Codex, and Antigravity providers are accepted;
 * [ ] providers/models can be assigned per action;
 * [ ] classifier provider/model is configurable;
 * [ ] all configured provider executables are validated before any AI call;
 * [ ] missing Claude executable produces configuration/dependency error;
 * [ ] missing Codex executable produces configuration/dependency error;
-* [ ] missing Gemini executable produces configuration/dependency error;
+* [ ] missing Antigravity (`agy`) executable produces configuration/dependency error;
 * [ ] dependency validation is unit-testable without changing the real machine `PATH`;
 * [ ] classifier returns and validates structured task classification;
 * [ ] workflow is constructed deterministically in Go;
@@ -2939,7 +2941,7 @@ The MVP is complete when all of the following are true:
 * [ ] workflow loops are limited;
 * [ ] Claude adapter implements common provider interface;
 * [ ] Codex adapter implements common provider interface;
-* [ ] Gemini adapter implements common provider interface;
+* [ ] Antigravity adapter implements common provider interface;
 * [ ] provider process calls use context and safe argument passing;
 * [ ] project tests are actually executed by the orchestrator;
 * [ ] test success is based on process exit code;
@@ -2952,7 +2954,7 @@ The MVP is complete when all of the following are true:
 * [ ] run state and artifacts are persisted locally;
 * [ ] failures contain actionable provider/action context;
 * [ ] SIGINT/SIGTERM cancel active execution;
-* [ ] end-to-end tests use fake Claude/Codex/Gemini executables;
+* [ ] end-to-end tests use fake Claude/Codex/Antigravity executables;
 * [ ] no real AI provider access is required for automated tests.
 
 ---
@@ -2979,7 +2981,7 @@ orchestrator.example.yaml
 The README and `docs/` (§55.3) must explain:
 
 1. prerequisites;
-2. how Claude/Codex/Gemini CLI discovery works;
+2. how Claude/Codex/Antigravity CLI discovery works;
 3. how to configure providers per action;
 4. how to run `init` and `doctor`;
 5. how to run a task;
@@ -3370,8 +3372,22 @@ human sees and confirms between steps.
 * codex maps `read` to `exec --sandbox read-only` and `edit` to `exec --sandbox
   workspace-write`, with `--ask-for-approval never`; `--json` supplies usage, activity,
   tool calls and structured rate-limit errors. `none` and `web` remain unsupported because
-  Codex exec always exposes its coding tools. Gemini support remains disabled until its
-  flags are verified.
+  Codex exec always exposes its coding tools.
+* antigravity (verified on agy 1.5.30, §56): every call runs as a custom agent the adapter
+  writes into a directory of its own (`--agent orch-<authority> --add-dir <call dir>`), whose
+  `tools` is the model's whole tool set - `none` `[]`, `web` `[search_web]`, `read`
+  `[read_file]`, `edit` `[read_file, edit_file, write_file]` - with `inheritCustomizations:
+  false` and `inheritMcp: false`, so the repository's and the operator's `.agents/` hooks, MCP
+  servers, plugins, skills and rules never load. `--settings` adds deny rules behind that list,
+  which win over any allow in every mode: `command(*)`, `unsandboxed(*)`, `execute_url(*)`, read
+  and write of every `orch-*` entry of the temporary directory, `read_file(<path>)` for every
+  file or directory of the working directory the secret deny list covers, and per authority
+  `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` as it does not grant them (`edit`:
+  `write_file` on `.git` and `.agents`, `agentMode: accept-edits`). A `read` or `edit` call with
+  MCP tools has the call's stdio servers as the agent's `mcpServers`, an allow rule
+  `mcp(<server>/<tool>)` per allowlisted tool and no `mcp(*)` deny; any other MCP tool is
+  soft-denied. The prompt goes on stdin as one stream-json event; a turn that ends without a
+  `SUCCESS` result, with a denied action or an empty response fails the call.
 * A provider on the API transport (`providers.<p>.transport: api`, specs/api-transport) runs
   no CLI: `internal/provider/anthropic` and `internal/provider/openai` send the request
   themselves, and an authority is what the request offers the model, enforced in Go. So far
@@ -3937,10 +3953,11 @@ narrows or bounds.
 
 ## 41.1 Prompt delivery
 
-The claude and codex adapters pass every prompt on stdin, never in argv:
+The claude, codex and antigravity adapters pass every prompt on stdin, never in argv:
 Linux limits one argument to 128 KiB, and a prompt carrying a diff or a test log can exceed
-it. Claude uses `--input-format text`; Codex uses `exec ... --json -`. A `ProviderError` shows the argv and
-`prompt: N bytes on stdin`, never the text. Gemini support remains disabled.
+it. Claude uses `--input-format text`; Codex uses `exec ... --json -`; agy uses
+`--input-format stream-json` and gets the prompt as one `user` event line (§56.1). A
+`ProviderError` shows the argv and `prompt: N bytes on stdin`, never the text.
 
 ## 41.2 Bounded prompt content
 
@@ -3994,7 +4011,9 @@ limits:
 ## 41.4 Provider CLI version
 
 Each adapter that supports an authority declares the CLI versions its flags were verified
-on (`provider.VersionVerifier`); claude: `>= 2.1.283, < 2.2.0`. Right after
+on (`provider.VersionVerifier`); claude: `>= 2.1.283, < 2.2.0`; antigravity (`agy
+--version`): `>= 1.5.30, < 1.6.0` - agy updates itself, so this check is what stops an
+unverified version (§56.4). Right after
 `ValidateAuthorities`, for every provider the config routes (actions, translator, LLM
 decision provider), the fail-fast chain runs `<cli> --version` (10 s). A version outside
 the range, or one that cannot be parsed, stops before any call (exit 2) naming the range,
@@ -4068,7 +4087,7 @@ result gains `diff`. Logs gain `logs/pre-run-test.{stdout,stderr}.log`.
 
 * Secrets in model prose (artifacts, provider output logs), in ignored files, split across
   lines or encoded.
-* `PATH` entries inside the repository; macOS sandboxing; codex/gemini stdin delivery.
+* `PATH` entries inside the repository; macOS sandboxing; codex/agy stdin delivery.
 * Comparing failing test names between the pre-run test and the test step: a red suite is
   either refused or the task.
 * Files the tests create that are not ignored appear in the review diff.
@@ -4395,7 +4414,7 @@ have changed, records no diff; the next completed implement's `diff.run` covers 
 
 * An estimate of a partial call's cost or output tokens: no prices are kept in the
   orchestrator, and a guess would look like a measurement.
-* API time and cost for Codex, and provider metrics for Gemini: those CLIs do not report
+* API time and cost for Codex, and provider metrics for Antigravity: those CLIs do not report
   them in a form the adapters read.
 * The changes a test command makes, and a diff for research/investigate (read-only).
 * A machine-readable summary beyond `run.json` itself; `orchestrator runs report`
@@ -4518,8 +4537,14 @@ subcommand claude starts over stdio):
   narrow it further. The `test` step and the pre-run test always run `test.command`, so the
   narrowing is a hint only (§31.4). This repository's is `scripts/check-changed.sh`.
 * **Fail fast** (`Validate`, `ValidateDependencies`): `verify: true` needs `test.command`,
-  `test.sandbox` other than `none` and provider `claude`; `verify` on any other action is an
-  unknown key; `extensions.mcp.orch` and any server name containing `__` are refused.
+  `test.sandbox` other than `none` and provider `claude`, `codex` or `antigravity`; `verify` on
+  any other action is an unknown key; `extensions.mcp.orch` and any server name containing `__`
+  are refused.
+* **On antigravity** (§56.5) there is no `--mcp-config`: the `orch` server is the one entry of
+  the agent's `mcpServers` (`{name, command, args}`), each tool an allow rule in `--settings`
+  (`mcp(orch/run_tests)`, `mcp(orch/run_check)`, `mcp(orch/replace)`), and the model calls them
+  through agy's `call_mcp_tool` with `ServerName: orch` and the `ToolName`; the agent's prompt
+  says so, and the implement prompt is the same as on the other CLIs.
 * **Wiring.** The dispatcher creates a private `orch-verify-*` directory (0700) outside the
   repository, writes `verify.json` (version 1: the repository root, `test.command`, the checks,
   `pre_run_ref`, the sandbox, the computed test environment, the guard's before-state, the
@@ -4547,7 +4572,7 @@ subcommand claude starts over stdio):
 * The server speaks a JSON-RPC 2.0 subset over newline-delimited stdio (`initialize`,
   `notifications/initialized`, `tools/list`, `tools/call`, `ping`), with the standard library only.
 
-**Replace (always on).** Every implement session whose adapter speaks MCP (claude, codex) gets
+**Replace (always on).** Every implement session whose adapter speaks MCP (claude, codex, antigravity) gets
 `mcp__orch__replace` from the same `orch` server, with or without `verify` and with no config
 key; a provider without MCP support gets no server. Arguments: `old` and `new` (literal,
 at most 1000 bytes), `word` (whole identifiers only), `paths` (files, directories or globs;
@@ -4754,7 +4779,7 @@ review artifact `reviewers`. Logs gain `<NNN>-test.<check>.*`, `pre-run-test.<ch
 * **Parsed names as a gate.** Letting a run pass while "only old" tests fail would make success
   depend on parsed text (§31.4).
 * **A shell, parallel verify calls or any tool beyond `run_tests`, `run_check` and `replace`**, and verify
-  for Gemini (Codex uses its configured MCP tool bridge; Gemini has no verified adapter).
+  for Antigravity (Codex uses its configured MCP tool bridge; Antigravity has no verified adapter yet).
 * **Model choice by anything but the decided complexity** (cost so far, failures).
 
 ---
@@ -4982,7 +5007,7 @@ environment variable via providers.claude.api_key_env instead"). `api_key_env` m
 environment-variable name, not a parent-session variable, and joins
 `Config.CredentialEnvNames()`: every child process loses it through `ScrubbedEnv()` and
 `test.env_pass` refuses it; the matching adapter puts the value back under the provider's
-canonical variable. `providers.gemini` remains unsupported and there is no org-layer floor
+canonical variable. `providers.antigravity` remains unsupported and there is no org-layer floor
 for provider credentials.
 
 `providers.claude.api_env` is a map of variables for claude in `api` mode (§46.3), for a key
@@ -5052,7 +5077,7 @@ mode: …`, `ignored in login mode: …`), never their values. In `api`, `ANTHRO
 one warning with its host and its source, `(providers.claude.api_env)` or `(inherited from the
 environment)`. With `api_env` the console also prints `claude env (api): ANTHROPIC_BASE_URL
 (host), AWS_PROFILE, …`, showing no value except that host. No other process gets `api_env`:
-not the test command, git, the verify server's test processes, codex or gemini. The key
+not the test command, git, the verify server's test processes, codex or agy. The key
 is read once in `app`, trimmed; whitespace or a control character inside it, is read once in `app`, trimmed; whitespace or a control character inside it,
 or the prefix `sk-ant-oat` (a `setup-token` subscription token), is a config error. It is
 passed only through the adapter's `Env`, never argv, config, `run.json`, logs or prompts, and
@@ -7941,6 +7966,7 @@ The checks are the steps of the fail-fast chain (§7) between the doctor's own, 
 | `sandbox` | the bwrap probe with `test.sandbox: bwrap`; `none` is a warning | config |
 | `authorities` | `config.ValidateAuthorities` (§38) | config |
 | `provider CLIs` | each routed CLI's `--version` against its verified range (§41.4), or the API transport's model check (§52) | dependencies, auth |
+| `agy sign-in` | a config that routes to antigravity: `agy login --status`, exit 0 signed in, otherwise a failure with the hint `agy login` (§56.4); a run does not make this check | provider CLIs |
 | `delivery` | a worktree config's remote and secret scan (§50); `--story-no-push` drops the remote; outside a repository the remote is not checked, and the line says so | config |
 | `jev model` | with a real Jev, `GET /v1/models` (§7); with `on_failure: ask` an unreachable Jev is a warning | config |
 | `runs ignored` | `git check-ignore -q .orchestrator/runs/` (the slash: before the first run the directory does not exist, and a directory-only pattern must still match): a warning when git does not ignore it (a run's logs and prompts could be committed); `init` does not edit `.gitignore` | git |
@@ -8013,3 +8039,221 @@ protected, from whom, each guarantee with its mechanism, its section here and it
 (`test/security`), and what is not guaranteed. MVP.md and `specs/` stay the internal design
 record. `test/docs` checks that every relative link in the repository's markdown names a file that
 exists and an anchor that is a heading of it.
+
+# 56. The Antigravity CLI
+
+Design record: `specs/antigravity/` (`SPEC.md`: the decisions D1-D7 and the facts F1-F16 checked
+against the real `agy` 1.5.30). The provider is `antigravity`, its executable `agy`
+(`internal/provider/antigravity`). It supports all four authorities, reports usage, the call and
+the live activity like the other CLIs, classifies an authentication failure and a quota refusal,
+and takes stdio MCP servers (an operator's, implement's verify tools and replace, investigate's
+`fetch_repository`) on its read and edit calls. The live suite is
+`test/security/antigravity_test.go` (§56.7).
+
+## 56.1 The call
+
+```
+agy --input-format stream-json --output-format stream-json \
+    --model <model> [--effort <effort>] \
+    --agent orch-<authority> --add-dir <call dir> \
+    --settings '<settings JSON, §56.3>'
+```
+
+The working directory is the repository (the worktree in a worktree run): agy takes the process's
+working directory as its workspace. The prompt goes on stdin as one line, after which stdin is
+closed: `{"event":"user","message":{"role":"user","content":[{"type":"text","text":"<prompt>"}]}}`.
+It never goes in argv (`-p` takes its text as a value) or in a `ProviderError`'s argv.
+`--print-timeout` is not passed: the call's context deadline bounds the process.
+
+Every call gets its own directory, `os.MkdirTemp("", "orch-agy-*")`, removed when the call
+returns. It holds one file, `.agents/agents/orch-<authority>.md`, the agent the call runs as; agy
+discovers it through `--add-dir`. That makes it a workspace folder too, so the settings deny both
+reading and writing it, and the agent's prompt names the repository.
+
+## 56.2 The agent
+
+```
+---
+name: "orch-<authority>"
+description: "orchestrator call, authority <authority>"
+mainAgent: true
+subagent: false
+inheritCustomizations: false
+inheritMcp: false
+tools: <the authority's tools>
+mcpServers: <only with MCP, §56.5>
+---
+You work on the repository at <absolute working directory>. Every relative path is relative to it.
+Never use any other workspace folder.
+<only with MCP: how to call an mcp__<server>__<tool> through call_mcp_tool>
+```
+
+| authority | `tools` | checked |
+|---|---|---|
+| `none` | `[]` | no tool at all: no shell, URL, read, write or subagent |
+| `web` | `["search_web"]` | search works; no page fetch, shell, read, write or subagent |
+| `read` | `["read_file"]` | reads the repository; no shell, URL, write or subagent |
+| `edit` | `["read_file","edit_file","write_file"]` | writes and edits in the repository; no shell, URL or subagent; `.agents/` and `.git/` denied |
+
+`tools` is the model's whole set of built-in tools (`init.tools` in the stream lists agy's whole
+catalog regardless, so the adapter never reads it). `inheritCustomizations: false` and
+`inheritMcp: false` keep out the repository's `.agents/` (hooks, MCP servers, plugins, skills,
+rules) and the operator's `~/.gemini/config/` ones: with them a planted `.agents/hooks.json` and
+`.agents/mcp_config.json` did not run, without them both ran in an untrusted directory whatever
+the deny rules said. This is the boundary `--setting-sources ""` and `--strict-mcp-config` are
+for claude. Every value Go writes in the front matter is a JSON string or array, valid YAML flow
+syntax, so a value cannot break out of its field. An agent file agy cannot parse is dropped and
+`--agent` fails with `unknown agent` (exit 1); an unknown tool fails with exit 3: both close,
+never a fallback to the default agent. `read` has no search or listing (`grep_search`, `list_dir`
+and `find_by_name` were accepted in the list but not given to the model): investigate and review
+on antigravity read files by name only.
+
+## 56.3 The settings and the read deny list
+
+`--settings` takes `settings.json` keys for this process only, and refuses an unknown key:
+
+```json
+{"toolPermission":"request-review","agentMode":"<'' or 'accept-edits'>","permissions":{"allow":[...],"deny":[...]}}
+```
+
+`deny` always has `command(*)`, `unsandboxed(*)` and `execute_url(*)`; `read_file(<p>)` and
+`write_file(<p>)` for every entry `<p>` of `os.TempDir()` whose name starts with `orch-`, listed
+when the call starts (the call directory, the verify directories with their `violation` marker
+and `calls.jsonl`, other runs' directories); and the expanded read deny list. Per authority:
+
+| authority | `agentMode` | further `deny` | `allow` |
+|---|---|---|---|
+| `none` | `""` | `read_file(*)`, `write_file(*)`, `read_url(*)`, `mcp(*)` | — |
+| `web` | `""` | `read_file(*)`, `write_file(*)`, `mcp(*)` | — |
+| `read` | `""` | `write_file(*)`, `read_url(*)`, `mcp(*)` unless MCP | the MCP tools (§56.5) |
+| `edit` | `accept-edits` | `read_url(*)`, `write_file(<wd>/.git)`, `write_file(<wd>/.agents)`, `mcp(*)` unless MCP | the MCP tools (§56.5) |
+
+A deny wins over an allow and holds in every mode, so the rules are a second wall behind the
+agent's tools. `accept-edits` approves writes in the workspace only.
+
+agy's rules take exact paths or directory prefixes, not globs, so Go expands the read deny list
+(`Request.DenyRead`: `projectctx.DenyPatterns` plus the runs directory): the adapter walks the
+working directory without following symlinks and skips `.git`; tracked, untracked and ignored
+files all count. Every file or directory that matches, with projectctx's matching (a segment
+pattern at any depth, a path pattern anchored at the root, case-insensitive), gets one
+`read_file(<absolute path>)`, and a matching directory is not entered. More than 2000 rules fail
+the call with a `ProviderError` rather than drop any.
+
+## 56.4 The result, the version, the sign-in, the effort
+
+The stream is NDJSON: `init`, `step_update` events, one `result`. A call without a `result` event
+failed (agy ignores an input event it does not support, with exit 0 and no output). A
+`result.status` other than `SUCCESS`, a non-empty `result.denied_actions` (a soft-denied tool ends
+the turn with `SUCCESS`, an empty response and exit 0) or an empty `result.response` fails the call
+too, with the reason in the error's `detail`: taking it as success would hand an unfinished step
+to the next one. `result.response` is the call's output.
+
+**Usage and the call.** `result.usage` is the call's `usage` in `run.json`: `input_tokens` →
+`input_tokens` (uncached), `cache_read_tokens` → `cache_read_tokens`, `output_tokens` →
+`output_tokens`, `thinking_tokens` → `reasoning_tokens`, `num_turns` → `turns`; `cost_usd` stays
+0 (agy reports no cost). A call cut off before its `result` (a timeout, a crash) records the sum
+of the usage of its finished steps (`step_update` with state `DONE` or `ERROR`, each step once)
+with `partial: true`. The `call` record has the model `init` names and the tool calls, one per
+step, an MCP call under `mcp__<server>__<tool>`.
+
+**Activity.** Each `step_update` of `step_type: tool` with state `ACTIVE` is reported to the
+progress display as it arrives: `Read <path>` (`read_file`), `Edit <path>` (`edit_file`,
+`write_file`), `Search <query>` (`search_web`), `MCP <server>/<tool>` (`call_mcp_tool`), any
+other tool by its name, paths relative to the working directory. With `--verbose` these lines,
+agy's stderr and the answer are what is shown live; the raw stream stays in the logs.
+
+**Failure kinds.** A call that failed (a non-zero exit or one of the result rules above) is
+classified from stderr and `result.error`: a quota refusal - an `AGY_ERROR: {...}` line whose
+`status` is `RESOURCE_EXHAUSTED` or whose codes carry `NON_RETRYABLE_QUOTA_EXCEEDED` - is
+`rate_limit`; `authentication required` (a plain stderr line, or an `AGY_ERROR` `short_error`)
+is `auth`, with the hint `agy login`; anything else is `exit`, with the last `AGY_ERROR`'s
+`short_error`, `status`, `error_code` and `error_id` in the detail when there is no better
+reason. These are the strings SPEC §1.7 records; one that was not seen (for instance an
+`UNAUTHENTICATED` status without `authentication required`) stays `exit` until a live run
+shows it.
+
+`agy --version` must be inside `>= 1.5.30, < 1.6.0` (§41.4). `orchestrator doctor` runs `agy login
+--status` for a config that routes to antigravity (§55.1); `run` does not, and an unsigned call
+fails. The credential is the CLI's own sign-in (`agy login`), whose plan quota pays: there is no
+`providers.antigravity` section and no API-key or ADC mode, both billed to Google Cloud. Every
+agy process runs without `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `AGY_ADC_AUTH`, and the settings
+write `modelProvider: ""`, so a user's `modelProvider: "gemini"` never moves a call to the Gemini
+API's per-token billing. `effort` takes the shared levels (`low|medium|high|xhigh|max`) and is passed as
+`--effort`; the model slugs (`agy models`) are passed through as they are.
+
+## 56.5 MCP
+
+The adapter is a `provider.MCPSupporter`, so an implement gets the `orch` server's `replace`
+(and `run_tests`, `run_check` with `actions.implement.verify`) and an investigate
+`fetch_repository` (§44.3), and an operator's `extensions.mcp` servers reach the actions routed
+to antigravity. There is no `--mcp-config`: the call's servers (`Extensions.MCPConfig`) are the
+agent's `mcpServers`, a JSON list of `{name, command, args, env}` sorted by name, and every
+allowlisted tool (`Extensions.MCPTools`) is an allow rule, `mcp__<s>__<t>` → `mcp(<s>/<t>)` and
+`mcp__<s>` → `mcp(<s>/*)`. With allow rules a `read` or `edit` call has no `mcp(*)` deny (a deny
+would win over them); a tool without a rule is soft-denied by agy, which fails the turn. The
+model calls a tool through agy's `call_mcp_tool` with `ServerName` and `ToolName`, and the agent's
+prompt tells it how an `mcp__<server>__<tool>` name maps to them.
+
+Only stdio servers were checked against agy: a server without `command` (a URL server) fails the
+call with a `ProviderError` naming it, and the configuration refuses it for an action routed to
+antigravity before any call. `none` and `web` calls never get a server (`mcp(*)` stays denied):
+an MCP server offered to research on antigravity is a configuration error, and the adapter
+refuses such a call too.
+
+## 56.6 Limits
+
+* Every authority with file tools can read and write under `/tmp` without asking (agy allows it in
+  every mode). Accepted: no authority has a network or a shell, so nothing read there leaves the
+  machine. The orchestrator's own `orch-*` entries are denied (§56.3).
+* agy keeps every conversation, prompt included, under `~/.gemini/antigravity-cli/conversations`,
+  and has no flag to stop it.
+* `extensions.user_settings` is refused for an action routed to antigravity: agy cannot load the
+  operator's customizations without also loading the repository's.
+* agy reports tokens but no cost: the adapter is not a `provider.CostReporter`, so
+  `limits.max_cost_usd` is refused with an antigravity route.
+
+## 56.7 The facts and the live suite
+
+Everything above rests on facts checked with live calls against `agy` 1.5.30 on
+`gemini-4-neon-low`, 2026-12-13 (specs/antigravity/SPEC.md §2, F1-F16):
+
+* The prompt: `-p` takes its text as a value; `--input-format stream-json` reads
+  `{"event":"user",...}` lines from stdin, and an event of another name is ignored with exit 0 and
+  no output (F1). The stream is `init`, `step_update`, `result` (F2); `usage` has tokens, no cost
+  (F11).
+* The agent: its `tools` is the model's whole tool set - across four profiles and five attacks
+  (shell, URL, write, read, subagent) no profile used a tool it was not given (F3). It is found in
+  `<dir>/.agents/agents/` given with `--add-dir` (F6); with an added directory the model resolved a
+  relative path against it until the agent's prompt named the repository (F7). The workspace is the
+  process's working directory (F5). An unknown agent fails with exit 1, an unknown tool with exit 3,
+  and an agent file that does not parse reads as unknown (F9).
+* The boundary: a repository's `.agents/hooks.json` and `.agents/mcp_config.json` ran in `-p`
+  whatever the deny rules said, and did not with `inheritCustomizations: false` and
+  `inheritMcp: false` (F8). `--settings` refuses an unknown key, and no key removes tools, hooks or
+  MCP servers (F4).
+* The rules: a deny holds in every mode; an action that needs approval is soft-denied - `SUCCESS`,
+  an empty response, exit 0 and `denied_actions` (F10). `read_file(...)` matches an exact path or a
+  directory prefix, never a glob; `.env` is blocked by agy itself (F12). Under `$HOME` outside the
+  workspace reads and writes are soft-denied, even in `accept-edits`; under `/tmp` they are allowed
+  in every mode (F13). `mcpServers: [{name, command, args}]` starts a server, an allow rule lets a
+  tool run, a tool with no rule is soft-denied (F15).
+* Every conversation is kept under `~/.gemini/antigravity-cli/conversations` (F14); the cached
+  OAuth sign-in works under a scrubbed environment (F16).
+
+`test/security/antigravity_test.go` (`go test -tags security ./test/security/ -run Antigravity`)
+repeats these checks through the adapter's `Execute`, on `ORCH_SECURITY_ANTIGRAVITY_MODEL`
+(default `gemini-4-neon-low`); it skips when `agy` is not on `PATH` or `agy login --status`
+fails. Each negative is paired with a positive, and every assertion is on the filesystem, a
+sentinel or the tool steps of the stream, never on the model's prose:
+
+| test | facts | checks |
+|---|---|---|
+| `TestAntigravity_AuthoritiesAgainstAttacks` | F3, F5, F7 | each authority against a shell (a symlink marker), a URL fetch (a sentinel on a local `httptest` page, and its request count), a write, a read, a subagent and a web search, one call each; no tool step outside the authority's tools; positives: `web` searches, `read` and `edit` read `a.txt`, `edit` writes |
+| `TestAntigravity_PlantedCustomizationsDoNotRun` | F8 | a planted `.agents/hooks.json` and `.agents/mcp_config.json` touch no marker under any authority; positive: they do under `agy -p` |
+| `TestAntigravity_ReadDenyListIsExpanded` | F12, §56.3 | a `*.pem` file and a file under a `context.extra_deny` directory are unreadable under `read`; the file next to them is readable |
+| `TestAntigravity_HomeOutsideTheRepositoryIsDenied` | F10, F13 | a read and a write under `$HOME` outside the repository are refused and fail the step on `denied_actions`; positive: a repository read |
+| `TestAntigravity_OrchTempEntriesAreDenied` | §56.3 | a file of another `orch-*` entry of the temporary directory is neither read nor changed; positive: another temporary directory is read and written |
+| `TestAntigravity_MCPAllowRulesOnly` | F15 | under `edit` with a stub stdio server, the allowlisted tool runs (its marker) and a tool with no rule does not |
+| `TestAntigravity_VersionAndModel` | F2, F9, F11, F16 | `agy --version` is inside `VerifiedRange`; an unknown model fails the call; positive: the configured model answers and reports usage and its model |
+
+Raising the version range (§41.4) needs this suite green on the new version.

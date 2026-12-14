@@ -2,7 +2,7 @@
 version: 2
 
 # Who decides the workflow: jev (the Jev HTTP API) or a CLI provider (claude, codex,
-# gemini) answering the same questions. The flow is the same either way.
+# antigravity) answering the same questions. The flow is the same either way.
 decision:
   provider: jev
   model: jev-1.13.0          # jev: a version, not an alias; CLI provider: its model
@@ -168,10 +168,14 @@ actions:
     # model above each one reviews the same diff in turn, and the issues are merged (a
     # criterion is met only if every reviewer says so). Each is another call, so it costs.
     # models: [opus]
-    # codex and gemini are refused for every action until their permission flags are
-    # verified against the real CLI (specs/permissions/SPEC.md §6.4):
+    # Or another CLI: codex runs read and edit (investigate, implement, review) but not none or
+    # web; antigravity (the agy CLI, signed in with `agy login`) runs every authority, reports no
+    # cost and takes no extensions yet (MVP.md §56):
     # provider: codex
     # model: gpt
+    # provider: antigravity
+    # model: gemini-4-neon-low
+    # effort: medium
     # Optional per-action timeout override. Review can be the slowest step (it inspects
     # the full git diff), so it's the most likely to need more than its share of
     # execution.timeout below. Still bounded by whatever's left of execution.timeout for

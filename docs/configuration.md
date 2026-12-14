@@ -11,7 +11,7 @@ config path; override with `--config <path>`) and adjust it. Version 2 is requir
 version: 2
 
 decision:
-  provider: jev              # jev | claude | codex | gemini
+  provider: jev              # jev | claude | codex | antigravity
   model: jev-1.13.0          # jev: a version, not an alias; CLI provider: its model
   timeout: 5s                # jev: one HTTP request; CLI provider: one call
   complexity:
@@ -98,8 +98,9 @@ security:
     deterministic answers from keywords in the request. Useful while you have no API
     access; a warning is printed and the trace marks the model as `mock:<model>`. The
     numbers are plausible, not calibrated.
-  - `claude` / `codex` / `gemini` — the same questions answered by that CLI (today only
-    `claude` passes the authority check, see [Security model](security.md#security-model)).
+  - `claude` / `codex` / `antigravity` (`agy`) — the same questions answered by that CLI (`claude`
+    and `antigravity` pass the authority check; `codex` cannot run a tool-free call, see
+    [Security model](security.md#security-model)).
   - The flow is the same for all of them. A failing provider never falls back to another:
     with `on_failure: ask` you choose the complexity and stages yourself (interactive runs
     only); with `fail` the run stops.
@@ -137,12 +138,25 @@ security:
 - **`context`** bounds the project context sent to the decision provider; `extra_deny`
   adds glob patterns that are never read.
 - Each entry under **`actions`** independently chooses a `provider` (`claude` | `codex` |
-  `gemini`) and a `model` string passed straight through to that provider's CLI — there's no
+  `antigravity`) and a `model` string passed straight through to that provider's CLI — there's no
   automatic "best model" selection, fallback, or benchmarking. `timeout` optionally tightens
   that action's share of `execution.timeout`. A provider must be able to enforce the
   action's authority: Codex supports the `read` and `edit` workflow routes; its `none` and
-  `web` routes remain unavailable. Gemini is still refused until its permission flags are
-  verified.
+  `web` routes remain unavailable. Antigravity (`agy`, MVP.md §56) supports every authority; it
+  uses the CLI's own sign-in (`agy login`, there is no `providers.antigravity` section, and
+  `GEMINI_API_KEY`, `GOOGLE_API_KEY` and `AGY_ADC_AUTH` never reach it, so a call is never billed
+  to Google Cloud), reports
+  no cost (so `limits.max_cost_usd` is refused with an antigravity route) but records tokens
+  like the others, and takes no `extensions.user_settings` (agy cannot load your customizations
+  without the repository's). It takes `extensions.mcp` stdio servers (`command`) on
+  `investigate`, `implement` and `review`, and `actions.implement.verify`; a `url` server, or a
+  server offered to `research`, on an antigravity action is refused. A signed-out call fails as
+  `auth`, a quota refusal as `rate_limit`.
+  `agy --version` must be inside `>=1.5.30 <1.6.0`. The old id `gemini` is refused with a
+  pointer to it.
+- `effort` (optional, wherever a route takes one: an action, a `by_complexity` entry, `clarify`)
+  is one of `low`, `medium`, `high`, `xhigh`, `max`, for `claude`, `codex` and `antigravity`
+  alike (`--effort` on agy).
 - `test.command` runs via `sh -c` in the target repository (the one place a shell is used —
   it's trusted operator configuration, not user input). It runs under bubblewrap unless
   `test.sandbox: none` — see [Sandboxing the test step](security.md#sandboxing-the-test-step);

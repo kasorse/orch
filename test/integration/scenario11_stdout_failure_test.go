@@ -17,7 +17,7 @@ import (
 // the stdout text, classify as a plain exit failure, and render stderr as "(empty)".
 func TestScenario11_ProviderFailureWritesToStdoutNotStderr(t *testing.T) {
 	repoDir := fakeexec.InitGitFixture(t)
-	installFakeProviders(t, "claude", "codex", "gemini")
+	installFakeProviders(t, "claude", "codex", "agy")
 
 	responsesDir := t.TempDir()
 	invocationsLog := filepath.Join(t.TempDir(), "invocations.log")
