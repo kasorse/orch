@@ -6868,12 +6868,12 @@ child's run studies it, as for any ticket.
   `listener.query.label` (unless `listener.story.queue_children: false`: then the operator adds it
   to a child to run it, and the Epic's comment says so), `<service_prefix><name>`, `<project_prefix><path>` (left out when the name stands for the project: one allowed group, `<group>/<name>`) and
   `jira.create.labels`, the component of `jira.create.components[<name>]`, and as description one
-  line `Story: <Epic> — <summary> · Service: <name> (<path>)`, `References (read only): <URLs>` (for
-  the child's `fetch_repository`), `Needs, not linked: <keys>`, then `----` and `jira.Wiki` of the
+  line `Story: <summary> · Service: <name> (<path>)`, `References (read only): <URLs>` (for
+  the child's `fetch_repository`), `Needs, not linked: <summaries> (<service>)`, then `----` and `jira.Wiki` of the
   task (Goal, Acceptance, Contracts, Notes): the Contracts section holds only the spec's contracts
   the task names ("C<n>" at the start of a line of `spec.contracts`, cited as `C<n>` in the task's
   title or text; `story.CitedContracts`), and there is none when it names none. Nothing follows the
-  task's Notes — not the Epic's requirements nor the spec's approach. The contracts between services are written from the requirements, not from the
+  task's Notes — not the Epic's requirements nor the spec's approach. The description names no issue key: Jira's automation links every key a description names ("mentioned by"). Each child takes the planned ticket's priority, its active (else future) sprint in `jira.create.sprint_field` when set, and, linked by `link_by_type`, the planned ticket's own parent (a Story's Epic) as parent. The contracts between services are written from the requirements, not from the
   targets' code: intentions, not endpoints. Every description is secret-scanned before the first creation: a
   finding fails the plan naming the task, not the text. Then the links (§39.11). Each write has its
   intent in the Epic's entry first and is never repeated once it may have reached Jira; a write in

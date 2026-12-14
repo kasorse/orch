@@ -32,7 +32,13 @@ type Issue struct {
 	// ParentByLink leaves the parent off the issue: the caller links it afterwards by an issue link
 	// (a Story, which cannot be a parent in Jira's hierarchy). Parent still names it in errors.
 	ParentByLink bool
-	Labels       []string
+	// Epic is the parent of an issue linked by ParentByLink: the Epic above the Story; "" for none.
+	Epic   string
+	Labels []string
+	// Priority is a priority id and Sprint a sprint id in the custom field SprintField; "" and 0 set none.
+	Priority    string
+	SprintField string
+	Sprint      int
 	// Components are component names; none when empty.
 	Components []string
 }
@@ -48,6 +54,9 @@ func (i Issue) body() ([]byte, error) {
 	}
 	switch {
 	case i.ParentByLink:
+		if i.Epic != "" {
+			fields["parent"] = map[string]string{"key": i.Epic}
+		}
 	case i.LinkField == "":
 		fields["parent"] = map[string]string{"key": i.Parent}
 	default:
@@ -55,6 +64,12 @@ func (i Issue) body() ([]byte, error) {
 	}
 	if len(i.Labels) > 0 {
 		fields["labels"] = i.Labels
+	}
+	if i.Priority != "" {
+		fields["priority"] = map[string]string{"id": i.Priority}
+	}
+	if i.SprintField != "" && i.Sprint != 0 {
+		fields[i.SprintField] = i.Sprint
 	}
 	if len(i.Components) > 0 {
 		components := make([]map[string]string, len(i.Components))

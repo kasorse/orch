@@ -162,9 +162,9 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 	// A ticket that cannot be a parent in Jira's hierarchy (a Story) gets its children by an issue link.
 	childLink := create.ChildLinkType(ticket.Type)
 
-	// build is the child of task id. keys holds the issues made so far: a task of another service that
-	// this one needs is named by its key when it has one, else by its ID (the first pass, which scans).
-	build := func(id string, keys map[string]string) jira.Issue {
+	// build is the child of task id. A task of another service that this one needs is named by its
+	// summary, never its key: Jira's automation would link the key ("mentioned by").
+	build := func(id string) jira.Issue {
 		t := byID[id]
 		var needs []jira.WikiNeed
 		for _, dep := range t.DependsOn {
@@ -172,11 +172,7 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 			if d.Repo == t.Repo {
 				continue
 			}
-			k := keys[dep]
-			if k == "" {
-				k = dep
-			}
-			needs = append(needs, jira.WikiNeed{Key: k, Service: d.Repo})
+			needs = append(needs, jira.WikiNeed{Summary: childSummary(prefixOf[d.Repo], d.Title), Service: d.Repo})
 		}
 		description := jira.Wiki(jira.WikiTask{
 			Body:        t.Body,
@@ -205,9 +201,17 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 			Description: description,
 			Parent:      key,
 			Labels:      labels,
+			// The children inherit the planned ticket's priority and sprint.
+			Priority:    ticket.Priority,
+			SprintField: create.SprintField,
+			Sprint:      ticket.Sprint,
 		}
 		if childLink != "" {
 			issue.ParentByLink = true
+			// A Story's children go under the Story's own Epic.
+			if ticket.Parent != nil {
+				issue.Epic = ticket.Parent.Key
+			}
 		} else if create.Link == config.JiraLinkField {
 			issue.LinkField = create.Field
 		}
@@ -222,7 +226,7 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 	// wrote it, which the wiki's escaping would hide from the rules (a "-" or a "_" in a key), and as it
 	// is sent.
 	for _, id := range order {
-		issue, t := build(id, nil), byID[id]
+		issue, t := build(id), byID[id]
 		raw := t.Title + "\n" + t.Body + "\n" + answer.Spec.Approach + "\n" + answer.Spec.Contracts
 		sent := issue.Summary + "\n" + issue.Description
 		if findings, _ := secretscan.Scan("description", []byte(raw)); len(findings) > 0 {
@@ -257,7 +261,7 @@ func (p *planRun) createChildren(ticket domain.Ticket, answer story.SpecifyAnswe
 		}); err != nil {
 			return err
 		}
-		issueKey, err := r.jira.Create(r.ctx, build(id, keys))
+		issueKey, err := r.jira.Create(r.ctx, build(id))
 		if err != nil {
 			end, serr := p.writeEnd(err, fmt.Sprintf("The creation of the issue of task %s (%s)", id, t.Repo), func() error {
 				return r.update(key, func(e *listener.Entry) {

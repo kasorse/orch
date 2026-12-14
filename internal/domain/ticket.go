@@ -39,6 +39,10 @@ type Ticket struct {
 	Status   string   `json:"status,omitempty"`
 	Labels   []string `json:"labels,omitempty"`
 	Reporter string   `json:"reporter,omitempty"`
+	// Priority is the priority's id and Sprint the id of the issue's active (else future) sprint
+	// (jira.create.sprint_field): the children a plan creates inherit both. "" and 0 when it has none.
+	Priority string `json:"priority,omitempty"`
+	Sprint   int    `json:"sprint,omitempty"`
 }
 
 // TicketHead is one issue of a search result: what the Jira listener needs to pick a ticket
